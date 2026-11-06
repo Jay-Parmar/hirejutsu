@@ -43,6 +43,9 @@ hirejutsu schedule install   # run every day at 09:00
 Each morning open the report (or run `hirejutsu today`), apply on the company sites and record it
 with `hirejutsu review`. Run `setup.bat` again after pulling new changes.
 
+After setup and configuration, double-click `run-jobs.bat` to fetch jobs and open the report.
+From a terminal, `run-jobs.bat --no-fetch` rebuilds the picks using jobs already saved.
+
 For a step by step first day with real output, see the [playthrough](docs/playthrough.md).
 
 ## Install by hand
@@ -91,6 +94,8 @@ Settings worth checking first:
 - `profile.locations`: where you can work, like `[remote, Bengaluru]`.
 - `ranking.remote_from`: places that include you, like `[India, APAC, Asia]`, so remote jobs open
   only to other countries are skipped.
+- `ranking.prefer_remote`: set to `true` to give eligible remote jobs more location points than
+  jobs in your preferred cities. Include `remote` in `profile.locations` to use it.
 
 Then check that everything is in place:
 

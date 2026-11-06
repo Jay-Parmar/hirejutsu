@@ -60,7 +60,13 @@ def _tags(row: dict) -> list[str]:
 
 
 def _description(row: dict) -> str:
-    return CLASS_JUNK.sub("", html_to_text(_value(row, "description")))
+    description = CLASS_JUNK.sub("", html_to_text(_value(row, "description")))
+    # Naukri often puts the required years only in this separate field. Keep it
+    # in the text that ranking reads, even when the description omits the range.
+    experience = _text(row, "experience_range")
+    if experience:
+        description = f"{description}\nRequired: {experience} of experience.".strip()
+    return description
 
 
 def _is_remote(place: str) -> bool:

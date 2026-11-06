@@ -10,6 +10,8 @@ from fakes import FakeClient, fixture
 
 from hirejutsu.config import Config, template
 from hirejutsu.errors import HirejutsuError
+from hirejutsu.models import Profile
+from hirejutsu.ranking import RANKING_DEFAULTS, breakdown
 from hirejutsu.sources import available, boards
 
 
@@ -175,6 +177,25 @@ def test_indeed_rows_become_jobs(tmp_path, jobspy):
 def test_description_html_becomes_text(tmp_path, jobspy):
     jobspy.answers = [[row(description="<p>We use <b>Python</b>.</p><ul><li>Django</li><li>SQL</li></ul>")]]
     assert board(boards.Indeed, tmp_path).fetch()[0].description == "We use Python.\n- Django\n- SQL"
+
+
+@pytest.mark.parametrize("experience", ["7-11 Yrs", "7 Yrs", "7+ Yrs"])
+def test_naukri_experience_field_reaches_ranking(tmp_path, experience):
+    job = board(boards.Naukri, tmp_path).to_job(row(
+        description="Build Python APIs with Django.", experience_range=experience,
+    ))
+    profile = Profile(skills=["Python"], titles=["Python Developer"], years=3.7)
+    result = breakdown(job, [job], profile, RANKING_DEFAULTS)
+    assert result.parts["seniority"] < 0.5
+    assert any("you have 3.7" in reason for reason in result.reasons)
+
+
+@pytest.mark.parametrize("experience", [None, "", float("nan")])
+def test_missing_experience_does_not_add_a_requirement(tmp_path, experience):
+    job = board(boards.Naukri, tmp_path).to_job(row(
+        description="Build Python APIs.", experience_range=experience,
+    ))
+    assert job.description == "Build Python APIs."
 
 
 def test_remote_flag_true_is_kept_and_false_means_unknown(tmp_path, jobspy):

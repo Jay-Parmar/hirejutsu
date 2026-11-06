@@ -17,6 +17,7 @@ RANKING_DEFAULTS = {
     "half_life_days": 3,
     "seniority_tolerance": 2,
     "location_mode": "filter",
+    "prefer_remote": False,
     "remote_from": [],
     "exclude_keywords": [],
     "exclude_title_words": [],
@@ -502,6 +503,8 @@ def _location(job: Job, run: _Run) -> float:
     place = _place(job, run)
     if place is None:
         return NEUTRAL
+    if place and place != "Remote" and run.wants_remote and run.settings["prefer_remote"]:
+        return 0.5
     return 1.0 if place else 0.0
 
 

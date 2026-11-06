@@ -106,6 +106,9 @@ ranking:
   seniority_tolerance: 2
   # "filter" skips jobs outside your locations, "score" ranks them lower instead.
   location_mode: filter
+  # When remote is in profile.locations, give eligible remote jobs more location points
+  # than jobs in your preferred cities. City jobs remain eligible.
+  prefer_remote: false
   # Remote jobs often say who may apply, like "Remote (USA)". List the places that include you,
   # such as [India, APAC, Asia], to skip remote jobs open only to other places. Empty keeps them all.
   remote_from: []

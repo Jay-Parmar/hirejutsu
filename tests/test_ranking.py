@@ -303,6 +303,29 @@ def test_location_score_mode_ranks_other_places_lower():
     assert "Outside your locations: Berlin" in matches[1].reasons
 
 
+@pytest.mark.parametrize("prefer_remote, expected", [(False, ["1", "2", "3"]), (True, ["3", "1", "2"])])
+def test_remote_preference_keeps_cities_but_prioritizes_eligible_remote(prefer_remote, expected):
+    jobs = [
+        job("1", "Engineer", company="A", description="python", location="Bengaluru, India"),
+        job("2", "Engineer", company="B", description="python", location="Pune"),
+        job("3", "Engineer", company="C", description="python", location="Remote, India", remote=True),
+        job("4", "Engineer", company="D", description="python", location="Remote, USA", remote=True),
+    ]
+    profile = Profile(skills=["python"], locations=["remote", "Bangalore", "Pune"])
+    matches = rank(jobs, profile, settings(prefer_remote=prefer_remote, remote_from=["India"]))
+    assert [match.job.external_id for match in matches] == expected
+    if prefer_remote:
+        assert matches[0].score > matches[1].score == matches[2].score
+    else:
+        assert len({match.score for match in matches}) == 1
+
+
+def test_remote_preference_requires_remote_in_profile():
+    jobs = [job("1", "Engineer", description="python", location="Pune")]
+    profile = Profile(skills=["python"], locations=["Pune"])
+    assert rank(jobs, profile, settings(prefer_remote=True, weights={"location": 1}))[0].score == 1.0
+
+
 def test_no_locations_means_anywhere():
     jobs = [job("1", "Engineer", description="python", location="Berlin")]
     assert rank(jobs, Profile(skills=["python"]), settings(weights={"location": 1}))[0].score == 0.5
