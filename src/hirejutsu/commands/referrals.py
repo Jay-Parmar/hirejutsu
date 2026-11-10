@@ -97,12 +97,12 @@ def people_at(company: str, network: referrals.Network, found: dict) -> list[ref
 
 
 def print_leads(console, leads: list[referrals.Lead], day: date) -> None:
-    table = Table("#", "ID", "Job", "Company", "Who you know", title=f"Referrals for {day}")
+    table = Table("#", "ID", "Job", "Company", "Who to ask", title=f"Referrals for {day}")
     for number, lead in enumerate(leads, start=1):
         job = lead.match.job
-        known = ", ".join(ask.person.name for ask in lead.asks) or ("asked already" if lead.asked else "nobody")
+        people = ", ".join(ask.person.name for ask in lead.asks) or ("asked already" if lead.asked else "nobody")
         table.add_row(str(number), str(job.id), Text(job.title, style=Style(link=job.url)), Text(job.company),
-                      Text(known))
+                      Text(people))
     console.print(table)
 
 
