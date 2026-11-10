@@ -45,8 +45,8 @@ def run(app, args) -> int:
     print_picks(app.console, matches, title=f"Picks for {now.date()}")
     files = write_reports(matches, app.config, now.date())
     show_saved(app, files, args.open or reports["open"])
-    if not args.no_notify:
-        send_picks(app, matches, now.date(), files)
+    if added and not args.no_notify:
+        send_picks(app, added, now.date(), files, first=kept + 1)
     return 0
 
 

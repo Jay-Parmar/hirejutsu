@@ -34,8 +34,8 @@ def notify(app, args) -> int:
     return 1 if any(error for _, error in results) else 0
 
 
-def send_picks(app, matches, day, files) -> None:
-    print_sent(app.console, send_all(app.config, app.client, picks_message(matches, day, files)))
+def send_picks(app, matches, day, files, first=1) -> None:
+    print_sent(app.console, send_all(app.config, app.client, picks_message(matches, day, files, first)))
 
 
 def print_sent(console, results: list[tuple[str, str]]) -> None:
