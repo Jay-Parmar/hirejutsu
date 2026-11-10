@@ -41,7 +41,7 @@ def write(path, text):
     ("ACME, Inc.", "acme"),
     ("Cisco Systems", "Cisco"),
     ("PhonePe", "Phone Pe"),
-    ("Société Générale", "Societe Generale"),
+    ("Soci\u00e9t\u00e9 G\u00e9n\u00e9rale", "Societe Generale"),
 ])
 def test_company_names_match_without_legal_and_filler_words(job, contact):
     assert same_company(job, contact)
@@ -63,7 +63,7 @@ def test_connections_are_read_from_the_linkedin_export():
         PRIYA,
         Referrer("Rahul Verma", "Microsoft India (R&D) Pvt. Ltd.", "Software Engineer, Azure",
                  "https://www.linkedin.com/in/rahulverma", "rahul.verma@example.com", "LinkedIn connection"),
-        Referrer("José Martínez", "Globex", "Data Engineer", "https://www.linkedin.com/in/josemartinez",
+        Referrer("Jos\u00e9 Mart\u00ednez", "Globex", "Data Engineer", "https://www.linkedin.com/in/josemartinez",
                  how="LinkedIn connection"),
     ]
 
@@ -74,7 +74,7 @@ def test_no_connections_file_means_no_connections(tmp_path):
 
 def test_an_export_without_the_notes_is_read_too(tmp_path):
     path = tmp_path / "Connections.csv"
-    path.write_text("﻿First Name,Last Name,URL,Email Address,Company,Position,Connected On\n"
+    path.write_text("\ufeffFirst Name,Last Name,URL,Email Address,Company,Position,Connected On\n"
                     "Priya,Sharma,https://www.linkedin.com/in/priya-sharma-1a2b3c,,Razorpay,SDE 2,12 Mar 2024\n",
                     encoding="utf-8")
     assert read_connections(path) == [PRIYA]
@@ -122,7 +122,7 @@ def test_your_network_is_people_yaml_and_your_connections(tmp_path):
     write(tmp_path / "Connections.csv", fixture("linkedin_connections.csv"))
     known = load_network(Config({}, tmp_path))
     assert names(known.at("Razorpay")) == ["Rahul Verma", "Priya Sharma"]
-    assert names(known.at("Globex")) == ["Anita Rao", "José Martínez"]
+    assert names(known.at("Globex")) == ["Anita Rao", "Jos\u00e9 Mart\u00ednez"]
 
 
 def test_someone_in_both_files_is_listed_once(tmp_path):
