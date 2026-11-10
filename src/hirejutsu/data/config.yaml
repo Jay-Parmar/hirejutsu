@@ -119,7 +119,8 @@ ranking:
   # than jobs in your preferred cities. City jobs remain eligible.
   prefer_remote: false
   # Remote jobs often say who may apply, like "Remote (USA)". List the places that include you,
-  # such as [India, APAC, Asia], to skip remote jobs open only to other places. Empty keeps them all.
+  # such as [India, APAC, Asia], to skip remote jobs open only to other places, and jobs only for
+  # people who may work elsewhere, like "must be authorized to work in the US". Empty keeps them all.
   remote_from: []
   # Skip jobs that mention any of these words.
   exclude_keywords: []
