@@ -204,3 +204,22 @@ def test_citizenship_and_residence_limits(text, places):
 ])
 def test_citizenship_mentions_that_dont_limit_who_may_apply(text):
     assert work_places(text) == []
+
+
+@pytest.mark.parametrize("text, places", [
+    ("Active security clearance required.", ["the US"]),
+    ("Must hold an active TS/SCI clearance.", ["the US"]),
+    ("Must hold UK security clearance.", ["the UK"]),
+    ("Eligible for Australian security clearance (Baseline).", ["Australia"]),
+])
+def test_a_security_clearance_limits_applicants_to_its_country(text, places):
+    assert work_places(text) == places
+
+
+@pytest.mark.parametrize("text", [
+    "No security clearance required.",
+    "This role does not require a security clearance.",
+    "Ability to obtain a security clearance is a plus.",
+])
+def test_clearances_a_job_does_not_need(text):
+    assert work_places(text) == []

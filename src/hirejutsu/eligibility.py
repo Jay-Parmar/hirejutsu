@@ -88,6 +88,13 @@ WORK_LIMITS = [re.compile(pattern) for pattern in (
     rf"(?:only|(?:is\s+)?required))",
 )]
 GREEN_CARD = re.compile(r"\bgreen\s?card\s+holders?\b", re.IGNORECASE)
+CLEARANCE = re.compile(r"\b(?:security|secret|ts/sci)\s+clearance\b|\bts/sci\b", re.IGNORECASE)
+# Countries other than the US whose security clearances job posts ask for.
+CLEARANCE_PLACES = {
+    "uk": "the UK", "british": "the UK", "canada": "Canada", "canadian": "Canada", "australia": "Australia",
+    "australian": "Australia",
+}
+CLEARANCE_PLACE = re.compile(r"\b(?:" + "|".join(CLEARANCE_PLACES) + r")\b", re.IGNORECASE)
 DEMONYMS = {
     "American": "the US", "British": "the UK", "Canadian": "Canada", "Australian": "Australia", "Indian": "India",
     "European": "the EU",
@@ -212,6 +219,9 @@ def _work_limits(text: str):
             yield match, _named(match["places"])
     for match in GREEN_CARD.finditer(text):
         yield match, "the US"
+    for match in CLEARANCE.finditer(text):
+        named = CLEARANCE_PLACE.search(_around(text, match))
+        yield match, CLEARANCE_PLACES[named.group().lower()] if named else "the US"
 
 
 def _around(text: str, match: re.Match) -> str:
