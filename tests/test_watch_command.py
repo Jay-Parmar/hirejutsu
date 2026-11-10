@@ -182,6 +182,16 @@ def test_watch_shows_the_errors_when_every_source_fails(home, monkeypatch, capsy
     assert "site is down" in capsys.readouterr().out
 
 
+def test_watch_with_a_bad_report_format_fails_before_fetching(home, capsys):
+    with (home / "config.yaml").open("a", encoding="utf-8") as config:
+        config.write("report:\n  formats: [pdf]\n")
+    post("Gamma", 5)
+    assert hj(home, "watch") == 2
+    assert "Unknown report format: pdf" in capsys.readouterr().out
+    with Store(home / "hirejutsu.db") as store:
+        assert store.find_jobs() == []
+
+
 def test_watch_log_goes_to_the_days_log(home, monkeypatch):
     # No stdout or stderr, like pythonw.exe started by the Task Scheduler.
     monkeypatch.setattr(sys, "stdout", None)

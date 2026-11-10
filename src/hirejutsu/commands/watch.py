@@ -6,7 +6,7 @@ from rich.text import Text
 
 from .. import alerts
 from ..notify import alert_line, alert_message, send_all
-from ..report import write_reports
+from ..report import report_settings, save_reports
 from ..resume import load_profile
 from .fetch import fetch_jobs, print_results
 from .notify import print_sent
@@ -22,6 +22,7 @@ def register(sub) -> None:
 def watch(app, args) -> int:
     now = datetime.now().astimezone()
     profile = load_profile(app.config)
+    formats = report_settings(app.config)["formats"]
     results = fetch_jobs(app, only=alerts.load_settings(app.config)["sources"])
     if not results:
         app.console.print("Nothing to watch: none of the sources in alerts.sources is on. See 'hirejutsu sources'.")
@@ -41,7 +42,7 @@ def watch(app, args) -> int:
     first = len(day) - len(matches) + 1
     numbers = f"#{first}" if first == len(day) else f"#{first} to #{len(day)}"
     app.console.print(f"Added to today's picks as {numbers}.")
-    show_saved(app, write_reports(day, app.config, now.date()), False)
+    show_saved(app, save_reports(day, app.config, now.date(), formats), False)
     print_sent(app.console, send_all(app.config, app.client, alert_message(matches, now)))
     return 0
 
