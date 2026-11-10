@@ -195,11 +195,19 @@ def test_the_message_asks_for_a_referral_to_the_role():
     )
 
 
+def test_a_message_to_someone_found_by_the_search_opens_with_what_you_share():
+    rohan = Referrer("Rohan Mehta", "Razorpay", opener="Like you, I went to Rungta College.")
+    assert message(match("Razorpay", 0.8), rohan, 6, "Asha Rao").startswith(
+        "Hi Rohan,\n\nLike you, I went to Rungta College.\nI would like to apply")
+
+
 def test_the_message_stays_short():
     job = Job("workday", "1", "Senior Staff Backend Platform Engineer, Payments Infrastructure",
               "Microsoft India (R&D) Pvt. Ltd.", "https://microsoft.wd1.myworkdayjobs.com/en-US/External/job/1")
     pick = Match(job, 0.8, ["Skills: Python, PostgreSQL, Kubernetes (3 of 20)"])
-    assert len(message(pick, Referrer("Rahul Kumar Verma", "Microsoft"), 12.5, "Asha Rao").split()) <= 80
+    rahul = Referrer("Rahul Kumar Verma", "Microsoft",
+                     opener="Like you, I went to Rungta College of Engineering and Technology.")
+    assert len(message(pick, rahul, 12.5, "Asha Rao").split()) <= 80
 
 
 def test_the_fit_line_is_left_out_when_skills_and_years_are_unknown():

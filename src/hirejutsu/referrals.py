@@ -56,6 +56,8 @@ class Referrer:
     email: str = ""
     # How you know them, like "worked together at Acme".
     how: str = ""
+    # For someone found by the search, the first line of their message.
+    opener: str = ""
 
 
 @dataclass
@@ -196,7 +198,7 @@ def message(match: Match, person: Referrer, years: float | None, name: str) -> s
     """A short note asking person to refer you for the pick, to paste into LinkedIn or an email."""
     job = match.job
     lines = [
-        "I hope you are doing well.",
+        person.opener or "I hope you are doing well.",
         f"I would like to apply for the {role(job)} at {job.company} ({job.url}).",
         fit_line(match, years),
         "Would you be open to referring me? I would be happy to send you my resume.",

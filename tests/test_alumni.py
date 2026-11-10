@@ -33,9 +33,9 @@ def test_people_at_the_company_who_share_your_background_are_read_from_results()
     company = "Razorpay Software Private Limited"
     assert alumni_in(fixture("tavily_alumni.json")["results"], company, SHARED) == [
         Referrer("Rohan Mehta", company, "Software Engineer", "https://in.linkedin.com/in/rohan-mehta-5c6d7e",
-                 how=f"Went to {RUNGTA} too"),
+                 how=f"Went to {RUNGTA} too", opener=f"Like you, I went to {RUNGTA}."),
         Referrer("Kavya Iyer", company, "", "https://www.linkedin.com/in/kavya-iyer",
-                 how="Also worked at Josh Technology Group"),
+                 how="Also worked at Josh Technology Group", opener="Like you, I worked at Josh Technology Group."),
     ]
 
 

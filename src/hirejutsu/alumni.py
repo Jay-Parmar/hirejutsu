@@ -16,6 +16,8 @@ log = logging.getLogger(__name__)
 MAX_ALUMNI = 3
 # How someone found by the search is shown, for a school or an employer you share.
 HOW = {"school": "Went to {} too", "work": "Also worked at {}"}
+# And how the message to them opens.
+OPENERS = {"school": "Like you, I went to {}.", "work": "Like you, I worked at {}."}
 
 
 def backgrounds(applicant: Applicant) -> list[tuple[str, str]]:
@@ -77,7 +79,8 @@ def alumnus(result: dict, company: str, shared: list[tuple[str, str]]) -> Referr
     for kind, background in shared:
         if mentions(text, background.replace("&", " and ")):
             position = "" if same_company(parts[1], company) else parts[1]
-            return Referrer(name, company, position, result["url"], how=HOW[kind].format(background))
+            return Referrer(name, company, position, result["url"], how=HOW[kind].format(background),
+                            opener=OPENERS[kind].format(background))
     return None
 
 

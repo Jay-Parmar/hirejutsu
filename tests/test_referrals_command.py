@@ -168,6 +168,7 @@ def test_the_alumni_search_finds_people_who_went_to_your_school_or_worked_where_
     assert "### Priya Sharma, SDE 2" in text
     assert ("### Rohan Mehta, Software Engineer\nWent to Rungta College of Engineering and Technology too | "
             "[Profile](https://in.linkedin.com/in/rohan-mehta-5c6d7e)") in text
+    assert "Hi Rohan,\n\nLike you, I went to Rungta College of Engineering and Technology.\nI would like" in text
     assert ("### Kavya Iyer\nAlso worked at Josh Technology Group | "
             "[Profile](https://www.linkedin.com/in/kavya-iyer)") in text
     query = client.calls[0][3]["query"]
