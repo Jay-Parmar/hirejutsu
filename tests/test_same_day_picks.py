@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta, timezone
 
 import pytest
+from fakes import CLAUDE_URL, FakeClient, claude_scorer
 
 from hirejutsu.config import Config
 from hirejutsu.daily import pick_more, pick_today
@@ -81,3 +82,13 @@ def test_per_company_counts_the_picks_of_the_whole_day(store, tmp_path):
     pick_today(store, Config({}, tmp_path), PROFILE, MORNING)
     store.upsert_jobs([job("a2", 3, company="Acme"), job("a3", 2, company="Acme")], AFTERNOON)
     assert names(pick_today(store, Config({}, tmp_path), PROFILE, AFTERNOON)) == ["a2"]
+
+
+def test_the_ai_shortlist_leaves_room_for_the_earlier_picks(store, tmp_path, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    config = Config({"ranking": {"top": 1}, "ai": {"enabled": True, "candidates": 1}}, tmp_path)
+    store.upsert_jobs([job("a", 3)], MORNING)
+    store.upsert_jobs([job("b", 2)], AFTERNOON)
+    client = FakeClient({CLAUDE_URL: claude_scorer({stored.id: 8 for stored in store.find_jobs()})})
+    store.record_picks(MORNING.date(), [Match(store.find_jobs()[0], 0.9)])
+    assert names(pick_today(store, config, PROFILE, AFTERNOON, client=client)) == ["b"]

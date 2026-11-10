@@ -42,7 +42,8 @@ def pick_today(store: Store, config: Config, profile: Profile, now: datetime, cl
     jobs = candidates(store, now)
     earlier = store.picks(now.date())
     if ai_settings["enabled"]:
-        shortlist = rank(jobs, profile, {**settings, "top": ai_settings["candidates"]}, now)
+        # Room for the earlier picks, which are likely on the shortlist again.
+        shortlist = rank(jobs, profile, {**settings, "top": ai_settings["candidates"] + len(earlier)}, now)
         rescored = ai.rerank(shortlist, profile, ai_settings, store, client or ai.make_client(ai_settings))
         matches = pick_more(network.rerank(rescored), earlier, settings["top"], settings["per_company"])
     else:
