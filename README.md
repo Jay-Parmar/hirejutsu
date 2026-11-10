@@ -672,6 +672,7 @@ ai:
 | `review`, `applied`, `skip`, `save`, `status`, `note` | record what you did with a job |
 | `show`, `open`, `list`, `stats`, `export` | look back at tracked jobs |
 | `outreach`, `outreach sent <id> <address>` | draft emails to recruiters about the day's picks, note who you emailed |
+| `referrals`, `referrals asked <id> <name>` | see who you know at the day's picks and draft referral asks, note who you asked |
 | `notify` | send the picks again or test your channels |
 | `schedule install`, `schedule status`, `schedule remove` | the daily run |
 | `ai test`, `ai explain <id>` | the optional AI second opinion |
