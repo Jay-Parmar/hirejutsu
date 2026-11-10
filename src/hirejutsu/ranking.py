@@ -340,7 +340,7 @@ def _age_days(when: datetime, run: _Run) -> float:
 
 
 def _listed_at(job: Job) -> datetime | None:
-    """The earlier of the post date and when the job or an earlier copy was first seen, as old jobs get new dates."""
+    """The earlier of the post date and when the job, or an earlier copy of it, was first seen."""
     return min((when for when in (job.posted_at, job.listed_since or job.first_seen) if when), default=None)
 
 

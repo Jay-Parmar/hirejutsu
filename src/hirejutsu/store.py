@@ -11,7 +11,7 @@ from .errors import HirejutsuError
 from .models import Job, Match
 
 STATUSES = ("new", "saved", "applied", "interview", "offer", "rejected", "skipped")
-# Jobs you are still going for, which hear about it when their posting is taken down.
+# Jobs you are still going for. Their history notes it when their posting is taken down.
 ACTIVE = ("saved", "applied", "interview")
 
 JOB_FIELDS = (
@@ -175,7 +175,7 @@ class Store:
         return added
 
     def record_listings(self, source: str, listings: dict[str, set[str]], seen_at: datetime) -> list[Job]:
-        """Refresh the jobs of a source still listed on its boards and close the rest. Returns the jobs closed now."""
+        """Refresh the jobs a source still lists and close the ones taken down. Returns the jobs closed now."""
         # listings has the keys of every job on the boards that loaded, by company name. Jobs of other
         # companies are left alone, as their board may have failed.
         seen = _to_text(seen_at)

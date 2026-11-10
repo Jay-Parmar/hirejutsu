@@ -73,7 +73,7 @@ class AtsSource(Source):
         super().__init__(config, client)
         self.since = datetime.now(timezone.utc) - timedelta(days=self.query.max_age_days)
         self.words = title_words(self.query.keywords) if self.settings["title_filter"] else ()
-        # Set by listed() for complete sources: every job on the boards that loaded, by board name.
+        # Set by listed() for complete sources: the keys of every job on the boards that loaded, by board name.
         self.listings: dict[str, set[str]] | None = None
 
     def boards(self) -> list[Company]:
