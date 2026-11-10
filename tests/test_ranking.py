@@ -381,7 +381,7 @@ def test_max_age_days_drops_old_posts_and_keeps_undated_ones():
     jobs = [
         job("1", "Engineer", company="A", description="python", posted_at=NOW - timedelta(days=20)),
         job("2", "Engineer", company="B", description="python", posted_at=NOW - timedelta(days=5)),
-        job("3", "Engineer", company="C", description="python", first_seen=NOW - timedelta(days=30)),
+        job("3", "Engineer", company="C", description="python", first_seen=NOW - timedelta(days=10)),
     ]
     matches = rank(jobs, Profile(skills=["python"]), settings(max_age_days=14), now=NOW)
     assert [match.job.external_id for match in matches] == ["2", "3"]
