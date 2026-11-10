@@ -51,8 +51,18 @@ def _required_languages(text: str) -> list[str]:
 
 def _sentence_languages(sentence: str) -> list[str]:
     """The languages a sentence requires."""
-    found = []
+    found, listed = [], False
     for clause in sentence.split(","):
-        if REQUIRED.search(clause) and not OPTIONAL.search(clause):
-            found += [NAMES[name.lower()] for name in LANGUAGE.findall(clause)]
+        names = [NAMES[name.lower()] for name in LANGUAGE.findall(clause)]
+        asked = REQUIRED.search(clause) or listed and _only_languages(clause)
+        required = bool(names and asked) and not OPTIONAL.search(clause)
+        if required:
+            found += names
+        listed = required
     return found
+
+
+def _only_languages(clause: str) -> bool:
+    """True for a clause like "German and French" that just goes on with a list of languages."""
+    words = re.findall(r"[A-Za-z]+", clause)
+    return bool(words) and all(word.lower() in NAMES or word.lower() in ("and", "or") for word in words)

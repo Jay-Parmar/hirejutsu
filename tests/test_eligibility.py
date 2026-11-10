@@ -37,6 +37,15 @@ def test_an_optional_language_leaves_the_required_one():
     assert missing_language("Fluent German, English is a plus.", ["English"]) == "German"
 
 
+@pytest.mark.parametrize("text, language", [
+    ("Fluent in English, German and French", "German"),
+    ("Must be fluent in English, Spanish and Portuguese.", "Spanish"),
+    ("Fluent in English, Dutch, Danish and Swedish", "Dutch"),
+])
+def test_languages_listed_after_a_required_one_are_required(text, language):
+    assert missing_language(text, ["English"]) == language
+
+
 @pytest.mark.parametrize("text", [
     "We are based in Germany. Fluent English required.",
     "We are a German company and fluent English is a must.",
