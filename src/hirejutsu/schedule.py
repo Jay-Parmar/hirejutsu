@@ -119,6 +119,11 @@ def status() -> list[tuple[str, str]] | None:
     return _task_status() if WINDOWS else _cron_status()
 
 
+def watch_status() -> list[tuple[str, str]] | None:
+    """What the scheduler knows about the watch, or None when it is not installed."""
+    return _task_status(WATCH_TASK_NAME) if WINDOWS else _cron_status(WATCH_CRON_MARKER)
+
+
 def interpreter() -> Path:
     """The running Python, as pythonw.exe when there is one so no console window opens."""
     python = Path(sys.executable)
@@ -194,8 +199,8 @@ def _remove_task() -> bool:
     return True
 
 
-def _task_status() -> list[tuple[str, str]] | None:
-    result = _schtasks("/Query", "/TN", TASK_NAME, "/V", "/FO", "LIST", check=False)
+def _task_status(name: str = TASK_NAME) -> list[tuple[str, str]] | None:
+    result = _schtasks("/Query", "/TN", name, "/V", "/FO", "LIST", check=False)
     if result.returncode:
         return None
     fields = {}
@@ -244,8 +249,8 @@ def _remove_cron() -> bool:
     return True
 
 
-def _cron_status() -> list[tuple[str, str]] | None:
-    ours = [line for line in _read_crontab() if line.endswith(CRON_MARKER)]
+def _cron_status(marker: str = CRON_MARKER) -> list[tuple[str, str]] | None:
+    ours = [line for line in _read_crontab() if line.endswith(marker)]
     return [("Crontab", ours[0])] if ours else None
 
 

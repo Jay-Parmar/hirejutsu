@@ -72,7 +72,7 @@ def test_show_prints_the_cron_line_on_macos_and_linux(tmp_path, run, capsys, mon
 def test_status_shows_the_next_and_last_run(tmp_path, run, capsys):
     run.replies["schtasks /Query"] = (0, LISTING, "")
     assert main(["--home", str(tmp_path), "schedule", "status"]) == 0
-    assert capsys.readouterr().out.splitlines() == [
+    assert capsys.readouterr().out.splitlines()[:3] == [
         "Next run    18-10-2026 09:00:00",
         "Last run    17-10-2026 09:00:04",
         "Last result 0",

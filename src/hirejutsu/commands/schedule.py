@@ -76,11 +76,18 @@ def watch(app, args) -> int:
 
 def status(app, args) -> int:
     rows = schedule.status()
-    if rows is None:
+    watch_rows = schedule.watch_status()
+    if rows is None and watch_rows is None:
         app.console.print("hirejutsu is not scheduled. Set it up with 'hirejutsu schedule install'.")
         return 1
-    for label, value in rows:
+    if rows is None:
+        app.console.print("The daily run is not scheduled. Set it up with 'hirejutsu schedule install'.")
+    for label, value in rows or []:
         app.console.print(Text(f"{label:<12}{value}"))
+    if watch_rows is not None:
+        app.console.print(Text("\nWatch"))
+        for label, value in watch_rows:
+            app.console.print(Text(f"{label:<12}{value}"))
     log = runlog.latest(app.config.logs_dir)
     if log:
         app.console.print(Text(f"\nLast lines of {log}:"))

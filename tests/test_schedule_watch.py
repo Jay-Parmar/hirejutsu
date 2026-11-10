@@ -13,6 +13,11 @@ NS = {"t": "http://schemas.microsoft.com/windows/2004/02/mit/task"}
 TRIGGER = "Triggers/CalendarTrigger"
 MORNING = datetime(2026, 10, 17, 10, 0)
 HOME = PurePosixPath("/home/jay/my jobs")
+LISTING = """\
+Next Run Time:                        18-10-2026 11:00:00
+Last Run Time:                        17-10-2026 20:00:03
+Last Result:                          0
+"""
 
 
 @pytest.fixture
@@ -167,3 +172,44 @@ def test_schedule_watch_show_prints_the_cron_line_on_macos_and_linux(tmp_path, c
     assert hj(tmp_path, "schedule", "watch", "--show") == 0
     assert capsys.readouterr().out.startswith("0 8,11,14,17,20 * * * ")
     assert cron.calls == []
+
+
+def test_watch_status_reads_the_watch_task(windows):
+    windows.replies["schtasks /Query"] = (0, LISTING, "")
+    assert schedule.watch_status() == [
+        ("Next run", "18-10-2026 11:00:00"),
+        ("Last run", "17-10-2026 20:00:03"),
+        ("Last result", "0"),
+    ]
+    assert windows.calls == [["schtasks", "/Query", "/TN", "hirejutsu-watch", "/V", "/FO", "LIST"]]
+
+
+def test_each_status_reads_its_own_cron_line(cron):
+    daily = schedule.cron_line(HOME, time(9, 0))
+    watch = schedule.watch_cron_line(HOME, time(8, 0), time(21, 0), 3)
+    cron.replies["crontab -l"] = (0, f"{watch}\n", "")
+    assert schedule.status() is None
+    assert schedule.watch_status() == [("Crontab", watch)]
+    cron.replies["crontab -l"] = (0, f"{daily}\n", "")
+    assert schedule.watch_status() is None
+
+
+def test_schedule_status_shows_the_watch_after_the_daily_run(tmp_path, windows, capsys):
+    windows.replies["schtasks /Query"] = (0, LISTING, "")
+    assert hj(tmp_path, "schedule", "status") == 0
+    assert capsys.readouterr().out.splitlines()[3:] == [
+        "",
+        "Watch",
+        "Next run    18-10-2026 11:00:00",
+        "Last run    17-10-2026 20:00:03",
+        "Last result 0",
+    ]
+
+
+def test_schedule_status_with_only_the_watch(tmp_path, cron, capsys):
+    watch = schedule.watch_cron_line(tmp_path, time(8, 0), time(21, 0), 3)
+    cron.replies["crontab -l"] = (0, f"{watch}\n", "")
+    assert hj(tmp_path, "schedule", "status") == 0
+    out = capsys.readouterr().out
+    assert "The daily run is not scheduled" in out
+    assert f"Crontab     {watch}" in out
