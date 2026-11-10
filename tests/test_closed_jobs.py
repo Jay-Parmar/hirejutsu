@@ -219,6 +219,16 @@ def test_fetch_names_tracked_jobs_that_were_taken_down(emptied, capsys):
     assert "Data Engineer" not in out
 
 
+def test_show_gives_the_date_a_posting_was_taken_down(emptied, capsys):
+    main(["--home", str(emptied), "fetch"])
+    capsys.readouterr()
+    assert main(["--home", str(emptied), "show", "1"]) == 0
+    out = capsys.readouterr().out
+    closed = next(line for line in out.splitlines() if line.startswith("Closed"))
+    assert datetime.now().astimezone().strftime("%Y-%m-%d") in closed
+    assert "Posting closed" in out
+
+
 def test_older_database_gets_closed_at(tmp_path):
     path = tmp_path / "old.db"
     conn = sqlite3.connect(path)
