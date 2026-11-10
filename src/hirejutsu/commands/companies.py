@@ -15,6 +15,7 @@ from ..companies import (
     drop_companies,
     find_boards,
     load_companies,
+    read_starred,
     read_user,
     save_companies,
     star_company,
@@ -84,6 +85,9 @@ def list_companies(app, args) -> int:
     for company in sorted(shown, key=lambda company: company.name.lower()):
         table.add_row(Text(company.name), company.ats, Text(company.slug))
     app.console.print(table)
+    starred = read_starred(app.home)
+    if starred:
+        app.console.print(Text(f"Starred: {', '.join(starred)}"))
     return 0
 
 

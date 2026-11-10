@@ -93,3 +93,16 @@ def test_unstar_command(tmp_path, capsys):
 def test_unstar_command_for_a_company_that_is_not_starred(tmp_path, capsys):
     assert companies(tmp_path, "unstar", "Acme") == 2
     assert "Acme is not starred" in capsys.readouterr().out
+
+
+def test_companies_lists_the_starred_ones(tmp_path, capsys):
+    companies(tmp_path, "star", "Stripe")
+    companies(tmp_path, "star", "Goldman Sachs")
+    capsys.readouterr()
+    assert companies(tmp_path) == 0
+    assert "Starred: Goldman Sachs, Stripe" in capsys.readouterr().out
+
+
+def test_companies_without_starred_ones(tmp_path, capsys):
+    assert companies(tmp_path, "list") == 0
+    assert "Starred" not in capsys.readouterr().out
