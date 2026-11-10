@@ -313,6 +313,11 @@ def _age_days(when: datetime, run: _Run) -> float:
     return max(0.0, (run.now - when).total_seconds() / 86400)
 
 
+def _listed_at(job: Job) -> datetime | None:
+    """The earlier of the post date and when the job was first seen, as some sites refresh the date of old jobs."""
+    return min((when for when in (job.posted_at, job.first_seen) if when), default=None)
+
+
 def _yearly_salary(job: Job, currency: str) -> float | None:
     """The job's top salary per year, or None when it is not listed or is in another currency."""
     if not job.salary_max:
@@ -508,11 +513,11 @@ def _too_senior(low: int, run: _Run) -> bool:
 
 
 def _freshness(job: Job, run: _Run) -> float:
-    """Halves every half_life_days after the job was posted, or first seen when the post date is unknown."""
-    posted = job.posted_at or job.first_seen
-    if posted is None:
+    """Halves every half_life_days after the job was first listed."""
+    listed = _listed_at(job)
+    if listed is None:
         return NEUTRAL
-    return 0.5 ** (_age_days(posted, run) / run.settings["half_life_days"])
+    return 0.5 ** (_age_days(listed, run) / run.settings["half_life_days"])
 
 
 def _places(locations: list[str]) -> dict[str, str]:
