@@ -2,6 +2,7 @@ from datetime import datetime, timezone
 
 import pytest
 
+from hirejutsu import ranking
 from hirejutsu.models import Job, Profile
 from hirejutsu.ranking import RANKING_DEFAULTS, breakdown, rank
 
@@ -93,3 +94,10 @@ def test_empty_languages_turns_the_language_filter_off():
 def test_required_language_shows_in_explain():
     result = breakdown(job(1, description="python. Fluent German required."), [], YEARS, settings(), NOW)
     assert ("languages", "requires German") in result.checks
+
+
+def test_descriptions_are_checked_only_until_the_picks_are_found(monkeypatch):
+    read = []
+    monkeypatch.setattr(ranking, "missing_language", lambda text, spoken: read.append(text) or "")
+    assert len(picks([job(n) for n in range(1, 51)], top=3)) == 3
+    assert len(read) < 10

@@ -4,6 +4,7 @@ import difflib
 import math
 import re
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import datetime
 
@@ -148,11 +149,12 @@ def rank(jobs: list[Job], profile: Profile, settings: dict, now: datetime | None
     """Best matches first, at most settings["top"] of them."""
     run = _prepare(jobs, profile, settings, now)
     best = sorted(run.shortlist, key=lambda entry: entry.score, reverse=True)
-    matches = [
+    # A generator, so the description checks stop once pick has enough jobs.
+    matches = (
         Match(entry.job, round(entry.score, 3), _reasons(entry, run))
         for entry in best
         if entry.score >= settings["min_score"] and not any(problem for _, problem in _description_checks(entry, run))
-    ]
+    )
     return pick(matches, settings["top"], settings["per_company"])
 
 
@@ -182,7 +184,7 @@ def has_term(text: str, term: str) -> bool:
     return False
 
 
-def pick(matches: list[Match], top: int, per_company: int) -> list[Match]:
+def pick(matches: Iterable[Match], top: int, per_company: int) -> list[Match]:
     """Take matches in order, skipping duplicates and companies that hit their limit."""
     chosen: list[Match] = []
     per: Counter = Counter()
