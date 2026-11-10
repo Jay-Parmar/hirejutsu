@@ -37,5 +37,23 @@ def test_an_optional_language_leaves_the_required_one():
     assert missing_language("Fluent German, English is a plus.", ["English"]) == "German"
 
 
+@pytest.mark.parametrize("text", [
+    "We are based in Germany. Fluent English required.",
+    "We are a German company and fluent English is a must.",
+    "Experience with the German market is required.",
+    "Our customers in Spain need fluent English support.",
+    "Support our German-speaking customers in fluent English.",
+    "Must know Go and Rust.",
+    "Polish the UI and fix bugs. Strong product polish is a must.",
+])
+def test_countries_markets_and_programming_languages_are_not_spoken_languages(text):
+    assert missing_language(text, ["English"]) == ""
+
+
+def test_language_names_count_only_when_capitalized():
+    assert missing_language("FLUENT GERMAN REQUIRED", ["English"]) == "German"
+    assert missing_language("fluent german required", ["English"]) == ""
+
+
 def test_jobs_without_languages_are_fine():
     assert missing_language("We need 5 years of Python. Experience with AWS is required.", ["English"]) == ""

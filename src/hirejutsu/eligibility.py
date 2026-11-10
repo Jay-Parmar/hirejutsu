@@ -11,7 +11,14 @@ LANGUAGES = (
     "Vietnamese", "Thai", "Indonesian", "Malay", "Tagalog", "Filipino", "Swahili", "Catalan",
 )
 NAMES = {name.lower(): name for name in LANGUAGES}
-LANGUAGE = re.compile(r"\b(" + "|".join(NAMES) + r")\b", re.IGNORECASE)
+# A capitalized language name and what may follow a language, as in "fluent German," or "German (C1)".
+# "German company" and "German-speaking customers" don't count.
+LANGUAGE = re.compile(
+    r"\b(?=[A-Z])(?i:(" + "|".join(NAMES) + r"))\b"
+    r"(?=\s*(?:$|[,.;:!?()/&+]|-\s|(?i:and|or|as|is|are|at|to|language|languages|skills?|knowledge|proficiency|"
+    r"fluency|fluent|fluently|native|mother|speaker|speakers|written|spoken|level|required|must|mandatory|"
+    r"essential|[abc][12]|n[1-3])\b))"
+)
 # Words that make a language a must, as in "fluent German", "German (C1)" or "Spanish is required".
 REQUIRED = re.compile(
     r"\b(?:fluent|fluency|fluently|native|mother tongue|bilingual|proficient|proficiency|business[- ]level|command|"
