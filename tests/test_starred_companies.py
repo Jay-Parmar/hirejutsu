@@ -1,0 +1,65 @@
+import pytest
+import yaml
+
+from hirejutsu.companies import (
+    Company,
+    drop_companies,
+    load_companies,
+    read_starred,
+    read_user,
+    same_company,
+    save_companies,
+    star_company,
+    unstar_company,
+)
+from hirejutsu.config import Config
+from hirejutsu.errors import HirejutsuError
+
+
+def test_star_company_keeps_the_name_in_the_user_file(tmp_path):
+    assert star_company(tmp_path, "Stripe") is True
+    assert read_starred(tmp_path) == ["Stripe"]
+    assert yaml.safe_load((tmp_path / "companies.yaml").read_text(encoding="utf-8")) == {"starred": ["Stripe"]}
+
+
+def test_star_a_company_once_whatever_the_case_or_suffix(tmp_path):
+    star_company(tmp_path, "Acme")
+    assert star_company(tmp_path, "ACME Inc.") is False
+    assert read_starred(tmp_path) == ["Acme"]
+
+
+def test_unstar_a_company_by_another_spelling(tmp_path):
+    star_company(tmp_path, "Stripe")
+    star_company(tmp_path, "Acme Inc")
+    assert read_starred(tmp_path) == ["Acme Inc", "Stripe"]
+    assert unstar_company(tmp_path, "acme") is True
+    assert read_starred(tmp_path) == ["Stripe"]
+
+
+def test_unstar_a_company_that_is_not_starred(tmp_path):
+    assert unstar_company(tmp_path, "Acme") is False
+
+
+def test_star_needs_a_name_to_match(tmp_path):
+    with pytest.raises(HirejutsuError):
+        star_company(tmp_path, "Inc.")
+
+
+def test_starred_companies_stay_when_boards_are_added_or_removed(tmp_path):
+    star_company(tmp_path, "Stripe")
+    save_companies(tmp_path, [Company("lever", "acme", "Acme")])
+    drop_companies(tmp_path, [Company("greenhouse", "stripe", "Stripe")])
+    assert read_starred(tmp_path) == ["Stripe"]
+    assert read_user(tmp_path) == ([Company("lever", "acme", "Acme")], ["greenhouse:stripe"])
+
+
+def test_the_starred_list_is_not_read_as_an_ats(tmp_path):
+    star_company(tmp_path, "Stripe")
+    assert len(load_companies(Config({}, tmp_path))) == 448
+
+
+def test_same_company_ignores_case_punctuation_and_legal_suffixes():
+    assert same_company("Stripe, Inc.", "stripe")
+    assert same_company("Acme Pvt Ltd", "ACME")
+    assert not same_company("Stripes", "Stripe")
+    assert not same_company("Inc.", "LLC")
