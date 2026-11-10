@@ -16,7 +16,9 @@ LANGUAGES = (
 )
 NAMES = {name.lower(): name for name in LANGUAGES}
 # Other names for the same language, so a job asking for Mandarin is fine when you speak Chinese.
-SAME_LANGUAGE = {"mandarin": "chinese", "farsi": "persian", "bangla": "bengali", "tagalog": "filipino", "flemish": "dutch"}
+SAME_LANGUAGE = {
+    "mandarin": "chinese", "farsi": "persian", "bangla": "bengali", "tagalog": "filipino", "flemish": "dutch",
+}
 # A capitalized language name and what may follow a language, as in "fluent German," or "German (C1)".
 # "German company" and "German-speaking customers" don't count.
 LANGUAGE = re.compile(
@@ -82,7 +84,8 @@ WORK_LIMITS = [re.compile(pattern) for pattern in (
     # must be a U.S. citizen
     rf"(?i:\bmust\s+be\s+an?\s+)(?P<places>{PLACE})\s+(?i:citizen)",
     # open to US citizens, requires US citizens
-    rf"(?i:\b(?:only|open\s+to|limited\s+to|restricted\s+to|available\s+to|requires?)\s+)(?P<places>{PLACE})\s+(?i:citizens)",
+    rf"(?i:\b(?:only|open\s+to|limited\s+to|restricted\s+to|available\s+to|requires?)\s+)"
+    rf"(?P<places>{PLACE})\s+(?i:citizens)",
     # US citizens only, U.S. citizenship required, US work authorization required
     rf"(?P<places>{PLACE})\s+(?i:(?:citizens?|citizenship|residents|work\s+authori[sz]ation|work\s+permit)\s+"
     rf"(?:only|(?:is\s+)?required))",
@@ -102,7 +105,8 @@ DEMONYMS = {
 # Places that take "the", as in "only for people who can work in the US".
 ARTICLE = re.compile(r"(?:[A-Z]\.){2,}|(?:US|USA|UK|EU|EEA|UAE)\b|United\s|European\s|Netherlands|Philippines")
 TIME_ZONE = re.compile(
-    r"(?i:\b(?:time|times|timezones?|zones?|hours|standard)\b)|\b(?:[ECMP][SD]?T|GMT|UTC|CET|CEST|EET|IST|BST|AEST|SGT|JST)\b"
+    r"(?i:\b(?:time|times|timezones?|zones?|hours|standard)\b)"
+    r"|\b(?:[ECMP][SD]?T|GMT|UTC|CET|CEST|EET|IST|BST|AEST|SGT|JST)\b"
 )
 
 

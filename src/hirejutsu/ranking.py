@@ -257,7 +257,8 @@ def _checks(job: Job, text: str, run: _Run) -> list[tuple[str, str]]:
     if years is not None and settings["max_years_over"] is not None:
         level = _level(_title_words(job.title))
         low = LEVELS[level][0] if level else 0
-        checks.append(("title_level", f"{level} level means {low}+ years, you have {years:g}" if _too_senior(low, run) else ""))
+        too_senior = _too_senior(low, run)
+        checks.append(("title_level", f"{level} level means {low}+ years, you have {years:g}" if too_senior else ""))
     return checks
 
 
