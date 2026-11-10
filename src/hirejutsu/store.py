@@ -10,6 +10,8 @@ from .errors import HirejutsuError
 from .models import Job, Match
 
 STATUSES = ("new", "saved", "applied", "interview", "offer", "rejected", "skipped")
+# Jobs you are still going for, which hear about it when their posting is taken down.
+ACTIVE = ("saved", "applied", "interview")
 
 JOB_FIELDS = (
     "source", "external_id", "title", "company", "url", "location", "remote", "description",
@@ -159,15 +161,19 @@ class Store:
         seen = _to_text(seen_at)
         listed = set().union(*listings.values())
         rows = self.conn.execute(
-            "SELECT id, key, company FROM jobs WHERE source = ? AND closed_at IS NULL", (source,)
+            "SELECT id, key, company, status FROM jobs WHERE source = ? AND closed_at IS NULL", (source,)
         ).fetchall()
-        gone = [row["id"] for row in rows if row["company"] in listings and row["key"] not in listings[row["company"]]]
+        gone = [row for row in rows if row["company"] in listings and row["key"] not in listings[row["company"]]]
         with self.conn:
             self.conn.executemany(
                 "UPDATE jobs SET last_seen = ?, closed_at = NULL WHERE key = ?", [(seen, key) for key in listed]
             )
-            self.conn.executemany("UPDATE jobs SET closed_at = ? WHERE id = ?", [(seen, job_id) for job_id in gone])
-        return [self.get_job(job_id) for job_id in gone]
+            self.conn.executemany("UPDATE jobs SET closed_at = ? WHERE id = ?", [(seen, row["id"]) for row in gone])
+            self.conn.executemany(
+                "INSERT INTO events (job_id, at, note) VALUES (?, ?, ?)",
+                [(row["id"], seen, "Posting closed") for row in gone if row["status"] in ACTIVE],
+            )
+        return [self.get_job(row["id"]) for row in gone]
 
     @staticmethod
     def _job_values(job: Job) -> dict:

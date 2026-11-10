@@ -133,6 +133,21 @@ def test_a_closed_job_listed_again_is_open(store):
     assert closed_dates(store) == {"boards:1": None}
 
 
+def test_tracked_jobs_note_that_their_posting_closed(store):
+    store.upsert_jobs([posting(n) for n in (1, 2, 3, 4)], NOW - timedelta(days=3))
+    ids = {job.external_id: job.id for job in store.find_jobs()}
+    store.set_status(ids["1"], "applied", note="via referral", at=NOW - timedelta(days=2))
+    store.set_status(ids["2"], "skipped", at=NOW - timedelta(days=2))
+    store.set_status(ids["3"], "interview", at=NOW - timedelta(days=2))
+    store.record_listings("boards", {"Acme": set()}, NOW)
+    applied = store.get_job(ids["1"])
+    assert (applied.status, applied.note) == ("applied", "via referral")
+    assert store.history(ids["1"])[-1] == (None, NOW, "Posting closed")
+    assert store.history(ids["3"])[-1] == (None, NOW, "Posting closed")
+    assert [note for _, _, note in store.history(ids["2"])] == [""]
+    assert store.history(ids["4"]) == []
+
+
 def test_older_database_gets_closed_at(tmp_path):
     path = tmp_path / "old.db"
     conn = sqlite3.connect(path)
