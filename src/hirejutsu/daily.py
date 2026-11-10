@@ -18,7 +18,7 @@ def candidates(store: Store, now: datetime) -> list[Job]:
     """New jobs that are still listed and were not picked on an earlier day."""
     shown = store.picked_job_ids(before=now.date())
     recent = store.find_jobs(statuses=["new"], seen_since=now - timedelta(days=STALE_AFTER_DAYS))
-    return [job for job in recent if job.id not in shown]
+    return [job for job in recent if job.id not in shown and not job.closed_at]
 
 
 def ranking_settings(config: Config) -> dict:

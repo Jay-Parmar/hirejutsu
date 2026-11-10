@@ -7,6 +7,7 @@ from fakes import FakeClient, board_config, fixture
 
 from hirejutsu.companies import Company
 from hirejutsu.config import Config
+from hirejutsu.daily import candidates
 from hirejutsu.models import Job
 from hirejutsu.pipeline import fetch_all
 from hirejutsu.sources.ashby import Ashby
@@ -178,6 +179,12 @@ def test_a_failed_fetch_closes_nothing(store):
     [result] = fetch_all([Listed([], {"Acme": set()}, error=RuntimeError("boom"))], store, now=NOW)
     assert result.closed == []
     assert closed_dates(store) == {"boards:1": None}
+
+
+def test_closed_jobs_are_never_picked(store):
+    store.upsert_jobs([posting(1), posting(2)], NOW - timedelta(hours=1))
+    store.record_listings("boards", {"Acme": {"boards:1"}}, NOW)
+    assert [job.key for job in candidates(store, NOW)] == ["boards:1"]
 
 
 def test_older_database_gets_closed_at(tmp_path):
