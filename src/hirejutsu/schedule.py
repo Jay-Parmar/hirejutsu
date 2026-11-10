@@ -1,4 +1,4 @@
-"""Running hirejutsu every morning with the Windows Task Scheduler, or cron on macOS and Linux."""
+"""Running hirejutsu by itself with the Windows Task Scheduler, or cron on macOS and Linux."""
 
 import os
 import shlex
@@ -13,18 +13,22 @@ from .errors import HirejutsuError
 
 WINDOWS = sys.platform == "win32"
 TASK_NAME = "hirejutsu"
+WATCH_TASK_NAME = "hirejutsu-watch"
 NOT_RUN_YET = "267011"
 CRON_MARKER = "# hirejutsu"
+WATCH_CRON_MARKER = "# hirejutsu-watch"
+DAILY_DESCRIPTION = "Fetches new jobs and picks the best matches for your resume."
+WATCH_DESCRIPTION = "Checks company career pages for new matching jobs."
 
 TASK_XML = """\
 <?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo>
-    <Description>Fetches new jobs and picks the best matches for your resume.</Description>
+    <Description>{description}</Description>
   </RegistrationInfo>
   <Triggers>
     <CalendarTrigger>
-      <StartBoundary>{start}</StartBoundary>
+{repetition}      <StartBoundary>{start}</StartBoundary>
 {schedule}
     </CalendarTrigger>
   </Triggers>
@@ -69,6 +73,15 @@ WEEKDAYS = """\
         <WeeksInterval>1</WeeksInterval>
       </ScheduleByWeek>"""
 
+# Windows puts the repetition before StartBoundary in the tasks it exports, so it goes there here too.
+REPETITION = """\
+      <Repetition>
+        <Interval>PT{every}H</Interval>
+        <Duration>{duration}</Duration>
+        <StopAtDurationEnd>false</StopAtDurationEnd>
+      </Repetition>
+"""
+
 
 def preview(home: Path, at: time, weekdays: bool = False, wake: bool = False) -> str:
     """What install would register: task XML on Windows, a crontab line elsewhere."""
@@ -108,13 +121,46 @@ def first_run(at: time, now: datetime) -> datetime:
 
 def task_xml(home: Path, at: time, weekdays: bool = False, wake: bool = False, now: datetime | None = None) -> str:
     """Task Scheduler definition of the daily run."""
+    start = first_run(at, now or datetime.now())
+    return _task_xml(home, "run", DAILY_DESCRIPTION, start, WEEKDAYS if weekdays else EVERY_DAY, wake=wake)
+
+
+def watch_times(start: time, end: time, every: int) -> list[time]:
+    """The times of day the watch runs: from start every `every` hours, until end at the latest."""
+    first = start.hour * 60 + start.minute
+    last = end.hour * 60 + end.minute
+    return [time(minute // 60, minute % 60) for minute in range(first, last + 1, every * 60)]
+
+
+def watch_start(start: time, end: time, now: datetime) -> datetime:
+    # Starting today keeps today's checks that are still to come. One that was missed runs as soon as the task
+    # is saved, which after today's window would be at night, so then the task starts tomorrow.
+    first = datetime.combine(now.date(), start)
+    return first if now.time() <= end else first + timedelta(days=1)
+
+
+def watch_xml(home: Path, start: time, end: time, every: int, now: datetime | None = None) -> str:
+    """Task Scheduler definition of the watch, which repeats through the window every day."""
+    checks = len(watch_times(start, end, every))
+    repetition = ""
+    if checks > 1:
+        # A minute past the last check, so it runs whether or not Windows counts the end of the duration.
+        repetition = REPETITION.format(every=every, duration=f"PT{(checks - 1) * every}H1M")
+    begin = watch_start(start, end, now or datetime.now())
+    return _task_xml(home, "watch", WATCH_DESCRIPTION, begin, EVERY_DAY, repetition)
+
+
+def _task_xml(home: Path, action: str, description: str, start: datetime, schedule: str, repetition: str = "",
+              wake: bool = False) -> str:
     return TASK_XML.format(
-        start=first_run(at, now or datetime.now()).isoformat(),
-        schedule=WEEKDAYS if weekdays else EVERY_DAY,
+        description=description,
+        repetition=repetition,
+        start=start.isoformat(),
+        schedule=schedule,
         user=escape(f"{os.environ['USERDOMAIN']}\\{os.environ['USERNAME']}"),
         wake="true" if wake else "false",
         command=escape(str(interpreter())),
-        arguments=escape(f'-m hirejutsu --home "{home}" run --log'),
+        arguments=escape(f'-m hirejutsu --home "{home}" {action} --log'),
         folder=escape(str(home)),
     )
 
@@ -162,6 +208,13 @@ def cron_line(home: Path, at: time, weekdays: bool = False) -> str:
     """Crontab entry for the daily run, tagged so it can be found again."""
     command = shlex.join([sys.executable, "-m", "hirejutsu", "--home", str(home), "run", "--log"])
     return f"{at.minute} {at.hour} * * {'1-5' if weekdays else '*'} {command} {CRON_MARKER}"
+
+
+def watch_cron_line(home: Path, start: time, end: time, every: int) -> str:
+    """Crontab entry for the watch, tagged so it can be found again."""
+    hours = ",".join(str(at.hour) for at in watch_times(start, end, every))
+    command = shlex.join([sys.executable, "-m", "hirejutsu", "--home", str(home), "watch", "--log"])
+    return f"{start.minute} {hours} * * * {command} {WATCH_CRON_MARKER}"
 
 
 def _install_cron(home: Path, at: time, weekdays: bool) -> None:
