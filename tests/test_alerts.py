@@ -101,6 +101,18 @@ def test_a_watch_alerts_on_five_jobs_at_most_by_default(store, tmp_path):
     assert len(alerts(store, tmp_path, ranking={"top": 10})) == 5
 
 
+def test_alerts_min_score_can_be_below_the_daily_list(store, tmp_path):
+    store.upsert_jobs([job("old1", 5), job("old2", 4)], MORNING)
+    store.upsert_jobs([job("new1", 1)], NOW)
+    assert alerts(store, tmp_path) == []
+    assert alerts(store, tmp_path, alerts={"min_score": 0.1}) == ["new1"]
+
+
+def test_alerts_min_score_can_be_above_the_daily_list(store, tmp_path):
+    store.upsert_jobs([job("new1", 5)], NOW)
+    assert alerts(store, tmp_path, alerts={"min_score": 0.99}) == []
+
+
 def test_every_matching_new_job_at_a_starred_company_is_alerted(store, tmp_path):
     star_company(tmp_path, "Acme Inc")
     store.upsert_jobs([job("old1", 5), job("old2", 4)], MORNING)

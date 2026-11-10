@@ -9,7 +9,7 @@ from .models import Match, Profile
 from .ranking import pick
 from .store import Store
 
-ALERTS_DEFAULTS = {"max_per_run": 5}
+ALERTS_DEFAULTS = {"min_score": None, "max_per_run": 5}
 
 
 def load_settings(config: Config) -> dict:
@@ -21,7 +21,7 @@ def pick_alerts(store: Store, config: Config, profile: Profile, now: datetime, s
     settings = ranking_settings(config)
     alerts = load_settings(config)
     ranked = rank_all(candidates(store, now), profile, settings, now)
-    needed = score_needed(ranked, settings)
+    needed = score_needed(ranked, settings, alerts)
     starred = read_starred(config.home)
     alerted = store.alerted_job_ids()
     fresh = [
@@ -35,8 +35,10 @@ def pick_alerts(store: Store, config: Config, profile: Profile, now: datetime, s
     return matches
 
 
-def score_needed(ranked: list[Match], settings: dict) -> float:
-    """The score of the last job on the daily top list, so a job that scores as well would make it."""
+def score_needed(ranked: list[Match], settings: dict, alerts: dict) -> float:
+    """alerts.min_score, or else the score of the last job on the daily top list, so a job as good would make it."""
+    if alerts["min_score"] is not None:
+        return alerts["min_score"]
     best = pick(ranked, settings["top"], settings["per_company"])
     # Until the list is full, any job that passes the filters would make it.
     return best[-1].score if best and len(best) == settings["top"] else 0.0
