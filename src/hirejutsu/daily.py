@@ -36,7 +36,7 @@ def ranking_settings(config: Config) -> dict:
 def pick_today(store: Store, config: Config, profile: Profile, now: datetime, client: Client | None = None) -> list[Match]:
     """Rank today's candidates and record them. With ai.enabled an AI rescores a longer shortlist first."""
     settings = ranking_settings(config)
-    network = referrals.load_network(config)
+    network = referrals.load_network(config, strict=False)
     ai_settings = ai.load_settings(config)
     jobs = candidates(store, now)
     if ai_settings["enabled"]:

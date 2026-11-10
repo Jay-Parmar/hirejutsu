@@ -1,3 +1,4 @@
+import logging
 from datetime import datetime, timezone
 
 import pytest
@@ -63,3 +64,16 @@ def test_the_boost_comes_after_the_ai_second_opinion(store, tmp_path, monkeypatc
     matches = pick_today(store, config, PROFILE, NOW, client=client)
     assert picked(matches) == ["b"]
     assert matches[0].reasons[:2] == ["You know Priya Sharma (SDE 2) here", "AI: Fit 6"]
+
+
+def test_a_broken_people_file_does_not_stop_the_picks(store, tmp_path, caplog):
+    store.upsert_jobs([job("a", "Razorpay")], NOW)
+    know(tmp_path, "- {name: Anita Rao}\n")
+    (tmp_path / "Connections.csv").write_text(
+        "First Name,Last Name,URL,Email Address,Company,Position,Connected On\nPriya,Sharma,,,Razorpay,SDE 2,\n",
+        encoding="utf-8")
+    with caplog.at_level(logging.WARNING, logger="hirejutsu.referrals"):
+        matches = pick_today(store, Config({}, tmp_path), PROFILE, NOW)
+    assert picked(matches) == ["a"]
+    assert matches[0].reasons[0] == "You know Priya Sharma (SDE 2) here"
+    assert "needs a name and company" in caplog.text

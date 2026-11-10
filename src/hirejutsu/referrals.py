@@ -1,6 +1,7 @@
 """Who you know at the companies of your picks, and asking them for a referral. Nothing here sends anything."""
 
 import csv
+import logging
 import re
 import unicodedata
 from dataclasses import dataclass
@@ -12,6 +13,8 @@ from .applicant import text
 from .config import Config
 from .errors import ConfigError
 from .models import Match
+
+log = logging.getLogger(__name__)
 
 REFERRALS_DEFAULTS = {
     "connections": "Connections.csv",
@@ -138,8 +141,15 @@ def known_reason(people: list[Referrer]) -> str:
     return f"You know {person.name} ({person.position}) here" if person.position else f"You know {person.name} here"
 
 
-def load_network(config: Config) -> Network:
+def load_network(config: Config, strict: bool = True) -> Network:
     """Everyone in people.yaml, then your connections in Connections.csv. Missing files mean nobody."""
     settings = config.section("referrals", REFERRALS_DEFAULTS)
-    people = read_people(config.path(settings["people"]))
+    try:
+        people = read_people(config.path(settings["people"]))
+    except ConfigError as exc:
+        if strict:
+            raise
+        # The daily picks must not fail over a mistake in people.yaml.
+        log.warning("Picking jobs without %s: %s", settings["people"], exc)
+        people = []
     return Network(people + read_connections(config.path(settings["connections"])), settings["boost"])
