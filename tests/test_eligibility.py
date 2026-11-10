@@ -19,6 +19,15 @@ def test_languages_you_speak_are_fine():
     assert missing_language("Fluent English and German", ["english", "German"]) == ""
 
 
+@pytest.mark.parametrize("text, spoken", [
+    ("Fluent Mandarin", ["English", "Chinese"]),
+    ("Fluent Chinese", ["mandarin"]),
+    ("Native Farsi", ["Persian"]),
+])
+def test_other_names_for_a_language_you_speak_are_fine(text, spoken):
+    assert missing_language(text, spoken) == ""
+
+
 @pytest.mark.parametrize("text", [
     "German is a plus.",
     "Fluent German would be nice to have.",

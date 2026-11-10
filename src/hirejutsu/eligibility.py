@@ -11,6 +11,8 @@ LANGUAGES = (
     "Vietnamese", "Thai", "Indonesian", "Malay", "Tagalog", "Filipino", "Swahili", "Catalan",
 )
 NAMES = {name.lower(): name for name in LANGUAGES}
+# Other names for the same language, so a job asking for Mandarin is fine when you speak Chinese.
+SAME_LANGUAGE = {"mandarin": "chinese", "farsi": "persian", "bangla": "bengali", "tagalog": "filipino", "flemish": "dutch"}
 # A capitalized language name and what may follow a language, as in "fluent German," or "German (C1)".
 # "German company" and "German-speaking customers" don't count.
 LANGUAGE = re.compile(
@@ -38,9 +40,9 @@ CHOICE = re.compile(r"\bor\b|/", re.IGNORECASE)
 
 def missing_language(text: str, spoken: list[str]) -> str:
     """The first language text clearly requires that is not in spoken, or "" when there is none."""
-    known = {name.strip().lower() for name in spoken}
+    known = {_same(name) for name in spoken}
     for choices in _required_languages(text):
-        if not any(name.lower() in known for name in choices):
+        if not any(_same(name) in known for name in choices):
             return " or ".join(choices)
     return ""
 
@@ -94,3 +96,8 @@ def _only_languages(clause: str) -> bool:
     """True for a clause like "German and French" that just goes on with a list of languages."""
     words = re.findall(r"[A-Za-z]+", clause)
     return bool(words) and all(word.lower() in NAMES or word.lower() in ("and", "or") for word in words)
+
+
+def _same(name: str) -> str:
+    name = name.strip().lower()
+    return SAME_LANGUAGE.get(name, name)
