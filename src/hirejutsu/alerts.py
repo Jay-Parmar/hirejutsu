@@ -2,6 +2,7 @@
 
 from datetime import datetime
 
+from . import referrals
 from .companies import ATSES, read_starred, same_company
 from .config import Config
 from .daily import candidates, pick_more, rank_all, ranking_settings
@@ -36,7 +37,9 @@ def pick_alerts(store: Store, config: Config, profile: Profile, now: datetime, s
     """Add the jobs first seen since then that are worth an alert to today's picks, and return them best first."""
     settings = ranking_settings(config)
     alerts = load_settings(config)
-    ranked = rank_all(candidates(store, now), profile, settings, now)
+    # Jobs where you know someone move up here too, as they do in the daily picks.
+    network = referrals.load_network(config, strict=False)
+    ranked = network.rerank(rank_all(candidates(store, now), profile, settings, now))
     needed = score_needed(ranked, settings, alerts)
     starred = read_starred(config.home)
     alerted = store.alerted_job_ids()

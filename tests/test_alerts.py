@@ -153,3 +153,11 @@ def test_alerts_keep_per_company_over_the_whole_day(store, tmp_path):
     store.record_picks(NOW.date(), [Match(stored, 0.5) for stored in store.find_jobs()])
     store.upsert_jobs([job("a3", 5, company="Acme")], NOW)
     assert alerts(store, tmp_path) == []
+
+
+def test_a_new_job_where_you_know_someone_gets_the_referral_boost(store, tmp_path):
+    store.upsert_jobs([job("old1", 5), job("old2", 4)], MORNING)
+    store.upsert_jobs([job("new1", 3, company="Gamma")], NOW)
+    assert alerts(store, tmp_path) == []
+    (tmp_path / "people.yaml").write_text("- name: Priya Sharma\n  company: Gamma\n", encoding="utf-8")
+    assert alerts(store, tmp_path, referrals={"boost": 0.5}) == ["new1"]
