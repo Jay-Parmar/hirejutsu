@@ -16,6 +16,7 @@ class BambooHR(DetailSource):
 
     name = "bamboohr"
     label = "BambooHR career pages"
+    complete = True
 
     def board_jobs(self, board: Company) -> list[Job]:
         data = self.client.get_json(f"https://{board.slug}.bamboohr.com/careers/list")

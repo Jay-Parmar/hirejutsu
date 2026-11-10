@@ -22,6 +22,7 @@ def setup(monkeypatch):
     monkeypatch.setattr(sources, "SOURCES", {"demo": Demo})
     monkeypatch.setattr(sources.pkgutil, "iter_modules", lambda path: [])
     monkeypatch.setattr(schedule, "status", lambda: [("Next run", "18-10-2026 09:00:00")])
+    monkeypatch.setattr(schedule, "watch_status", lambda: None)
 
 
 def write_home(tmp_path, extra=""):

@@ -4,9 +4,11 @@ import difflib
 import math
 import re
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import datetime
 
+from .eligibility import max_notice_days, missing_language, work_places
 from .models import Job, Match, Profile
 from .resume import spellings, term_pattern
 
@@ -16,6 +18,9 @@ RANKING_DEFAULTS = {
     "weights": {"skills": 0.35, "text": 0.2, "title": 0.2, "seniority": 0.1, "freshness": 0.1, "location": 0.05},
     "half_life_days": 3,
     "seniority_tolerance": 2,
+    "max_years_over": 3,
+    "languages": ["English"],
+    "notice_days": None,
     "location_mode": "filter",
     "prefer_remote": False,
     "remote_from": [],
@@ -25,6 +30,7 @@ RANKING_DEFAULTS = {
     "require_keywords": [],
     "min_score": 0,
     "max_age_days": None,
+    "skip_evergreen": True,
     "min_salary": None,
     "salary_currency": "",
 }
@@ -74,10 +80,23 @@ OPEN_WORDS = frozenset(
 )
 PLACE_ALIASES = [
     {"bengaluru", "bangalore"}, {"gurugram", "gurgaon"}, {"mumbai", "bombay"}, {"delhi", "ncr"},
-    {"chennai", "madras"}, {"kolkata", "calcutta"}, {"us", "usa", "united states"}, {"uk", "united kingdom"},
+    {"chennai", "madras"}, {"kolkata", "calcutta"}, {"us", "usa", "u.s.", "u.s.a.", "united states"},
+    {"uk", "u.k.", "united kingdom"}, {"eu", "e.u.", "european union", "europe"},
 ]
 # Pay periods per year, to compare salaries with min_salary.
 SALARY_PERIODS = {"hour": 2080, "day": 260, "week": 52, "month": 12}
+# Titles of postings that collect applications for later instead of filling a job now. The words are
+# a quick test before the slower pattern, as this runs for every job.
+EVERGREEN_WORDS = ("talent", "application", "interest", "future", "evergreen")
+EVERGREEN_TITLE = re.compile(
+    r"\b(talent (pool|community|network)|(general|open|spontaneous|unsolicited) application"
+    r"|expression of interest|future (opportunities|opportunity|openings)|evergreen)\b"
+)
+# Only plain statements count, as real jobs often offer to keep your CV on file for future openings.
+EVERGREEN_TEXT = re.compile(
+    r"\b(this is )?(an|this) evergreen (role|position|posting|requisition|job|opening)\b"
+    r"|\b(is|are|applications|pipeline) for future (openings|opportunities|roles)\b"
+)
 STOPWORDS = frozenset(
     "a about after all also an and any are as at be been but by can could do does each for from had has have he "
     "her here his how i if in into is its just may me more most my no not of on only or other our out over she "
@@ -145,11 +164,12 @@ def rank(jobs: list[Job], profile: Profile, settings: dict, now: datetime | None
     """Best matches first, at most settings["top"] of them."""
     run = _prepare(jobs, profile, settings, now)
     best = sorted(run.shortlist, key=lambda entry: entry.score, reverse=True)
-    matches = [
+    # A generator, so the description checks stop once pick has enough jobs.
+    matches = (
         Match(entry.job, round(entry.score, 3), _reasons(entry, run))
         for entry in best
-        if entry.score >= settings["min_score"]
-    ]
+        if entry.score >= settings["min_score"] and not any(problem for _, problem in _description_checks(entry, run))
+    )
     return pick(matches, settings["top"], settings["per_company"])
 
 
@@ -179,7 +199,7 @@ def has_term(text: str, term: str) -> bool:
     return False
 
 
-def pick(matches: list[Match], top: int, per_company: int) -> list[Match]:
+def pick(matches: Iterable[Match], top: int, per_company: int) -> list[Match]:
     """Take matches in order, skipping duplicates and companies that hit their limit."""
     chosen: list[Match] = []
     per: Counter = Counter()
@@ -235,10 +255,13 @@ def _checks(job: Job, text: str, run: _Run) -> list[tuple[str, str]]:
     if settings["require_keywords"]:
         hit = _first_term(text, settings["require_keywords"])
         checks.append(("require_keywords", "" if hit else "mentions none of them"))
+    if settings["skip_evergreen"]:
+        checks.append(("skip_evergreen", _evergreen(job, text)))
     if settings["max_age_days"] is not None:
-        # Jobs without a post date are kept.
-        age = _age_days(job.posted_at, run) if job.posted_at else 0.0
-        checks.append(("max_age_days", f"posted {age:.0f} days ago" if age > settings["max_age_days"] else ""))
+        # Jobs without any date are kept. A failure is worded like the freshness reason.
+        listed = _listed_at(job)
+        old = listed is not None and _age_days(listed, run) > settings["max_age_days"]
+        checks.append(("max_age_days", _freshness_reason(job, run).lower() if old else ""))
     if settings["min_salary"] is not None:
         pay = _yearly_salary(job, settings["salary_currency"])
         low = pay is not None and pay < settings["min_salary"]
@@ -246,6 +269,12 @@ def _checks(job: Job, text: str, run: _Run) -> list[tuple[str, str]]:
     if settings["location_mode"] == "filter" and (run.places or run.wants_remote):
         outside = _place(job, run) == ""
         checks.append(("location", f"{job.location or 'Remote'} is not one of your locations" if outside else ""))
+    years = run.profile.years
+    if years is not None and settings["max_years_over"] is not None:
+        level = _level(_title_words(job.title))
+        low = LEVELS[level][0] if level else 0
+        too_senior = _too_senior(low, run)
+        checks.append(("title_level", f"{level} level means {low}+ years, you have {years:g}" if too_senior else ""))
     return checks
 
 
@@ -256,10 +285,39 @@ def _all_checks(entry: _Entry, text: str, run: _Run) -> list[tuple[str, str]]:
     min_score = run.settings["min_score"]
     if min_score:
         checks.append(("min_score", f"scores below {min_score}" if entry.score < min_score else ""))
+    checks += _description_checks(entry, run)
     if not any(problem for _, problem in checks):
         listed = any(other.job.id == entry.job.id for other in run.shortlist)
         checks.append(("shortlist", "" if listed else f"not among the {len(run.shortlist)} best by skills and title"))
     return checks
+
+
+def _description_checks(entry: _Entry, run: _Run) -> list[tuple[str, str]]:
+    """The hard filters that need the whole description, so rank applies them to the shortlist after scoring."""
+    settings, years = run.settings, run.profile.years
+    text = f"{entry.job.title}\n{entry.job.description}"
+    checks = []
+    if years is not None and settings["max_years_over"] is not None:
+        low, high = entry.asked or (0, None)
+        span = f"{low}+" if high is None else f"{low}-{high}"
+        checks.append(("years_asked", f"asks {span} years, you have {years:g}" if _too_senior(low, run) else ""))
+    if settings["languages"]:
+        missing = missing_language(text, settings["languages"])
+        checks.append(("languages", f"requires {missing}" if missing else ""))
+    if settings["notice_days"] is not None:
+        checks.append(("notice_days", _notice_problem(max_notice_days(text), settings["notice_days"])))
+    if run.remote_from:
+        outside = next((place for place in work_places(text) if not _covered(place, run)), "")
+        checks.append(("work_authorization", f"only for people who can work in {outside}" if outside else ""))
+    return checks
+
+
+def _notice_problem(limit: int | None, notice: int) -> str:
+    """Why a job's notice period limit rules you out, or "" when it doesn't."""
+    if limit is None or notice <= limit:
+        return ""
+    wanted = "immediate joiners" if limit == 0 else f"joiners within {limit} days"
+    return f"wants {wanted}, your notice is {notice}"
 
 
 def _first_term(text: str, terms: list[str]) -> str | None:
@@ -267,8 +325,23 @@ def _first_term(text: str, terms: list[str]) -> str | None:
     return next((term for term in terms if has_term(text, term.lower())), None)
 
 
+def _evergreen(job: Job, text: str) -> str:
+    """Why a posting looks like it is not a real opening, or "" when it does not."""
+    title = job.title.lower()
+    found = any(word in title for word in EVERGREEN_WORDS) and EVERGREEN_TITLE.search(title)
+    if found:
+        return f"title has {found[0]}"
+    found = ("evergreen" in text or "for future" in text) and EVERGREEN_TEXT.search(text)
+    return f"mentions {found[0]}" if found else ""
+
+
 def _age_days(when: datetime, run: _Run) -> float:
     return max(0.0, (run.now - when).total_seconds() / 86400)
+
+
+def _listed_at(job: Job) -> datetime | None:
+    """The earlier of the post date and when the job, or an earlier copy of it, was first seen."""
+    return min((when for when in (job.posted_at, job.listed_since or job.first_seen) if when), default=None)
 
 
 def _yearly_salary(job: Job, currency: str) -> float | None:
@@ -460,12 +533,17 @@ def _gap(years: float, band: tuple[int, int | None]) -> float:
     return 0
 
 
+def _too_senior(low: int, run: _Run) -> bool:
+    """True when a job asking for low years wants more than max_years_over above yours."""
+    return low - run.profile.years > run.settings["max_years_over"]
+
+
 def _freshness(job: Job, run: _Run) -> float:
-    """Halves every half_life_days after the job was posted, or first seen when the post date is unknown."""
-    posted = job.posted_at or job.first_seen
-    if posted is None:
+    """Halves every half_life_days after the job was first listed."""
+    listed = _listed_at(job)
+    if listed is None:
         return NEUTRAL
-    return 0.5 ** (_age_days(posted, run) / run.settings["half_life_days"])
+    return 0.5 ** (_age_days(listed, run) / run.settings["half_life_days"])
 
 
 def _places(locations: list[str]) -> dict[str, str]:
@@ -497,6 +575,12 @@ def _open_to_you(where: str, run: _Run) -> bool:
     if not run.remote_from or any(has_term(where, place) for place in run.remote_from):
         return True
     return all(word in OPEN_WORDS for word in re.findall(r"[a-z]+", where))
+
+
+def _covered(place: str, run: _Run) -> bool:
+    """True when a place a job limits applicants to takes you in: one of remote_from or your locations."""
+    where = place.lower()
+    return any(has_term(where, name) for name in (*run.remote_from, *run.places))
 
 
 def _location(job: Job, run: _Run) -> float:
@@ -581,9 +665,25 @@ def _location_reason(job: Job, run: _Run) -> str:
 
 
 def _freshness_reason(job: Job, run: _Run) -> str:
-    if job.posted_at is None:
+    listed = _listed_at(job)
+    if listed is None:
         return ""
-    days = max(0, (run.now.date() - job.posted_at.astimezone(run.now.tzinfo).date()).days)
+    days = _days_ago(listed, run)
+    if job.posted_at and days <= _days_ago(job.posted_at, run):
+        return f"Posted {_ago(days)}"
+    if job.listed_since and job.first_seen and job.listed_since < job.first_seen:
+        return f"Reposted, first seen {_ago(days)}"
     if days == 0:
-        return "Posted today"
-    return "Posted yesterday" if days == 1 else f"Posted {days} days ago"
+        return "First seen today"
+    return "Listed for 1 day" if days == 1 else f"Listed for {days} days"
+
+
+def _days_ago(when: datetime, run: _Run) -> int:
+    """Calendar days from when to now."""
+    return max(0, (run.now.date() - when.astimezone(run.now.tzinfo).date()).days)
+
+
+def _ago(days: int) -> str:
+    if days == 0:
+        return "today"
+    return "yesterday" if days == 1 else f"{days} days ago"

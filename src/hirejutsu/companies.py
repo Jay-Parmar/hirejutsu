@@ -11,12 +11,14 @@ import yaml
 
 from .config import Config
 from .errors import HirejutsuError
+from .models import _squash
 
 FILE_NAME = "companies.yaml"
 COMPANIES_DEFAULTS = {"builtin": True}
 USER_HEADER = (
     "# Your own companies for the career page sources, in the same shape as the built-in list.\n"
-    "# Boards under removed are never fetched. The hirejutsu companies command rewrites this file.\n"
+    "# Boards under removed are never fetched. Companies under starred get an alert for every new\n"
+    "# matching job. The hirejutsu companies command rewrites this file.\n"
 )
 ATSES = (
     "greenhouse", "lever", "ashby", "smartrecruiters", "recruitee", "workable",
@@ -75,19 +77,33 @@ def builtin() -> tuple[Company, ...]:
 
 def read_user(home: Path) -> tuple[list[Company], list[str]]:
     """The companies in the user's own file and the keys of the boards it removes."""
+    data = _user_file(home)
+    return parse(data, str(home / FILE_NAME)), [str(key).lower() for key in data.get("removed") or []]
+
+
+def read_starred(home: Path) -> list[str]:
+    """The names of the companies the user starred."""
+    return [str(name) for name in _user_file(home).get("starred") or []]
+
+
+def _user_file(home: Path) -> dict:
+    """What the user's own file holds, empty when there is none."""
     path = home / FILE_NAME
     if not path.exists():
-        return [], []
+        return {}
     try:
         data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     except yaml.YAMLError as exc:
         raise HirejutsuError(f"Cannot read {path}: {exc}") from exc
     if not isinstance(data, dict):
         raise HirejutsuError(f"{path} must contain a mapping at the top level")
-    return parse(data, str(path)), [str(key).lower() for key in data.get("removed") or []]
+    return data
 
 
-def write_user(home: Path, companies: list[Company], removed: list[str]) -> Path:
+def write_user(home: Path, companies: list[Company], removed: list[str], starred: list[str] | None = None) -> Path:
+    """Rewrite the user's file. The starred companies stay as they are unless starred is given."""
+    if starred is None:
+        starred = read_starred(home)
     data: dict = {}
     for company in sorted(companies, key=lambda company: (ATSES.index(company.ats), company.key)):
         if company.ats == "workday":
@@ -96,6 +112,8 @@ def write_user(home: Path, companies: list[Company], removed: list[str]) -> Path
             data.setdefault(company.ats, {})[company.slug] = company.name
     if removed:
         data["removed"] = sorted(set(removed))
+    if starred:
+        data["starred"] = sorted(starred, key=str.lower)
     home.mkdir(parents=True, exist_ok=True)
     path = home / FILE_NAME
     path.write_text(USER_HEADER + yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
@@ -117,9 +135,38 @@ def drop_companies(home: Path, companies: list[Company]) -> Path:
     return write_user(home, [company for company in added if company.key not in keys], removed + list(keys))
 
 
+def star_company(home: Path, name: str) -> bool:
+    """Star a company by its name. False when it was starred already."""
+    if not _squash(name):
+        raise HirejutsuError(f"'{name}' is not a company name")
+    starred = read_starred(home)
+    if any(same_company(name, other) for other in starred):
+        return False
+    added, removed = read_user(home)
+    write_user(home, added, removed, [*starred, name])
+    return True
+
+
+def unstar_company(home: Path, name: str) -> bool:
+    """Take the star off a company. False when it had none."""
+    starred = read_starred(home)
+    kept = [other for other in starred if not same_company(name, other)]
+    if len(kept) == len(starred):
+        return False
+    added, removed = read_user(home)
+    write_user(home, added, removed, kept)
+    return True
+
+
+def same_company(a: str, b: str) -> bool:
+    """True for names that differ only in case, punctuation and legal suffixes like Inc."""
+    squashed = _squash(a)
+    return bool(squashed) and squashed == _squash(b)
+
+
 def parse(data: dict, where: str) -> list[Company]:
     """Companies from {ats: {board: name}}, where Workday is a list of names and careers page URLs."""
-    unknown = sorted(set(data) - set(ATSES) - {"removed"})
+    unknown = sorted(set(data) - set(ATSES) - {"removed", "starred"})
     if unknown:
         raise HirejutsuError(f"Unknown ATS in {where}: {', '.join(unknown)}. Use one of: {', '.join(ATSES)}")
     companies = []

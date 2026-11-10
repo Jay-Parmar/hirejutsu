@@ -1,4 +1,4 @@
-"""Sending the daily picks by email, Telegram, Discord, Slack and ntfy."""
+"""Sending the daily picks and new job alerts by email, Telegram, Discord, Slack and ntfy."""
 
 import logging
 import mimetypes
@@ -6,7 +6,7 @@ import os
 import smtplib
 import ssl
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
 from email.message import EmailMessage
 from email.utils import formatdate
 from html import escape
@@ -50,11 +50,14 @@ class Message:
     files: list[Path] = field(default_factory=list)
 
 
-def picks_message(matches: list[Match], day: date, files: list[Path]) -> Message:
+def picks_message(matches: list[Match], day: date, files: list[Path], first: int = 1) -> Message:
+    """Picks numbered from first. Above 1 they were added to picks made earlier that day."""
+    picks = "pick" if len(matches) == 1 else "picks"
+    more = "more " if first > 1 else ""
     return Message(
-        subject=f"hirejutsu: {len(matches)} picks for {day.isoformat()}",
-        text=picks_text(matches, files),
-        html=picks_html(matches, files),
+        subject=f"hirejutsu: {len(matches)} {more}{picks} for {day.isoformat()}",
+        text=picks_text(matches, files, first),
+        html=picks_html(matches, files, first),
         link=matches[0].job.url if matches else "",
         files=list(files),
     )
@@ -65,21 +68,31 @@ def sample_message() -> Message:
     return Message("hirejutsu: test message", text, f"<p>{text}</p>")
 
 
+def alert_message(matches: list[Match], now: datetime) -> Message:
+    """New matches found by hirejutsu watch, a short line and the link for each."""
+    return Message(
+        subject="hirejutsu: new match" if len(matches) == 1 else f"hirejutsu: {len(matches)} new matches",
+        text="\n\n".join(f"{alert_line(match, now)}\n{match.job.url}" for match in matches),
+        html=alert_html(matches, now),
+        link=matches[0].job.url if matches else "",
+    )
+
+
 def details(match: Match) -> str:
     return " | ".join(part for part in (where(match), f"score {match.score:.2f}") if part)
 
 
-def picks_text(matches: list[Match], files: list[Path]) -> str:
+def picks_text(matches: list[Match], files: list[Path], first: int = 1) -> str:
     blocks = [
         f"{number}. {match.job.title} at {match.job.company}\n   {details(match)}\n   {match.job.url}"
-        for number, match in enumerate(matches, start=1)
+        for number, match in enumerate(matches, start=first)
     ]
     if files:
         blocks.append("\n".join(f"Report: {path}" for path in files))
     return "\n\n".join(blocks)
 
 
-def picks_html(matches: list[Match], files: list[Path]) -> str:
+def picks_html(matches: list[Match], files: list[Path], first: int = 1) -> str:
     items = "".join(
         f'<li style="margin-bottom:12px"><a href="{escape(match.job.url)}" style="color:#1a56db;font-weight:bold">'
         f"{escape(match.job.title)}</a> at {escape(match.job.company)}<br>"
@@ -87,7 +100,40 @@ def picks_html(matches: list[Match], files: list[Path]) -> str:
         for match in matches
     )
     reports = "".join(f'<p style="color:#555555">Report: {escape(str(path))}</p>' for path in files)
-    return f'<div style="font-family:Arial,sans-serif;font-size:14px;color:#222222"><ol>{items}</ol>{reports}</div>'
+    return (
+        '<div style="font-family:Arial,sans-serif;font-size:14px;color:#222222">'
+        f'<ol start="{first}">{items}</ol>{reports}</div>'
+    )
+
+
+def alert_line(match: Match, now: datetime) -> str:
+    """Like "New match: Backend Engineer at Acme, Bengaluru, posted 2 hours ago"."""
+    job = match.job
+    posted = f"posted {ago(job.posted_at, now)}" if job.posted_at else ""
+    return ", ".join(part for part in (f"New match: {job.title} at {job.company}", where(match), posted) if part)
+
+
+def alert_html(matches: list[Match], now: datetime) -> str:
+    items = "".join(
+        f'<p>{escape(alert_line(match, now))}<br><a href="{escape(match.job.url)}" style="color:#1a56db">'
+        f"{escape(match.job.url)}</a></p>"
+        for match in matches
+    )
+    return f'<div style="font-family:Arial,sans-serif;font-size:14px;color:#222222">{items}</div>'
+
+
+def ago(when: datetime, now: datetime) -> str:
+    """How long before now, like "40 minutes ago", "2 hours ago" or "3 days ago"."""
+    minutes = int((now - when).total_seconds() // 60)
+    if minutes < 1:
+        return "just now"
+    if minutes < 60:
+        amount, unit = minutes, "minute"
+    elif minutes < 24 * 60:
+        amount, unit = minutes // 60, "hour"
+    else:
+        amount, unit = minutes // (24 * 60), "day"
+    return f"{amount} {unit} ago" if amount == 1 else f"{amount} {unit}s ago"
 
 
 def send_all(config: Config, client, message: Message, only: str | None = None) -> list[tuple[str, str]]:

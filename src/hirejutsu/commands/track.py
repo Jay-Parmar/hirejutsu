@@ -175,6 +175,7 @@ def print_job(console, job: Job, history: list) -> None:
         ("Posted", local(job.posted_at)),
         ("First seen", local(job.first_seen)),
         ("Last seen", local(job.last_seen)),
+        ("Closed", local(job.closed_at)),
         ("Source", job.source),
         ("Link", job.url),
     ):

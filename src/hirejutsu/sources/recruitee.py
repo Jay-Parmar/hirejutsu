@@ -11,6 +11,7 @@ from .ats import AtsSource, pay_period, tags
 class Recruitee(AtsSource):
     name = "recruitee"
     label = "Recruitee career pages"
+    complete = True
 
     def board_jobs(self, board: Company) -> list[Job]:
         data = self.client.get_json(f"https://{board.slug}.recruitee.com/api/offers/")

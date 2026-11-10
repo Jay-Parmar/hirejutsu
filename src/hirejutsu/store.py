@@ -1,6 +1,7 @@
 """SQLite storage for jobs, daily picks and fetch history."""
 
 import json
+import re
 import sqlite3
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -10,6 +11,8 @@ from .errors import HirejutsuError
 from .models import Job, Match
 
 STATUSES = ("new", "saved", "applied", "interview", "offer", "rejected", "skipped")
+# Jobs you are still going for. Their history notes it when their posting is taken down or comes back.
+ACTIVE = ("saved", "applied", "interview")
 
 JOB_FIELDS = (
     "source", "external_id", "title", "company", "url", "location", "remote", "description",
@@ -88,6 +91,17 @@ MIGRATIONS = [
         PRIMARY KEY (job_id, model, resume_hash)
     );
     """,
+    """
+    -- When a career page that lists every job stopped listing it. NULL while it is listed.
+    ALTER TABLE jobs ADD COLUMN closed_at TEXT;
+    """,
+    """
+    -- Jobs that hirejutsu watch alerted on, so none is alerted twice.
+    CREATE TABLE alerts (
+        job_id INTEGER PRIMARY KEY REFERENCES jobs (id) ON DELETE CASCADE,
+        at TEXT NOT NULL
+    );
+    """,
 ]
 
 
@@ -103,12 +117,31 @@ def _to_datetime(value: str | None) -> datetime | None:
     return datetime.fromisoformat(value) if value else None
 
 
+def _place(location: str | None) -> str:
+    """A location in lower case letters and digits only, so spacing and punctuation do not matter."""
+    return re.sub(r"[^a-z0-9]+", "", (location or "").lower())
+
+
+# When an earlier copy of a reposted job was first seen: same source, company, title and place, taken down
+# before this one appeared and first seen at most 90 days before it. Only career pages that list every job
+# close their jobs, as elsewhere a job can drop out of a fetch while it is still open.
+FIRST_COPY = """
+    SELECT MIN(earlier.first_seen) FROM jobs AS earlier
+    WHERE earlier.fingerprint = jobs.fingerprint AND earlier.source = jobs.source
+      AND earlier.closed_at IS NOT NULL AND earlier.last_seen < jobs.first_seen
+      AND place(earlier.location) = place(jobs.location)
+      AND julianday(earlier.first_seen) >= julianday(jobs.first_seen) - 90
+"""
+SELECT_JOBS = f"SELECT *, ({FIRST_COPY}) AS first_copy FROM jobs"
+
+
 class Store:
     def __init__(self, path: Path):
         path.parent.mkdir(parents=True, exist_ok=True)
         self.conn = sqlite3.connect(path)
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA foreign_keys = ON")
+        self.conn.create_function("place", 1, _place, deterministic=True)
         self._migrate()
 
     def __enter__(self):
@@ -148,6 +181,32 @@ class Store:
                 added += 1
         return added
 
+    def record_listings(self, source: str, listings: dict[str, set[str]], seen_at: datetime) -> list[Job]:
+        """Refresh the jobs a source still lists and close the ones taken down. Returns the jobs closed now."""
+        # listings has the keys of every job on the boards that loaded, by company name. Jobs of other
+        # companies are left alone, as their board may have failed.
+        seen = _to_text(seen_at)
+        listed = set().union(*listings.values())
+        rows = self.conn.execute(
+            "SELECT id, key, company, status, closed_at FROM jobs WHERE source = ?", (source,)
+        ).fetchall()
+        gone = [
+            row for row in rows
+            if not row["closed_at"] and row["company"] in listings and row["key"] not in listings[row["company"]]
+        ]
+        back = [row for row in rows if row["closed_at"] and row["key"] in listed]
+        notes = [(row, "Posting closed") for row in gone] + [(row, "Posting reopened") for row in back]
+        with self.conn:
+            self.conn.executemany(
+                "UPDATE jobs SET last_seen = ?, closed_at = NULL WHERE key = ?", [(seen, key) for key in listed]
+            )
+            self.conn.executemany("UPDATE jobs SET closed_at = ? WHERE id = ?", [(seen, row["id"]) for row in gone])
+            self.conn.executemany(
+                "INSERT INTO events (job_id, at, note) VALUES (?, ?, ?)",
+                [(row["id"], seen, note) for row, note in notes if row["status"] in ACTIVE],
+            )
+        return [self.get_job(row["id"]) for row in gone]
+
     @staticmethod
     def _job_values(job: Job) -> dict:
         values = {name: getattr(job, name) for name in JOB_FIELDS}
@@ -163,22 +222,27 @@ class Store:
         values["posted_at"] = _to_datetime(row["posted_at"])
         values["remote"] = None if row["remote"] is None else bool(row["remote"])
         values["tags"] = json.loads(row["tags"])
+        first_seen = _to_datetime(row["first_seen"])
+        # Only jobs loaded with SELECT_JOBS know about earlier copies.
+        first_copy = _to_datetime(row["first_copy"]) if "first_copy" in row.keys() else None
         return Job(
             **values,
             id=row["id"],
             status=row["status"],
             status_at=_to_datetime(row["status_at"]),
             note=row["note"],
-            first_seen=_to_datetime(row["first_seen"]),
+            first_seen=first_seen,
             last_seen=_to_datetime(row["last_seen"]),
+            closed_at=_to_datetime(row["closed_at"]),
+            listed_since=first_copy or first_seen,
         )
 
     def get_job(self, job_id: int) -> Job | None:
-        row = self.conn.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone()
+        row = self.conn.execute(f"{SELECT_JOBS} WHERE id = ?", (job_id,)).fetchone()
         return self._row_to_job(row) if row else None
 
     def find_jobs(self, statuses: Iterable[str] | None = None, seen_since: datetime | None = None) -> list[Job]:
-        query = "SELECT * FROM jobs WHERE 1 = 1"
+        query = f"{SELECT_JOBS} WHERE 1 = 1"
         params: list = []
         if statuses is not None:
             statuses = list(statuses)
@@ -239,14 +303,16 @@ class Store:
         return [(company, _to_datetime(at), bool(answered)) for company, at, answered in rows]
 
     def record_picks(self, day: date, matches: list[Match]) -> None:
-        """Save the jobs picked for a day, replacing any earlier picks for that day."""
+        """Save more jobs picked for a day, numbered after the ones picked earlier that day."""
         with self.conn:
-            self.conn.execute("DELETE FROM picks WHERE day = ?", (day.isoformat(),))
+            last = self.conn.execute(
+                "SELECT COALESCE(MAX(rank), 0) FROM picks WHERE day = ?", (day.isoformat(),)
+            ).fetchone()[0]
             self.conn.executemany(
                 "INSERT INTO picks (day, job_id, rank, score, reasons) VALUES (?, ?, ?, ?, ?)",
                 [
                     (day.isoformat(), match.job.id, rank, match.score, json.dumps(match.reasons))
-                    for rank, match in enumerate(matches, start=1)
+                    for rank, match in enumerate(matches, start=last + 1)
                 ],
             )
 
@@ -263,6 +329,16 @@ class Store:
         if before is not None:
             query, params = query + " WHERE day < ?", (before.isoformat(),)
         return {row[0] for row in self.conn.execute(query, params)}
+
+    def alerted_job_ids(self) -> set[int]:
+        return {row[0] for row in self.conn.execute("SELECT job_id FROM alerts")}
+
+    def record_alerts(self, job_ids: Iterable[int], at: datetime) -> None:
+        """Remember the jobs that hirejutsu watch alerted on."""
+        with self.conn:
+            self.conn.executemany(
+                "INSERT INTO alerts (job_id, at) VALUES (?, ?)", [(job_id, _to_text(at)) for job_id in job_ids]
+            )
 
     def pick_count(self) -> int:
         return self.conn.execute("SELECT COUNT(*) FROM picks").fetchone()[0]

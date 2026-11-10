@@ -13,6 +13,7 @@ from .ats import AtsSource, pay_period, tags
 class Personio(AtsSource):
     name = "personio"
     label = "Personio career pages"
+    complete = True
 
     def board_jobs(self, board: Company) -> list[Job]:
         # The feed is UTF-8 without saying so in its headers, so it is parsed from the raw bytes.

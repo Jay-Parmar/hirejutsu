@@ -12,6 +12,7 @@ from .ats import AtsSource, remote_from
 class Breezy(AtsSource):
     name = "breezy"
     label = "Breezy HR career pages"
+    complete = True
 
     def board_jobs(self, board: Company) -> list[Job]:
         # verbose=true adds the descriptions.

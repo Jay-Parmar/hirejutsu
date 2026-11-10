@@ -1,10 +1,13 @@
 """fetch and sources commands."""
 
+from datetime import date, datetime
+
 from rich.table import Table
 from rich.text import Text
 
 from ..pipeline import FetchResult, fetch_all
 from ..sources import available, load_sources
+from ..store import ACTIVE
 
 FETCH_DEFAULTS = {"workers": 8}
 
@@ -21,8 +24,11 @@ def register(sub) -> None:
     parser.set_defaults(func=list_sources)
 
 
-def fetch_jobs(app, names: list[str] | None = None) -> list[FetchResult]:
+def fetch_jobs(app, names: list[str] | None = None, only: list[str] | None = None) -> list[FetchResult]:
+    """Fetch the named sources, or else the enabled ones. With only, just those of them named in it."""
     found = load_sources(app.config, app.client, names)
+    if only is not None:
+        found = [source for source in found if source.name in only]
     settings = app.config.section("fetch", FETCH_DEFAULTS)
     with app.console.status(f"Fetching from {len(found)} sources..."):
         return fetch_all(found, app.store, workers=settings["workers"])
@@ -34,6 +40,24 @@ def print_results(console, results: list[FetchResult]) -> None:
         table.add_row(result.source, str(result.found), str(result.added), f"{result.seconds:.1f}",
                       Text(result.error or result.warning))
     console.print(table)
+    print_closed(console, results)
+
+
+def print_closed(console, results: list[FetchResult]) -> None:
+    """Name the jobs you are going for whose posting was taken down in this fetch."""
+    today = datetime.now().astimezone().date()
+    for result in sorted(results, key=lambda r: r.source):
+        for job in result.closed:
+            if job.status in ACTIVE:
+                since = f" {days_ago(job.status_at, today)}" if job.status_at else ""
+                console.print(Text(f"Taken down: {job.title} at {job.company} ({job.status}{since})"))
+
+
+def days_ago(when: datetime, today: date) -> str:
+    days = (today - when.astimezone().date()).days
+    if days <= 0:
+        return "today"
+    return "yesterday" if days == 1 else f"{days} days ago"
 
 
 def fetch(app, args) -> int:

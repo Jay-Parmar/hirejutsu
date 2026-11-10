@@ -1,0 +1,52 @@
+{
+  "query": "Razorpay \"Rungta College of Engineering and Technology\" OR \"Josh Technology Group\"",
+  "follow_up_questions": null,
+  "answer": null,
+  "images": [],
+  "results": [
+    {
+      "url": "https://in.linkedin.com/in/rohan-mehta-5c6d7e",
+      "title": "Rohan Mehta - Software Engineer - Razorpay | LinkedIn",
+      "content": "Software Engineer at Razorpay. Education: Rungta College Of Engineering & Technology, Bhilai. Location: Bengaluru.",
+      "score": 0.81,
+      "raw_content": null
+    },
+    {
+      "url": "https://www.linkedin.com/in/kavya-iyer",
+      "title": "Kavya Iyer - Razorpay | LinkedIn",
+      "content": "Experience: Razorpay, Josh Technology Group. Location: Bengaluru, Karnataka, India. 500+ connections.",
+      "score": 0.77,
+      "raw_content": null
+    },
+    {
+      "url": "https://www.linkedin.com/in/arjun-das",
+      "title": "Arjun Das - SDE 2 - Razorpay | LinkedIn",
+      "content": "SDE 2 at Razorpay. Education: Indian Institute of Technology, Delhi.",
+      "score": 0.72,
+      "raw_content": null
+    },
+    {
+      "url": "https://www.linkedin.com/in/meera-pillai",
+      "title": "Meera Pillai - Data Analyst - Globex | LinkedIn",
+      "content": "Data Analyst at Globex. Education: Rungta College of Engineering and Technology.",
+      "score": 0.7,
+      "raw_content": null
+    },
+    {
+      "url": "https://www.linkedin.com/company/razorpay",
+      "title": "Razorpay | LinkedIn",
+      "content": "Razorpay hires from Rungta College of Engineering and Technology and many more.",
+      "score": 0.66,
+      "raw_content": null
+    },
+    {
+      "url": "https://www.linkedin.com/in/rohan-mehta-5c6d7e",
+      "title": "Rohan Mehta - Software Engineer - Razorpay | LinkedIn",
+      "content": "Rungta College of Engineering and Technology alumnus.",
+      "score": 0.6,
+      "raw_content": null
+    }
+  ],
+  "response_time": 1.21,
+  "request_id": "0a1b2c3d-4e5f-6a7b-8c9d-0e1f2a3b4c5d"
+}

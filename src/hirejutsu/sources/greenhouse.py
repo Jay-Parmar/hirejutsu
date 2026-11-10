@@ -15,6 +15,7 @@ class Greenhouse(DetailSource):
 
     name = "greenhouse"
     label = "Greenhouse career pages"
+    complete = True
 
     def board_jobs(self, board: Company) -> list[Job]:
         data = self.client.get_json(f"{API}/{board.slug}/jobs")

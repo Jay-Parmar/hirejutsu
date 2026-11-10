@@ -11,18 +11,30 @@ from .ats import AtsSource, tags
 NS = {"tt": "https://teamtailor.com/locations"}
 # remoteStatus is fully for fully remote jobs. Others, like none or temporary, do not say.
 REMOTE = {"fully": True, "hybrid": False, "onsite": False}
+# The feed lists 100 jobs unless told otherwise, so bigger boards are read a page at a time.
+PAGE = 100
 
 
 @register
 class Teamtailor(AtsSource):
     name = "teamtailor"
     label = "Teamtailor career pages"
+    complete = True
 
     def board_jobs(self, board: Company) -> list[Job]:
-        feed = ElementTree.fromstring(self.client.get_bytes(f"https://{board.slug}.teamtailor.com/jobs.rss"))
-        channel = feed.find("channel")
-        company = board.name or clean(channel.findtext("title"))
-        return [self.to_job(company, item) for item in channel.iter("item")]
+        url = f"https://{board.slug}.teamtailor.com/jobs.rss"
+        jobs, offset = {}, 0
+        while True:
+            feed = ElementTree.fromstring(self.client.get_bytes(url, params={"per_page": PAGE, "offset": offset}))
+            channel = feed.find("channel")
+            company = board.name or clean(channel.findtext("title"))
+            page = [self.to_job(company, item) for item in channel.iter("item")]
+            new = [job for job in page if job.external_id not in jobs]
+            jobs.update((job.external_id, job) for job in new)
+            offset += len(page)
+            # A feed that ignores the offset sends the same jobs again.
+            if len(page) < PAGE or not new:
+                return list(jobs.values())
 
     def to_job(self, company: str, item: ElementTree.Element) -> Job:
         def text(path, within=item):

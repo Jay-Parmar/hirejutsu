@@ -13,6 +13,7 @@ API = "https://apply.workable.com/api/v1/widget/accounts"
 class Workable(AtsSource):
     name = "workable"
     label = "Workable career pages"
+    complete = True
 
     def board_jobs(self, board: Company) -> list[Job]:
         # The widget API lists every job. The careers page API leaves some out.

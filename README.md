@@ -12,10 +12,16 @@ browser window you control, and you sign in and submit.
 - 9 remote job boards and Hacker News "Who is hiring?"
 - Optional: LinkedIn, Indeed, Naukri, Glassdoor and ZipRecruiter
 - Reads PDF, DOCX, TXT and MD resumes for skills, titles and years of experience
+- Skips jobs you can't get: far more years than you have, a language you don't speak, a shorter
+  notice period than yours or a work permit you don't have
+- Leaves out reposted, evergreen and taken down postings, and notes when a job you applied to
+  closes
 - Explains every pick, writes a daily HTML report and tracks what you applied to
 - Finds who to write to at the companies and drafts the emails, for you to send yourself
+- Shows who you know at each company from your LinkedIn connections and drafts referral asks
 - Fills Workday application forms with your details, for you to check and submit
 - Runs by itself every morning and can send the picks by email, Telegram, Discord, Slack or ntfy
+- Checks career pages every few hours and tells you about new matches, so you can apply early
 - Optional AI second opinion with Claude, OpenAI or a local Ollama model
 
 ## Quick start on Windows
@@ -94,6 +100,8 @@ Settings worth checking first:
 - `profile.locations`: where you can work, like `[remote, Bengaluru]`.
 - `ranking.remote_from`: places that include you, like `[India, APAC, Asia]`, so remote jobs open
   only to other countries are skipped.
+- `ranking.languages`: the languages you speak, like `[English, Hindi]`, so jobs that require
+  another one are skipped.
 - `ranking.prefer_remote`: set to `true` to give eligible remote jobs more location points than
   jobs in your preferred cities. Include `remote` in `profile.locations` to use it.
 
@@ -104,7 +112,7 @@ hirejutsu doctor
 ```
 
 `doctor` looks at Python, the config, your resume, your applicant details, the sources, the last
-fetch, the schedule, notifications, AI and recruiter emails, and says what to fix.
+fetch, the schedule, notifications, AI, recruiter emails and referrals, and says what to fix.
 
 ## Resume
 
@@ -214,6 +222,8 @@ hirejutsu companies add greenhouse:acme --name "Acme Inc"
 hirejutsu companies remove greenhouse:stripe
 hirejutsu companies check                           # find closed boards, --prune drops them
 hirejutsu companies discover                        # add boards linked from jobs you have
+hirejutsu companies star Stripe                     # alert on every new matching job there
+hirejutsu companies unstar Stripe
 ```
 
 Your changes go to `companies.yaml` in the data folder. Set `builtin: false` under `companies`
@@ -295,8 +305,10 @@ hirejutsu today --day 2026-10-16
 hirejutsu top -n 30        # rank everything saved without recording picks
 ```
 
-`run` picks `ranking.top` jobs (10 by default) and never shows a job again on a later day.
-Each day's picks are also saved in the `reports` folder, see below.
+`run` picks `ranking.top` jobs (10 by default) and never shows a job again on a later day. Run it
+again the same day and it keeps the earlier picks with their numbers, adds up to `ranking.top` new
+ones after them and sends only those to your notify channels. Each day's picks are also saved in
+the `reports` folder, see below.
 
 ## Reports
 
@@ -339,9 +351,28 @@ rank outside jobs lower instead. Jobs posted more than `max_age_days` ago are sk
 `exclude_title_words`, `exclude_companies`, `require_keywords`, `min_score` and `min_salary` with
 `salary_currency`.
 
+A job's age, for freshness and `max_age_days`, counts from when it was posted or when hirejutsu
+first saw it, whichever is earlier, as some sites give old jobs a new date. On career pages that
+list every job, a job taken down and posted again within 90 days keeps the age of the first copy,
+and its reason says "Reposted, first seen 40 days ago". Postings that are not a real opening, like
+"Talent Pool", "General Application" or "this is an evergreen role", are skipped. Set
+`skip_evergreen: false` to keep them.
+
 Remote jobs often say who may apply, like "Remote (USA)" or "LATAM". Set `remote_from` to the
 places that include you, such as `[India, APAC, Asia]`, and remote jobs open only to other places
 are skipped. Remote jobs that name no place, like "Remote" or "Anywhere in the World", are kept.
+
+Jobs you can't get are skipped too:
+
+- Jobs that ask for more than `max_years_over` (3) years above `profile.years`, in the description
+  or with a title like Staff (8+ years). Empty turns it off.
+- Jobs that require a language not in `languages` (`[English]`), like "fluent German" or "German
+  (C1)". "German is a plus" doesn't count.
+- Jobs that want people to join sooner than your notice period, like "immediate joiners only" or
+  "notice period up to 30 days". Your notice period is `notice_days`, or else `notice_period` in
+  `applicant.yaml`.
+- With `remote_from` set, jobs only for people who can work or live elsewhere, like "must be
+  authorized to work in the US", "US citizens only" or "must be located in Canada".
 
 Only the best 300 jobs by skills and title get the slower resume text comparison, so ranking stays
 quick on big job lists.
@@ -380,6 +411,11 @@ hirejutsu export           # CSV of tracked jobs in the data folder
 
 `status` takes new, saved, applied, interview, offer, rejected or skipped. Jobs you mark are left
 out of later picks.
+
+Career pages on Greenhouse, Lever, Ashby, Recruitee, Workable, Personio, Breezy HR, BambooHR and
+Teamtailor list every open job, so hirejutsu notices when one is taken down and no longer picks it.
+If you saved it, applied or have an interview, `fetch` names it and `show` gives the date it closed,
+but its status stays as it is.
 
 ## Recruiter emails
 
@@ -439,6 +475,71 @@ outreach:
 ```
 
 With `outreach.ai: true`, the AI from the `ai` section also rewrites each email for its job.
+
+## Referrals
+
+A referral is the strongest way to an interview: in CareerPlug's data, referrals were 2% of
+applicants but 11% of hires. `referrals` shows who you know at the companies of the day's picks
+and drafts a short message asking each of them to refer you. It never sends anything.
+
+```
+hirejutsu referrals                          # today's picks
+hirejutsu referrals --day 2026-11-03 -n 5    # another day, the first 5 picks
+hirejutsu referrals --open                   # open the page when it is done
+hirejutsu referrals asked 42 "Priya Sharma"  # after you asked someone
+```
+
+The people you know come from two files in the data folder:
+
+- `Connections.csv`, your LinkedIn connections. On LinkedIn open Settings > Data privacy > Get a
+  copy of your data and ask for Connections. When the email comes, download the archive and copy
+  `Connections.csv` from it into the data folder.
+- `people.yaml`, for anyone else, like a former colleague who is not a connection. Only `name` and
+  `company` are needed:
+
+```yaml
+- name: Rahul Verma
+  company: Razorpay
+  position: Engineering Manager
+  link: https://www.linkedin.com/in/rahulverma
+  email: rahul@example.com
+  how: worked together at Josh Technology Group
+```
+
+Company names are compared without words like Pvt, Ltd, Technologies or India, so a job at
+"Razorpay Software Private Limited" finds your connections at Razorpay. `referrals.connections`
+and `referrals.people` in the config change where the files are.
+
+The page is saved in `reports/referrals-YYYY-MM-DD.md` and `.html` in the data folder. Each person
+gets a message to paste into LinkedIn or an email. It names the role and links the job, says in
+one line why you fit, asks whether they would refer you and offers to send your resume, and is
+signed with the name in `applicant.yaml`. In the HTML page each name links to the person's profile,
+a button copies the message, and when you know their email address, a link opens it in your mail
+app. Picks where you know nobody are listed too.
+
+Once you have asked someone, record it with `hirejutsu referrals asked <id> <name>`. It is saved as
+a note on the job, and that person is not drafted again for it.
+
+Jobs at companies where you know someone also move up in the daily picks: `referrals.boost` (0.1)
+is added to their score, and the report says who you know there.
+
+### Alumni search (optional)
+
+hirejutsu can also look for people at the picked companies who went to your school or worked where
+you did, with the Tavily key from the recruiter search above. Your schools and past jobs come from
+`applicant.yaml`, where a job without an end date counts as your current one. A result counts only
+when it names your school or past employer in full, as `applicant.yaml` writes it. Each company
+takes one search, at most `max_searches` (5) companies a run. hirejutsu only reads the titles and
+snippets of the results and never opens LinkedIn itself. Turn it on in the config and check it with
+`hirejutsu doctor`:
+
+```yaml
+referrals:
+  search: tavily
+```
+
+People found this way are shown as "Went to Rungta College too" or "Also worked at Josh Technology
+Group", and their message opens with it.
 
 ## Notifications
 
@@ -515,6 +616,48 @@ A scheduled run writes everything to `logs/run-YYYY-MM-DD.log` in the data folde
 30 logs are kept. It uses the Python you installed it with, so run `install` again if you move or
 recreate your virtual environment.
 
+## Fresh job alerts
+
+Applying in the first days of a posting matters, so `watch` checks for new jobs between daily runs
+and tells you about the good ones within hours.
+
+```
+hirejutsu watch                       # check now
+hirejutsu schedule watch              # every 3 hours from 08:00 to 21:00
+hirejutsu schedule watch --every 2 --from 07:30 --to 22:00
+hirejutsu companies star Stripe       # alert on every new matching job there
+```
+
+A watch reads only the company career pages, where jobs show up first. `alerts.sources` changes the
+list, but Remotive, which allows 4 calls a day, and the big job boards like LinkedIn are never read.
+
+Of the jobs first seen since the previous fetch, a watch alerts on the ones that score at least as
+well as the day's 10th best job (`ranking.top`), so they would make your daily picks, and on every
+matching job at a company you starred. Set `alerts.min_score` to alert from a fixed score instead.
+Jobs where you know someone get the referral boost here too. It sends at most `alerts.max_per_run`
+(5) alerts, best first, and never alerts on a job twice. Like `run`, it keeps to
+`ranking.per_company` jobs from one company a day.
+
+Alerted jobs are added to today's picks after the ones you have, so `today`, `applied -t` and the
+report show them. They go to your notify channels as a short message:
+
+```
+New match: Backend Engineer at Acme, Bengaluru, posted 2 hours ago
+https://boards.greenhouse.io/acme/jobs/123
+```
+
+With no channel turned on, a watch only prints them. When nothing is new it prints one line and
+sends nothing.
+
+You can star any company name, also one you only see on job boards. Case and endings like Inc or
+Pvt Ltd do not matter. `hirejutsu companies` lists the starred ones.
+
+`schedule watch` adds a second task, `hirejutsu-watch` in Task Scheduler on Windows or a line in
+your crontab on macOS and Linux, that runs `watch --log`. It writes to the same
+`logs/run-YYYY-MM-DD.log` as the daily run. `--show` prints the task without adding it.
+`schedule status` shows both tasks, `schedule remove` removes both and `schedule remove --watch`
+only the watch.
+
 ## AI second opinion (optional)
 
 hirejutsu can ask an AI model to score its best matches against your resume. The AI score is
@@ -577,8 +720,11 @@ ai:
 | `review`, `applied`, `skip`, `save`, `status`, `note` | record what you did with a job |
 | `show`, `open`, `list`, `stats`, `export` | look back at tracked jobs |
 | `outreach`, `outreach sent <id> <address>` | draft emails to recruiters about the day's picks, note who you emailed |
+| `referrals`, `referrals asked <id> <name>` | see who you know at the day's picks and draft referral asks, note who you asked |
 | `notify` | send the picks again or test your channels |
 | `schedule install`, `schedule status`, `schedule remove` | the daily run |
+| `watch`, `schedule watch` | check company career pages for new matches, now or every few hours |
+| `companies star`, `companies unstar` | get an alert for every new matching job at a company |
 | `ai test`, `ai explain <id>` | the optional AI second opinion |
 
 Every command takes `--home <folder>` for another data folder and `-v` for debug logs. Run
@@ -596,6 +742,8 @@ Nothing is sent anywhere unless you turn it on:
 - The AI second opinion (`ai.enabled`) sends your resume text and the jobs to the AI provider.
 - The recruiter search (`outreach.search`) sends company names to Tavily in its search queries.
 - AI drafts (`outreach.ai`) send your resume text and the job to the AI provider.
+- The alumni search (`referrals.search`) sends company, school and employer names to Tavily in its
+  search queries. `Connections.csv` and `people.yaml` stay on your computer either way.
 - `hirejutsu workday` types your details into a Workday form in a browser window you control, so
   they only go to the Workday site you apply on. You sign in and submit yourself. That window's
   browser profile, with your Workday sign ins, lives in the data folder.

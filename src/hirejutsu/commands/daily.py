@@ -34,15 +34,19 @@ def run(app, args) -> int:
     reports = report_settings(app.config)
     if not args.no_fetch:
         print_results(app.console, fetch_jobs(app))
-    matches = pick_today(app.store, app.config, profile, now)
+    added = pick_today(app.store, app.config, profile, now)
+    matches = app.store.picks(now.date())
     if not matches:
         app.console.print("No matching jobs today. Add sources or skills and try again.")
         return 0
+    kept = len(matches) - len(added)
+    if kept:
+        app.console.print(f"Kept {kept} {'pick' if kept == 1 else 'picks'} from earlier today, added {len(added)}.")
     print_picks(app.console, matches, title=f"Picks for {now.date()}")
     files = write_reports(matches, app.config, now.date())
     show_saved(app, files, args.open or reports["open"])
-    if not args.no_notify:
-        send_picks(app, matches, now.date(), files)
+    if added and not args.no_notify:
+        send_picks(app, added, now.date(), files, first=kept + 1)
     return 0
 
 

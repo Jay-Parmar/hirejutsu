@@ -177,7 +177,7 @@ def test_jobs_far_above_your_years_rank_lower():
         job("1", "Staff Engineer", company="A", description="python"),
         job("2", "Engineer", company="B", description="python, 3+ years of experience"),
     ]
-    matches = rank(jobs, Profile(skills=["python"], years=3), settings())
+    matches = rank(jobs, Profile(skills=["python"], years=3), settings(max_years_over=None))
     assert [match.job.external_id for match in matches] == ["2", "1"]
 
 
@@ -191,7 +191,8 @@ def test_jobs_far_above_your_years_rank_lower():
     ("5 years of relevant experience", "Asks 5+ years, you have 2"),
 ])
 def test_seniority_reads_years_asked(asks, reason):
-    match = rank([job("1", "Engineer", description=f"python. {asks}")], Profile(skills=["python"], years=2), settings())[0]
+    match = rank([job("1", "Engineer", description=f"python. {asks}")], Profile(skills=["python"], years=2),
+                 settings(max_years_over=None))[0]
     assert reason in match.reasons
 
 
@@ -380,7 +381,7 @@ def test_max_age_days_drops_old_posts_and_keeps_undated_ones():
     jobs = [
         job("1", "Engineer", company="A", description="python", posted_at=NOW - timedelta(days=20)),
         job("2", "Engineer", company="B", description="python", posted_at=NOW - timedelta(days=5)),
-        job("3", "Engineer", company="C", description="python", first_seen=NOW - timedelta(days=30)),
+        job("3", "Engineer", company="C", description="python", first_seen=NOW - timedelta(days=10)),
     ]
     matches = rank(jobs, Profile(skills=["python"]), settings(max_age_days=14), now=NOW)
     assert [match.job.external_id for match in matches] == ["2", "3"]
@@ -435,7 +436,10 @@ def test_breakdown_agrees_with_rank():
     assert list(result.parts) == ["skills", "text", "title", "seniority", "freshness", "location"]
     assert (result.parts["skills"], result.parts["title"], result.parts["freshness"]) == (1.0, 1.0, 1.0)
     assert result.weights == RANKING_DEFAULTS["weights"]
-    assert result.checks == [("relevance", ""), ("shortlist", "")]
+    assert result.checks == [
+        ("skip_evergreen", ""), ("title_level", ""), ("relevance", ""), ("years_asked", ""), ("languages", ""),
+        ("shortlist", ""),
+    ]
 
 
 def test_breakdown_shows_failed_filters():
@@ -444,8 +448,10 @@ def test_breakdown_shows_failed_filters():
     result = breakdown(target, [], profile, settings(exclude_title_words=["intern"]))
     assert result.checks == [
         ("exclude_title_words", "title has intern"),
+        ("skip_evergreen", ""),
         ("location", "Berlin is not one of your locations"),
         ("relevance", ""),
+        ("languages", ""),
     ]
 
 
