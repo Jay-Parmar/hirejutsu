@@ -166,6 +166,22 @@ def test_watch_sends_nothing_when_nothing_is_new(home, posts, capsys):
     assert posts == []
 
 
+def test_watch_without_a_source_to_watch(home, capsys):
+    with (home / "config.yaml").open("a", encoding="utf-8") as config:
+        config.write("sources:\n  lever: false\n")
+    assert hj(home, "watch") == 1
+    assert "none of the sources in alerts.sources is on" in capsys.readouterr().out
+
+
+def test_watch_shows_the_errors_when_every_source_fails(home, monkeypatch, capsys):
+    def fail(self):
+        raise RuntimeError("site is down")
+
+    monkeypatch.setattr(Lever, "fetch", fail)
+    assert hj(home, "watch") == 1
+    assert "site is down" in capsys.readouterr().out
+
+
 def test_watch_log_goes_to_the_days_log(home, monkeypatch):
     # No stdout or stderr, like pythonw.exe started by the Task Scheduler.
     monkeypatch.setattr(sys, "stdout", None)

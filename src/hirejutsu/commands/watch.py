@@ -8,7 +8,7 @@ from .. import alerts
 from ..notify import alert_line, alert_message, send_all
 from ..report import write_reports
 from ..resume import load_profile
-from .fetch import fetch_jobs
+from .fetch import fetch_jobs, print_results
 from .notify import print_sent
 from .report import show_saved
 
@@ -23,6 +23,12 @@ def watch(app, args) -> int:
     now = datetime.now().astimezone()
     profile = load_profile(app.config)
     results = fetch_jobs(app, only=alerts.load_settings(app.config)["sources"])
+    if not results:
+        app.console.print("Nothing to watch: none of the sources in alerts.sources is on. See 'hirejutsu sources'.")
+        return 1
+    if all(result.error for result in results):
+        print_results(app.console, results)
+        return 1
     # The jobs this fetch saw for the first time get a first_seen after now.
     matches = alerts.pick_alerts(app.store, app.config, profile, now, since=now)
     if not matches:
