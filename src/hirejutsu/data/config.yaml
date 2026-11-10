@@ -132,7 +132,8 @@ ranking:
   require_keywords: []
   # Skip jobs that score below this, from 0 to 1.
   min_score: 0
-  # Skip jobs posted more than this many days ago. Empty uses search max_age_days.
+  # Skip jobs older than this many days, counting from the post date or when hirejutsu first saw
+  # them, whichever is earlier. A repost counts from its first copy. Empty uses search max_age_days.
   max_age_days:
   # Skip postings that are not a real opening, like "Talent Pool" or "General Application".
   skip_evergreen: true
