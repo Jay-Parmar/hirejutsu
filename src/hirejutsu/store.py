@@ -163,7 +163,9 @@ class Store:
         ).fetchall()
         gone = [row["id"] for row in rows if row["company"] in listings and row["key"] not in listings[row["company"]]]
         with self.conn:
-            self.conn.executemany("UPDATE jobs SET last_seen = ? WHERE key = ?", [(seen, key) for key in listed])
+            self.conn.executemany(
+                "UPDATE jobs SET last_seen = ?, closed_at = NULL WHERE key = ?", [(seen, key) for key in listed]
+            )
             self.conn.executemany("UPDATE jobs SET closed_at = ? WHERE id = ?", [(seen, job_id) for job_id in gone])
         return [self.get_job(job_id) for job_id in gone]
 

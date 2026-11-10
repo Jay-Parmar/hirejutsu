@@ -126,6 +126,13 @@ def test_a_job_is_closed_once(store):
     assert closed_dates(store) == {"boards:1": NOW - timedelta(days=1)}
 
 
+def test_a_closed_job_listed_again_is_open(store):
+    store.upsert_jobs([posting(1)], NOW - timedelta(days=2))
+    store.record_listings("boards", {"Acme": set()}, NOW - timedelta(days=1))
+    assert store.record_listings("boards", {"Acme": {"boards:1"}}, NOW) == []
+    assert closed_dates(store) == {"boards:1": None}
+
+
 def test_older_database_gets_closed_at(tmp_path):
     path = tmp_path / "old.db"
     conn = sqlite3.connect(path)
