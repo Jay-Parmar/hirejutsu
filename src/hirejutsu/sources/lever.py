@@ -17,6 +17,7 @@ EU_API = "https://jobs.eu.lever.co/v0/postings"
 class Lever(AtsSource):
     name = "lever"
     label = "Lever career pages"
+    complete = True
 
     def board_jobs(self, board: Company) -> list[Job]:
         return [self.to_job(board, item) for item in self.postings(board)]

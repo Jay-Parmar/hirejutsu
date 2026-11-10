@@ -1,13 +1,24 @@
 from datetime import datetime, timedelta, timezone
 
+import pytest
 import requests
-from fakes import FakeClient, board_config
+from fakes import FakeClient, board_config, fixture
 
 from hirejutsu.companies import Company
 from hirejutsu.config import Config
 from hirejutsu.models import Job
+from hirejutsu.sources.ashby import Ashby
 from hirejutsu.sources.ats import AtsSource
+from hirejutsu.sources.bamboohr import BambooHR
+from hirejutsu.sources.breezy import Breezy
+from hirejutsu.sources.greenhouse import Greenhouse
+from hirejutsu.sources.lever import Lever
+from hirejutsu.sources.personio import Personio
+from hirejutsu.sources.recruitee import Recruitee
+from hirejutsu.sources.smartrecruiters import SmartRecruiters
 from hirejutsu.sources.teamtailor import Teamtailor
+from hirejutsu.sources.workable import Workable
+from hirejutsu.sources.workday import Workday
 
 TEAMTAILOR = "https://acme.teamtailor.com/jobs.rss"
 ACME = Company("boards", "acme", "Acme")
@@ -60,6 +71,23 @@ def test_other_sources_remember_nothing(tmp_path):
     source.complete = False
     source.fetch()
     assert source.listings is None
+
+
+@pytest.mark.parametrize("cls", [Greenhouse, Lever, Ashby, Recruitee, Workable, Personio, Breezy, BambooHR, Teamtailor])
+def test_boards_that_list_every_job_are_complete(cls):
+    assert cls.complete
+
+
+@pytest.mark.parametrize("cls", [Workday, SmartRecruiters])
+def test_boards_read_only_in_part_are_not_complete(cls):
+    assert not cls.complete
+
+
+def test_jobs_the_title_filter_drops_are_still_remembered(tmp_path):
+    config = board_config(tmp_path, "lever", {"zoox": "Zoox"}, search={"keywords": ["partner"], "max_age_days": 100000})
+    source = Lever(config, FakeClient({"https://jobs.lever.co/v0/postings/zoox": fixture("lever.json")}))
+    assert len(source.fetch()) == 1
+    assert len(source.listings["Zoox"]) == 3
 
 
 def feed(numbers) -> str:

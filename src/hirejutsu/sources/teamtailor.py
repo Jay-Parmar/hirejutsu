@@ -19,6 +19,7 @@ PAGE = 100
 class Teamtailor(AtsSource):
     name = "teamtailor"
     label = "Teamtailor career pages"
+    complete = True
 
     def board_jobs(self, board: Company) -> list[Job]:
         url = f"https://{board.slug}.teamtailor.com/jobs.rss"

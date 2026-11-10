@@ -15,6 +15,7 @@ API = "https://api.ashbyhq.com/posting-api/job-board"
 class Ashby(AtsSource):
     name = "ashby"
     label = "Ashby career pages"
+    complete = True
 
     def board_jobs(self, board: Company) -> list[Job]:
         data = self.client.get_json(f"{API}/{quote(board.slug)}", params={"includeCompensation": "true"})
