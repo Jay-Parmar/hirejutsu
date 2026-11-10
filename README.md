@@ -721,6 +721,8 @@ ai:
 | `referrals`, `referrals asked <id> <name>` | see who you know at the day's picks and draft referral asks, note who you asked |
 | `notify` | send the picks again or test your channels |
 | `schedule install`, `schedule status`, `schedule remove` | the daily run |
+| `watch`, `schedule watch` | check company career pages for new matches, now or every few hours |
+| `companies star`, `companies unstar` | get an alert for every new matching job at a company |
 | `ai test`, `ai explain <id>` | the optional AI second opinion |
 
 Every command takes `--home <folder>` for another data folder and `-v` for debug logs. Run
