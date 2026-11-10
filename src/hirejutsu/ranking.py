@@ -340,8 +340,8 @@ def _age_days(when: datetime, run: _Run) -> float:
 
 
 def _listed_at(job: Job) -> datetime | None:
-    """The earlier of the post date and when the job was first seen, as some sites refresh the date of old jobs."""
-    return min((when for when in (job.posted_at, job.first_seen) if when), default=None)
+    """The earlier of the post date and when the job or an earlier copy was first seen, as old jobs get new dates."""
+    return min((when for when in (job.posted_at, job.listed_since or job.first_seen) if when), default=None)
 
 
 def _yearly_salary(job: Job, currency: str) -> float | None:
@@ -671,6 +671,8 @@ def _freshness_reason(job: Job, run: _Run) -> str:
     days = _days_ago(listed, run)
     if job.posted_at and days <= _days_ago(job.posted_at, run):
         return f"Posted {_ago(days)}"
+    if job.listed_since and job.first_seen and job.listed_since < job.first_seen:
+        return f"Reposted, first seen {_ago(days)}"
     if days == 0:
         return "First seen today"
     return "Listed for 1 day" if days == 1 else f"Listed for {days} days"

@@ -31,6 +31,8 @@ class Job:
     last_seen: datetime | None = None
     # When a career page that lists every job stopped listing this one.
     closed_at: datetime | None = None
+    # When this job was first seen, or an earlier copy of it if it was taken down and posted again.
+    listed_since: datetime | None = None
 
     @property
     def key(self) -> str:

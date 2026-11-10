@@ -60,6 +60,14 @@ def test_age_filter_is_worded_like_the_reason(dates, problem):
     assert ("max_age_days", problem) in result.checks
 
 
+def test_a_repost_is_as_old_as_its_first_copy():
+    repost = job("1", posted_at=days_ago(2), first_seen=days_ago(2), listed_since=days_ago(40))
+    assert rank([repost], PROFILE, settings(), now=NOW)[0].reasons[-1] == "Reposted, first seen 40 days ago"
+    assert rank([repost], PROFILE, settings(max_age_days=14), now=NOW) == []
+    result = breakdown(repost, [], PROFILE, settings(max_age_days=14), now=NOW)
+    assert ("max_age_days", "reposted, first seen 40 days ago") in result.checks
+
+
 @pytest.mark.parametrize("title", [
     "Talent Pool - Software Engineers",
     "Join our Talent Community",
