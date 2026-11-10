@@ -37,6 +37,22 @@ OPTIONAL = re.compile(
 SENTENCE_END = re.compile(r"[.;!?|\N{BULLET}]")
 CHOICE = re.compile(r"\bor\b|/", re.IGNORECASE)
 
+# Wording about notice periods and joining, as in "notice period: 30 days", "30 days notice", "immediate joiners"
+# or "can join within 15 days". These match lower case text.
+NOTICE = re.compile(
+    r"notice period|(?<!privacy )notice\s*:|\bnp\s*:|joining\s*(?:time|date)?\s*:|joiners?\b|"
+    r"\bjoin(?:ing)?\s+(?:with)?in\b|\bjoin\w*\s+immediately|immediate(?:ly)?\s+join|"
+    r"\b(?:days?|weeks?|months?)'?\s+(?:of\s+)?notice"
+)
+# Words that make a notice period a wish rather than a limit, as in "immediate joiners preferred".
+WISH = re.compile(
+    r"\b(?:prefer\w*|ideal\w*|priority|plus|advantage\w*|bonus|nice|desir\w*|buy\s?out|negotiable|serving|flexible)\b"
+)
+DURATION = re.compile(r"\b(immediate(?:ly)?)\b|(?<![\d.])(\d+(?:\.\d+)?|a|an|one|two|three)\s*(day|week|month)s?\b")
+CLAUSE_END = re.compile(r"[,;!?|\n]|\.(?!\d)")
+UNIT_DAYS = {"day": 1, "week": 7, "month": 30}
+NUMBER_WORDS = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3}
+
 
 def missing_language(text: str, spoken: list[str]) -> str:
     """The first language text clearly requires that is not in spoken, or "" when there is none."""
@@ -101,3 +117,23 @@ def _only_languages(clause: str) -> bool:
 def _same(name: str) -> str:
     name = name.strip().lower()
     return SAME_LANGUAGE.get(name, name)
+
+
+def max_notice_days(text: str) -> int | None:
+    """The longest notice period in days a job accepts, or None when it sets no clear limit."""
+    text = text.lower()
+    if not NOTICE.search(text):
+        return None
+    limits = []
+    for clause in CLAUSE_END.split(text):
+        if NOTICE.search(clause) and not WISH.search(clause):
+            days = [_days(match) for match in DURATION.finditer(clause)]
+            limits += [max(days)] if days else []
+    return max(limits) if limits else None
+
+
+def _days(match: re.Match) -> int:
+    if match[1]:
+        return 0
+    number = NUMBER_WORDS.get(match[2]) or float(match[2])
+    return round(number * UNIT_DAYS[match[3]])

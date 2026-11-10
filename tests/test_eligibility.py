@@ -1,6 +1,6 @@
 import pytest
 
-from hirejutsu.eligibility import missing_language
+from hirejutsu.eligibility import max_notice_days, missing_language
 
 
 @pytest.mark.parametrize("text, language", [
@@ -98,3 +98,37 @@ def test_language_names_count_only_when_capitalized():
 
 def test_jobs_without_languages_are_fine():
     assert missing_language("We need 5 years of Python. Experience with AWS is required.", ["English"]) == ""
+
+
+@pytest.mark.parametrize("text, days", [
+    ("Immediate joiners only", 0),
+    ("Only immediate joiners.", 0),
+    ("Notice period of up to 30 days", 30),
+    ("Notice period: 0-15 days", 15),
+    ("Candidates who can join within 15 days", 15),
+    ("Max 30 days notice", 30),
+    ("Notice period: 15 days or less", 15),
+    ("Notice Period: Immediate to 30 days", 30),
+    ("Immediate joiners or 15 days notice", 15),
+    ("Can join within a month.", 30),
+    ("NP: 1-2 months", 60),
+])
+def test_longest_notice_a_job_accepts(text, days):
+    assert max_notice_days(f"Python developer.\n{text}\nGreat team.") == days
+
+
+@pytest.mark.parametrize("text", [
+    "Immediate joiners preferred",
+    "Immediate joiners will be given priority.",
+    "Notice period: 60 days (negotiable)",
+    "We can buy out your notice period.",
+    "Join our team and make an immediate impact.",
+    "15 days or less",
+    "Python developer with 5 years of experience.",
+])
+def test_jobs_without_a_clear_notice_limit(text):
+    assert max_notice_days(text) is None
+
+
+def test_a_preferred_notice_leaves_the_limit():
+    assert max_notice_days("Immediate joiners preferred, notice period up to 30 days") == 30
