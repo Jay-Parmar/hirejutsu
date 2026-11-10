@@ -13,6 +13,7 @@ from .applicant import text
 from .config import Config
 from .errors import ConfigError
 from .models import Match
+from .outreach import fit_line, role
 
 log = logging.getLogger(__name__)
 
@@ -153,3 +154,17 @@ def load_network(config: Config, strict: bool = True) -> Network:
         log.warning("Picking jobs without %s: %s", settings["people"], exc)
         people = []
     return Network(people + read_connections(config.path(settings["connections"])), settings["boost"])
+
+
+def message(match: Match, person: Referrer, years: float | None, name: str) -> str:
+    """A short note asking person to refer you for the pick, to paste into LinkedIn or an email."""
+    job = match.job
+    lines = [
+        "I hope you are doing well.",
+        f"I would like to apply for the {role(job)} at {job.company} ({job.url}).",
+        fit_line(match, years),
+        "Would you be open to referring me? I would be happy to send you my resume.",
+    ]
+    body = "\n".join(line for line in lines if line)
+    sign_off = f"Thanks,\n{name}" if name else "Thanks,"
+    return f"Hi {person.name.split()[0]},\n\n{body}\n\n{sign_off}"

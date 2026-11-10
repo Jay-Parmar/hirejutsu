@@ -4,7 +4,9 @@ from fakes import FIXTURES, fixture
 from hirejutsu.config import Config
 from hirejutsu.errors import ConfigError
 from hirejutsu.models import Job, Match
-from hirejutsu.referrals import Network, Referrer, load_network, read_connections, read_people, same_company
+from hirejutsu.referrals import (
+    Network, Referrer, load_network, message, read_connections, read_people, same_company,
+)
 
 PRIYA = Referrer("Priya Sharma", "Razorpay", "SDE 2", "https://www.linkedin.com/in/priya-sharma-1a2b3c",
                  how="LinkedIn connection")
@@ -170,3 +172,33 @@ def test_the_boost_comes_from_the_config(tmp_path):
     assert load_network(Config({}, tmp_path)).rerank([match("Razorpay", 0.5)])[0].score == 0.6
     config = Config({"referrals": {"boost": 0.25}}, tmp_path)
     assert load_network(config).rerank([match("Razorpay", 0.5)])[0].score == 0.75
+
+
+def test_the_message_asks_for_a_referral_to_the_role():
+    assert message(match("Razorpay", 0.8), PRIYA, 6, "Asha Rao") == (
+        "Hi Priya,\n"
+        "\n"
+        "I hope you are doing well.\n"
+        "I would like to apply for the Backend Engineer role at Razorpay (https://x/Razorpay).\n"
+        "I have 6 years of experience, much of it with Python and Django, which the role asks for.\n"
+        "Would you be open to referring me? I would be happy to send you my resume.\n"
+        "\n"
+        "Thanks,\n"
+        "Asha Rao"
+    )
+
+
+def test_the_message_stays_short():
+    job = Job("workday", "1", "Senior Staff Backend Platform Engineer, Payments Infrastructure",
+              "Microsoft India (R&D) Pvt. Ltd.", "https://microsoft.wd1.myworkdayjobs.com/en-US/External/job/1")
+    pick = Match(job, 0.8, ["Skills: Python, PostgreSQL, Kubernetes (3 of 20)"])
+    assert len(message(pick, Referrer("Rahul Kumar Verma", "Microsoft"), 12.5, "Asha Rao").split()) <= 80
+
+
+def test_the_fit_line_is_left_out_when_skills_and_years_are_unknown():
+    pick = Match(match("Razorpay", 0.8).job, 0.8, ["Posted today"])
+    assert "experience" not in message(pick, PRIYA, None, "Asha Rao")
+
+
+def test_without_your_name_the_message_ends_with_thanks():
+    assert message(match("Razorpay", 0.8), PRIYA, 6, "").endswith("send you my resume.\n\nThanks,")
