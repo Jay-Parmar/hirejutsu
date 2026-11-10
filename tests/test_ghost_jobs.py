@@ -87,3 +87,27 @@ def test_evergreen_postings_can_be_kept():
 def test_explain_names_the_evergreen_check():
     result = breakdown(job("1", title="General Application"), [], PROFILE, settings(), now=NOW)
     assert ("skip_evergreen", "title has general application") in result.checks
+
+
+@pytest.mark.parametrize("description", [
+    "This is an evergreen role. We are always looking for engineers who know python.",
+    "We work in python. This evergreen requisition stays open all year.",
+    "Python skills wanted. We are accepting applications for future openings in our team.",
+    "This posting is for future opportunities, python preferred.",
+])
+def test_postings_that_say_they_are_evergreen_are_skipped(description):
+    assert rank([job("1", description=description)], PROFILE, settings(), now=NOW) == []
+
+
+@pytest.mark.parametrize("description", [
+    "Python developer wanted. We may keep your CV on file for future openings.",
+    "Python. Join our talent community to hear about future openings.",
+    "We use python at Evergreen Health.",
+])
+def test_real_openings_that_mention_later_ones_are_kept(description):
+    assert rank([job("1", description=description)], PROFILE, settings(), now=NOW)
+
+
+def test_explain_quotes_the_evergreen_phrase():
+    result = breakdown(job("1", description="Python. This is an evergreen role."), [], PROFILE, settings(), now=NOW)
+    assert ("skip_evergreen", "mentions this is an evergreen role") in result.checks
