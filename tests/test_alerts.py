@@ -3,9 +3,10 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from hirejutsu.alerts import pick_alerts
-from hirejutsu.companies import star_company
+from hirejutsu.alerts import load_settings, pick_alerts
+from hirejutsu.companies import ATSES, star_company
 from hirejutsu.config import Config
+from hirejutsu.errors import HirejutsuError
 from hirejutsu.models import Job, Match, Profile
 from hirejutsu.store import MIGRATIONS, Store
 
@@ -125,6 +126,21 @@ def test_a_new_job_at_a_starred_company_still_has_to_match(store, tmp_path):
     store.upsert_jobs([job("old1", 5), job("old2", 4)], MORNING)
     store.upsert_jobs([job("new1", 0, company="Acme")], NOW)
     assert alerts(store, tmp_path) == []
+
+
+def test_a_watch_reads_the_company_career_pages_by_default(tmp_path):
+    assert load_settings(Config({}, tmp_path))["sources"] == list(ATSES)
+
+
+@pytest.mark.parametrize("name", ["remotive", "linkedin", "naukri"])
+def test_remotive_and_the_big_job_boards_are_never_watched(tmp_path, name):
+    with pytest.raises(HirejutsuError, match=f"Take {name} out of alerts.sources"):
+        load_settings(Config({"alerts": {"sources": ["lever", name]}}, tmp_path))
+
+
+def test_other_sources_can_be_watched(tmp_path):
+    config = Config({"alerts": {"sources": ["lever", "hackernews"]}}, tmp_path)
+    assert load_settings(config)["sources"] == ["lever", "hackernews"]
 
 
 def test_alerts_keep_per_company_over_the_whole_day(store, tmp_path):

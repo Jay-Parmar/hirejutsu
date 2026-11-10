@@ -2,18 +2,34 @@
 
 from datetime import datetime
 
-from .companies import read_starred, same_company
+from .companies import ATSES, read_starred, same_company
 from .config import Config
 from .daily import candidates, pick_more, rank_all, ranking_settings
+from .errors import HirejutsuError
 from .models import Match, Profile
 from .ranking import pick
+from .sources import available
+from .sources.boards import Board
 from .store import Store
 
-ALERTS_DEFAULTS = {"min_score": None, "max_per_run": 5}
+ALERTS_DEFAULTS = {
+    # The company career pages, where jobs show up first.
+    "sources": list(ATSES),
+    "min_score": None,
+    "max_per_run": 5,
+}
 
 
 def load_settings(config: Config) -> dict:
-    return config.section("alerts", ALERTS_DEFAULTS)
+    """The alerts section over its defaults. A source that must not be read every few hours is an error."""
+    settings = config.section("alerts", ALERTS_DEFAULTS)
+    classes = available()
+    for name in settings["sources"]:
+        if name == "remotive":
+            raise HirejutsuError("Take remotive out of alerts.sources. Remotive allows 4 calls a day.")
+        if name in classes and issubclass(classes[name], Board):
+            raise HirejutsuError(f"Take {name} out of alerts.sources. The big job boards block frequent searches.")
+    return settings
 
 
 def pick_alerts(store: Store, config: Config, profile: Profile, now: datetime, since: datetime) -> list[Match]:
