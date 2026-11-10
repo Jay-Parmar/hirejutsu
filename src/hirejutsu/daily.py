@@ -2,12 +2,12 @@
 
 from datetime import datetime, timedelta
 
-from . import ai
+from . import ai, referrals
 from .config import Config
 from .eligibility import applicant_notice, notice_days
 from .http import Client
 from .models import Job, Match, Profile
-from .ranking import RANKING_DEFAULTS, pick, rank
+from .ranking import RANKING_DEFAULTS, SHORTLIST, pick, rank
 from .sources.base import SEARCH_DEFAULTS
 from .store import Store
 
@@ -36,12 +36,17 @@ def ranking_settings(config: Config) -> dict:
 def pick_today(store: Store, config: Config, profile: Profile, now: datetime, client: Client | None = None) -> list[Match]:
     """Rank today's candidates and record them. With ai.enabled an AI rescores a longer shortlist first."""
     settings = ranking_settings(config)
+    network = referrals.load_network(config)
     ai_settings = ai.load_settings(config)
     jobs = candidates(store, now)
     if ai_settings["enabled"]:
         shortlist = rank(jobs, profile, {**settings, "top": ai_settings["candidates"]}, now)
         rescored = ai.rerank(shortlist, profile, ai_settings, store, client or ai.make_client(ai_settings))
-        matches = pick(rescored, settings["top"], settings["per_company"])
+        matches = pick(network.rerank(rescored), settings["top"], settings["per_company"])
+    elif network:
+        # Any job ranked in full can move up when you know someone there.
+        shortlist = rank(jobs, profile, {**settings, "top": max(settings["top"], SHORTLIST)}, now)
+        matches = pick(network.rerank(shortlist), settings["top"], settings["per_company"])
     else:
         matches = rank(jobs, profile, settings, now)
     store.record_picks(now.date(), matches)
