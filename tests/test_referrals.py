@@ -10,7 +10,7 @@ from hirejutsu.models import Job, Match
 from hirejutsu.outreach import mailto
 from hirejutsu.referrals import (
     Ask, Lead, Network, Referrer, html_page, load_network, markdown, message, read_connections, read_people,
-    same_company,
+    same_company, save_pages,
 )
 
 DAY = date(2026, 11, 10)
@@ -288,3 +288,10 @@ def test_html_page_loads_nothing_from_the_internet():
     page = html_page([lead("Razorpay", PRIYA)], DAY)
     for loads in ("src=", "url(", "<link", "@import"):
         assert loads not in page
+
+
+def test_the_pages_are_saved_next_to_the_daily_reports(tmp_path):
+    paths = save_pages([lead("Razorpay", PRIYA)], Config({}, tmp_path), DAY)
+    assert paths == [tmp_path / "reports" / "referrals-2026-11-10.md", tmp_path / "reports" / "referrals-2026-11-10.html"]
+    assert paths[0].read_text(encoding="utf-8").startswith("# Referrals for 2026-11-10")
+    assert paths[1].read_text(encoding="utf-8").startswith("<!doctype html>")

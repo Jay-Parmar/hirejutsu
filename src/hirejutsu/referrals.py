@@ -219,6 +219,18 @@ def markdown(leads: list[Lead], day: date) -> str:
     return "\n".join(lines)
 
 
+def save_pages(leads: list[Lead], config: Config, day: date) -> list[Path]:
+    """Write the asks to referrals-YYYY-MM-DD.md and .html in the reports folder. Returns the files."""
+    folder = config.reports_dir
+    folder.mkdir(parents=True, exist_ok=True)
+    paths = []
+    for suffix, render in (("md", markdown), ("html", html_page)):
+        path = folder / f"referrals-{day.isoformat()}.{suffix}"
+        path.write_text(render(leads, day), encoding="utf-8")
+        paths.append(path)
+    return paths
+
+
 def html_page(leads: list[Lead], day: date) -> str:
     """The referral asks as one HTML file that loads nothing from the internet."""
     page = Template(resources.files("hirejutsu").joinpath("data", "referrals.html").read_text(encoding="utf-8"))
