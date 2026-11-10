@@ -6,7 +6,10 @@ import re
 import unicodedata
 from dataclasses import dataclass
 from datetime import date
+from html import escape
+from importlib import resources
 from pathlib import Path
+from string import Template
 
 import yaml
 
@@ -15,7 +18,7 @@ from .config import Config
 from .errors import ConfigError
 from .models import Job, Match
 from .outreach import fit_line, mailto, role
-from .report import source_label
+from .report import source_label, web_link
 
 log = logging.getLogger(__name__)
 
@@ -214,3 +217,53 @@ def markdown(leads: list[Lead], day: date) -> str:
             if person.email:
                 lines += [f"[Write email]({mailto(person.email, subject(job), ask.text)})", ""]
     return "\n".join(lines)
+
+
+def html_page(leads: list[Lead], day: date) -> str:
+    """The referral asks as one HTML file that loads nothing from the internet."""
+    page = Template(resources.files("hirejutsu").joinpath("data", "referrals.html").read_text(encoding="utf-8"))
+    return page.substitute(
+        title=f"Referrals for {day.isoformat()}",
+        heading=f"Referrals for {day:%A}, {day.day} {day:%B %Y}",
+        count=people_to_ask(sum(len(lead.asks) for lead in leads)),
+        jobs="\n".join(_lead_html(number, lead) for number, lead in enumerate(leads, start=1)),
+    )
+
+
+def people_to_ask(count: int) -> str:
+    if not count:
+        return "Nobody to ask yet"
+    return "1 person to ask" if count == 1 else f"{count} people to ask"
+
+
+def _lead_html(number: int, lead: Lead) -> str:
+    job = lead.match.job
+    people = "\n".join(_ask_html(job, ask) for ask in lead.asks)
+    return f"""<li class="job">
+<div class="rank">{number}</div>
+<div>
+<h2><a href="{escape(web_link(job.url))}" target="_blank" rel="noopener noreferrer">{escape(job.title)}</a></h2>
+<p class="company">{escape(job.company)}</p>
+<p class="facts"><span>via {escape(source_label(job.source))}</span><span>id {job.id}</span></p>
+{people or '<p class="nobody">Nobody you know here.</p>'}
+</div>
+</li>"""
+
+
+def _ask_html(job: Job, ask: Ask) -> str:
+    """A person linked to their profile, their message and, when there is an address, a link that writes the email."""
+    person = ask.person
+    name = escape(person.name)
+    if person.link:
+        name = f'<a href="{escape(web_link(person.link))}" target="_blank" rel="noopener noreferrer">{name}</a>'
+    position = f", {escape(person.position)}" if person.position else ""
+    how = f'\n<p class="how">{escape(person.how)}</p>' if person.how else ""
+    draft = escape(ask.text)
+    email = ""
+    if person.email:
+        email = f'\n<a class="open" href="{escape(mailto(person.email, subject(job), ask.text))}">Write email</a>'
+    return f"""<div class="person">
+<h3>{name}{position}</h3>{how}
+<pre class="draft">{draft}</pre>
+<p class="actions"><button type="button" data-copy="{draft}">Copy message</button>{email}</p>
+</div>"""

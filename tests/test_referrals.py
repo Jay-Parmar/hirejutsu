@@ -1,3 +1,4 @@
+import html
 from datetime import date
 
 import pytest
@@ -8,7 +9,8 @@ from hirejutsu.errors import ConfigError
 from hirejutsu.models import Job, Match
 from hirejutsu.outreach import mailto
 from hirejutsu.referrals import (
-    Ask, Lead, Network, Referrer, load_network, markdown, message, read_connections, read_people, same_company,
+    Ask, Lead, Network, Referrer, html_page, load_network, markdown, message, read_connections, read_people,
+    same_company,
 )
 
 DAY = date(2026, 11, 10)
@@ -237,3 +239,52 @@ def test_markdown_lists_picks_where_you_know_nobody_briefly():
     text = markdown([lead("Razorpay", PRIYA), lead("Globex")], DAY)
     assert text.endswith("## 2. Backend Engineer at Globex\nhttps://x/Globex | via Greenhouse career pages | id 12\n\n"
                          "Nobody you know here.\n")
+
+
+def test_html_page_shows_who_you_know_with_a_message_to_copy():
+    found = lead("Razorpay", PRIYA)
+    page = html_page([found], DAY)
+    assert "<title>Referrals for 2026-11-10</title>" in page
+    assert "Tuesday, 10 November 2026" in page
+    assert "1 person to ask" in page
+    assert '<a href="https://x/Razorpay" target="_blank" rel="noopener noreferrer">Backend Engineer</a>' in page
+    assert "<span>via Greenhouse career pages</span><span>id 12</span>" in page
+    assert ('<h3><a href="https://www.linkedin.com/in/priya-sharma-1a2b3c" target="_blank" rel="noopener noreferrer">'
+            "Priya Sharma</a>, SDE 2</h3>") in page
+    assert '<p class="how">LinkedIn connection</p>' in page
+    text = html.escape(found.asks[0].text)
+    assert f'<pre class="draft">{text}</pre>' in page
+    assert f'<button type="button" data-copy="{text}">Copy message</button>' in page
+    assert "mailto:" not in page
+
+
+def test_html_page_writes_an_email_to_people_with_an_address():
+    found = lead("Razorpay", Referrer("Rahul Verma", "Razorpay", email="rahul@example.com"))
+    page = html_page([found], DAY)
+    assert "<h3>Rahul Verma</h3>" in page
+    link = mailto("rahul@example.com", "Referral for the Backend Engineer role at Razorpay", found.asks[0].text)
+    assert f'<a class="open" href="{html.escape(link)}">Write email</a>' in page
+
+
+def test_html_page_says_where_you_know_nobody():
+    page = html_page([lead("Razorpay", PRIYA, Referrer("Rahul Verma", "Razorpay")), lead("Globex")], DAY)
+    assert "2 people to ask" in page
+    assert '<p class="nobody">Nobody you know here.</p>' in page
+    assert "Nobody to ask yet" in html_page([lead("Globex")], DAY)
+
+
+def test_html_page_escapes_what_it_shows():
+    eve = Referrer('<b>Eve</b> "Ng"', "Razorpay", "<i>CTO</i>", "javascript:alert(1)", how="<script>alert(1)</script>")
+    page = html_page([lead("Fish & Chips", eve)], DAY)
+    assert "<b>Eve" not in page
+    assert "&lt;b&gt;Eve&lt;/b&gt; &quot;Ng&quot;" in page
+    assert "&lt;i&gt;CTO&lt;/i&gt;" in page
+    assert "<script>alert(1)" not in page
+    assert "Fish &amp; Chips" in page
+    assert 'href="javascript:' not in page
+
+
+def test_html_page_loads_nothing_from_the_internet():
+    page = html_page([lead("Razorpay", PRIYA)], DAY)
+    for loads in ("src=", "url(", "<link", "@import"):
+        assert loads not in page
