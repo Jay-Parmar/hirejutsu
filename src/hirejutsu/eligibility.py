@@ -33,15 +33,20 @@ OPTIONAL = re.compile(
     re.IGNORECASE,
 )
 SENTENCE_END = re.compile(r"[.;!?|\N{BULLET}]")
+CHOICE = re.compile(r"\bor\b|/", re.IGNORECASE)
 
 
 def missing_language(text: str, spoken: list[str]) -> str:
     """The first language text clearly requires that is not in spoken, or "" when there is none."""
     known = {name.strip().lower() for name in spoken}
-    return next((name for name in _required_languages(text) if name.lower() not in known), "")
+    for choices in _required_languages(text):
+        if not any(name.lower() in known for name in choices):
+            return " or ".join(choices)
+    return ""
 
 
-def _required_languages(text: str) -> list[str]:
+def _required_languages(text: str) -> list[list[str]]:
+    """The languages text requires, in groups where any one will do."""
     required = []
     for line in text.splitlines():
         for sentence in SENTENCE_END.split(line):
@@ -49,17 +54,24 @@ def _required_languages(text: str) -> list[str]:
     return required
 
 
-def _sentence_languages(sentence: str) -> list[str]:
-    """The languages a sentence requires."""
-    found, listed = [], False
+def _sentence_languages(sentence: str) -> list[list[str]]:
+    """The languages a sentence requires, as one group of choices when it says "German or French"."""
+    found, choice, listed = [], False, False
     for clause in sentence.split(","):
         names = [NAMES[name.lower()] for name in LANGUAGE.findall(clause)]
         asked = REQUIRED.search(clause) or listed and _only_languages(clause)
         required = bool(names and asked) and not OPTIONAL.search(clause)
         if required:
             found += names
+            choice = choice or _choice(clause)
         listed = required
-    return found
+    return [found] if choice else [[name] for name in found]
+
+
+def _choice(clause: str) -> bool:
+    """True when "or" or "/" stands between two languages, as in "German or French"."""
+    spans = [match.span() for match in LANGUAGE.finditer(clause)]
+    return any(CHOICE.search(clause[end:start]) for (_, end), (start, _) in zip(spans, spans[1:]))
 
 
 def _only_languages(clause: str) -> bool:
