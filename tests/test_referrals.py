@@ -1,12 +1,17 @@
+from datetime import date
+
 import pytest
 from fakes import FIXTURES, fixture
 
 from hirejutsu.config import Config
 from hirejutsu.errors import ConfigError
 from hirejutsu.models import Job, Match
+from hirejutsu.outreach import mailto
 from hirejutsu.referrals import (
-    Network, Referrer, load_network, message, read_connections, read_people, same_company,
+    Ask, Lead, Network, Referrer, load_network, markdown, message, read_connections, read_people, same_company,
 )
+
+DAY = date(2026, 11, 10)
 
 PRIYA = Referrer("Priya Sharma", "Razorpay", "SDE 2", "https://www.linkedin.com/in/priya-sharma-1a2b3c",
                  how="LinkedIn connection")
@@ -202,3 +207,33 @@ def test_the_fit_line_is_left_out_when_skills_and_years_are_unknown():
 
 def test_without_your_name_the_message_ends_with_thanks():
     assert message(match("Razorpay", 0.8), PRIYA, 6, "").endswith("send you my resume.\n\nThanks,")
+
+
+def lead(company, *people):
+    pick = Match(Job("greenhouse", "1", "Backend Engineer", company, f"https://x/{company}", id=12), 0.8, [SKILLS])
+    return Lead(pick, [Ask(person, message(pick, person, 6, "Asha Rao")) for person in people])
+
+
+def test_markdown_lists_who_you_know_at_each_pick_with_a_message():
+    text = markdown([lead("Razorpay", PRIYA)], DAY)
+    assert text.startswith("# Referrals for 2026-11-10\n")
+    assert "## 1. Backend Engineer at Razorpay\nhttps://x/Razorpay | via Greenhouse career pages | id 12\n" in text
+    assert ("### Priya Sharma, SDE 2\n"
+            "LinkedIn connection | [Profile](https://www.linkedin.com/in/priya-sharma-1a2b3c)\n") in text
+    assert "```\nHi Priya,\n\nI hope you are doing well.\n" in text
+    assert "Write email" not in text
+
+
+def test_markdown_writes_an_email_to_people_with_an_address():
+    rahul = Referrer("Rahul Verma", "Razorpay", email="rahul@example.com")
+    found = lead("Razorpay", rahul)
+    text = markdown([found], DAY)
+    assert "### Rahul Verma\nrahul@example.com\n" in text
+    link = mailto("rahul@example.com", "Referral for the Backend Engineer role at Razorpay", found.asks[0].text)
+    assert f"[Write email]({link})" in text
+
+
+def test_markdown_lists_picks_where_you_know_nobody_briefly():
+    text = markdown([lead("Razorpay", PRIYA), lead("Globex")], DAY)
+    assert text.endswith("## 2. Backend Engineer at Globex\nhttps://x/Globex | via Greenhouse career pages | id 12\n\n"
+                         "Nobody you know here.\n")

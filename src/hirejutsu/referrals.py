@@ -5,6 +5,7 @@ import logging
 import re
 import unicodedata
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 
 import yaml
@@ -12,8 +13,9 @@ import yaml
 from .applicant import text
 from .config import Config
 from .errors import ConfigError
-from .models import Match
-from .outreach import fit_line, role
+from .models import Job, Match
+from .outreach import fit_line, mailto, role
+from .report import source_label
 
 log = logging.getLogger(__name__)
 
@@ -45,6 +47,22 @@ class Referrer:
     email: str = ""
     # How you know them, like "worked together at Acme".
     how: str = ""
+
+
+@dataclass
+class Ask:
+    """A message asking someone to refer you for a pick."""
+
+    person: Referrer
+    text: str
+
+
+@dataclass
+class Lead:
+    """A pick and the people you could ask to refer you there."""
+
+    match: Match
+    asks: list[Ask]
 
 
 def read_connections(path: Path) -> list[Referrer]:
@@ -168,3 +186,31 @@ def message(match: Match, person: Referrer, years: float | None, name: str) -> s
     body = "\n".join(line for line in lines if line)
     sign_off = f"Thanks,\n{name}" if name else "Thanks,"
     return f"Hi {person.name.split()[0]},\n\n{body}\n\n{sign_off}"
+
+
+def subject(job: Job) -> str:
+    return f"Referral for the {role(job)} at {job.company}"
+
+
+def who(person: Referrer) -> str:
+    return f"{person.name}, {person.position}" if person.position else person.name
+
+
+def markdown(leads: list[Lead], day: date) -> str:
+    lines = [f"# Referrals for {day.isoformat()}", ""]
+    for number, lead in enumerate(leads, start=1):
+        job = lead.match.job
+        lines += [f"## {number}. {job.title} at {job.company}",
+                  f"{job.url} | via {source_label(job.source)} | id {job.id}", ""]
+        if not lead.asks:
+            lines += ["Nobody you know here.", ""]
+        for ask in lead.asks:
+            person = ask.person
+            facts = [person.how, f"[Profile]({person.link})" if person.link else "", person.email]
+            lines.append(f"### {who(person)}")
+            if any(facts):
+                lines.append(" | ".join(fact for fact in facts if fact))
+            lines += ["", "```", ask.text, "```", ""]
+            if person.email:
+                lines += [f"[Write email]({mailto(person.email, subject(job), ask.text)})", ""]
+    return "\n".join(lines)
