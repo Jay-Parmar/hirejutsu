@@ -221,6 +221,8 @@ hirejutsu companies add greenhouse:acme --name "Acme Inc"
 hirejutsu companies remove greenhouse:stripe
 hirejutsu companies check                           # find closed boards, --prune drops them
 hirejutsu companies discover                        # add boards linked from jobs you have
+hirejutsu companies star Stripe                     # alert on every new matching job there
+hirejutsu companies unstar Stripe
 ```
 
 Your changes go to `companies.yaml` in the data folder. Set `builtin: false` under `companies`
