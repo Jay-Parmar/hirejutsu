@@ -107,6 +107,9 @@ ranking:
   # Skip jobs that ask for more than this many years above yours, in the description or
   # with a title like Staff (8+ years). Empty turns it off.
   max_years_over: 3
+  # Languages you speak. Jobs that require another one, like "fluent German", are skipped.
+  # Empty turns it off.
+  languages: [English]
   # "filter" skips jobs outside your locations, "score" ranks them lower instead.
   location_mode: filter
   # When remote is in profile.locations, give eligible remote jobs more location points

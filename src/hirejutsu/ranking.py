@@ -7,6 +7,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime
 
+from .eligibility import missing_language
 from .models import Job, Match, Profile
 from .resume import spellings, term_pattern
 
@@ -17,6 +18,7 @@ RANKING_DEFAULTS = {
     "half_life_days": 3,
     "seniority_tolerance": 2,
     "max_years_over": 3,
+    "languages": ["English"],
     "location_mode": "filter",
     "prefer_remote": False,
     "remote_from": [],
@@ -271,12 +273,16 @@ def _all_checks(entry: _Entry, text: str, run: _Run) -> list[tuple[str, str]]:
 
 def _description_checks(entry: _Entry, run: _Run) -> list[tuple[str, str]]:
     """The hard filters that need the whole description, so rank applies them to the shortlist after scoring."""
+    settings, years = run.settings, run.profile.years
+    text = f"{entry.job.title}\n{entry.job.description}"
     checks = []
-    years = run.profile.years
-    if years is not None and run.settings["max_years_over"] is not None:
+    if years is not None and settings["max_years_over"] is not None:
         low, high = entry.asked or (0, None)
         span = f"{low}+" if high is None else f"{low}-{high}"
         checks.append(("years_asked", f"asks {span} years, you have {years:g}" if _too_senior(low, run) else ""))
+    if settings["languages"]:
+        missing = missing_language(text, settings["languages"])
+        checks.append(("languages", f"requires {missing}" if missing else ""))
     return checks
 
 

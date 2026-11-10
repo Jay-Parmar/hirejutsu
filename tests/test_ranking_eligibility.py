@@ -75,3 +75,21 @@ def test_jobs_skipped_for_years_leave_room_for_others():
     jobs.append(job(9, "Analyst", description="python, 3+ years of experience"))
     assert picks(jobs, profile, top=1, max_years_over=None) == [1]
     assert picks(jobs, profile, top=1) == [9]
+
+
+def test_jobs_requiring_a_language_you_dont_speak_are_skipped():
+    jobs = [job(1, description="python. Fluent German required."), job(2, description="python. German is a plus.")]
+    assert picks(jobs) == [2]
+
+
+def test_languages_lists_the_ones_you_speak():
+    assert picks([job(1, description="python. Fluent German required.")], languages=["English", "German"]) == [1]
+
+
+def test_empty_languages_turns_the_language_filter_off():
+    assert picks([job(1, description="python. Fluent German required.")], languages=[]) == [1]
+
+
+def test_required_language_shows_in_explain():
+    result = breakdown(job(1, description="python. Fluent German required."), [], YEARS, settings(), NOW)
+    assert ("languages", "requires German") in result.checks
