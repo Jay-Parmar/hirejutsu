@@ -1,3 +1,4 @@
+import sys
 from datetime import date, datetime, timedelta, timezone
 
 import pytest
@@ -163,3 +164,12 @@ def test_watch_sends_nothing_when_nothing_is_new(home, posts, capsys):
     morning(home, capsys)
     assert hj(home, "watch") == 0
     assert posts == []
+
+
+def test_watch_log_goes_to_the_days_log(home, monkeypatch):
+    # No stdout or stderr, like pythonw.exe started by the Task Scheduler.
+    monkeypatch.setattr(sys, "stdout", None)
+    monkeypatch.setattr(sys, "stderr", None)
+    assert hj(home, "watch", "--log") == 0
+    sys.stdout.close()
+    assert "No new jobs." in (home / "logs" / f"run-{date.today().isoformat()}.log").read_text(encoding="utf-8")

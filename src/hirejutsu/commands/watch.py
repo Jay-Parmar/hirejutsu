@@ -15,6 +15,7 @@ from .report import show_saved
 
 def register(sub) -> None:
     parser = sub.add_parser("watch", help="check company career pages for new matching jobs")
+    parser.add_argument("--log", action="store_true", help="write all output to logs/run-YYYY-MM-DD.log instead")
     parser.set_defaults(func=watch)
 
 
