@@ -93,6 +93,32 @@ def test_jobs_the_title_filter_drops_are_still_remembered(tmp_path):
     assert len(source.listings["Zoox"]) == 3
 
 
+@pytest.fixture
+def store(tmp_path):
+    with Store(tmp_path / "test.db") as store:
+        yield store
+
+
+def closed_dates(store) -> dict[str, datetime | None]:
+    return {job.key: job.closed_at for job in store.find_jobs()}
+
+
+def test_jobs_no_longer_listed_are_closed(store):
+    other = Job("other", "1", "Backend Engineer", "Acme", "https://other.test/1")
+    store.upsert_jobs([posting(1), posting(2), posting(3, company="Beta"), other], NOW - timedelta(days=1))
+    closed = store.record_listings("boards", {"Acme": {"boards:1"}}, NOW)
+    assert [job.key for job in closed] == ["boards:2"]
+    assert closed[0].closed_at == NOW
+    assert closed_dates(store) == {"boards:1": None, "boards:2": NOW, "boards:3": None, "other:1": None}
+
+
+def test_a_job_is_closed_once(store):
+    store.upsert_jobs([posting(1)], NOW - timedelta(days=2))
+    store.record_listings("boards", {"Acme": set()}, NOW - timedelta(days=1))
+    assert store.record_listings("boards", {"Acme": set()}, NOW) == []
+    assert closed_dates(store) == {"boards:1": NOW - timedelta(days=1)}
+
+
 def test_older_database_gets_closed_at(tmp_path):
     path = tmp_path / "old.db"
     conn = sqlite3.connect(path)
