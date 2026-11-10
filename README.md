@@ -343,6 +343,13 @@ rank outside jobs lower instead. Jobs posted more than `max_age_days` ago are sk
 `exclude_title_words`, `exclude_companies`, `require_keywords`, `min_score` and `min_salary` with
 `salary_currency`.
 
+A job's age, for freshness and `max_age_days`, counts from when it was posted or when hirejutsu
+first saw it, whichever is earlier, as some sites give old jobs a new date. On career pages that
+list every job, a job taken down and posted again within 90 days keeps the age of the first copy,
+and its reason says "Reposted, first seen 40 days ago". Postings that are not a real opening, like
+"Talent Pool", "General Application" or "this is an evergreen role", are skipped. Set
+`skip_evergreen: false` to keep them.
+
 Remote jobs often say who may apply, like "Remote (USA)" or "LATAM". Set `remote_from` to the
 places that include you, such as `[India, APAC, Asia]`, and remote jobs open only to other places
 are skipped. Remote jobs that name no place, like "Remote" or "Anywhere in the World", are kept.
