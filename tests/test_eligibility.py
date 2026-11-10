@@ -1,6 +1,6 @@
 import pytest
 
-from hirejutsu.eligibility import max_notice_days, missing_language
+from hirejutsu.eligibility import max_notice_days, missing_language, notice_days
 
 
 @pytest.mark.parametrize("text, language", [
@@ -132,3 +132,21 @@ def test_jobs_without_a_clear_notice_limit(text):
 
 def test_a_preferred_notice_leaves_the_limit():
     assert max_notice_days("Immediate joiners preferred, notice period up to 30 days") == 30
+
+
+@pytest.mark.parametrize("answer, days", [
+    ("60 days", 60),
+    ("2 months", 60),
+    ("8 weeks", 56),
+    ("Immediate", 0),
+    ("30", 30),
+    ("1.5 months", 45),
+    ("One month", 30),
+])
+def test_your_notice_period_from_an_answer(answer, days):
+    assert notice_days(answer) == days
+
+
+@pytest.mark.parametrize("answer", ["", "Serving notice", "Yes"])
+def test_unclear_answers_give_no_notice_period(answer):
+    assert notice_days(answer) is None

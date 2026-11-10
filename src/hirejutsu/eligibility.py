@@ -132,6 +132,15 @@ def max_notice_days(text: str) -> int | None:
     return max(limits) if limits else None
 
 
+def notice_days(answer: str) -> int | None:
+    """Days of notice in an answer like "60 days", "2 months", "Immediate" or "30", or None."""
+    answer = answer.strip().lower()
+    if answer.isdigit():
+        return int(answer)
+    match = DURATION.search(answer)
+    return _days(match) if match else None
+
+
 def _days(match: re.Match) -> int:
     if match[1]:
         return 0
