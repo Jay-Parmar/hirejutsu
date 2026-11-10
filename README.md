@@ -14,6 +14,8 @@ browser window you control, and you sign in and submit.
 - Reads PDF, DOCX, TXT and MD resumes for skills, titles and years of experience
 - Skips jobs you can't get: far more years than you have, a language you don't speak, a shorter
   notice period than yours or a work permit you don't have
+- Leaves out reposted, evergreen and taken down postings, and notes when a job you applied to
+  closes
 - Explains every pick, writes a daily HTML report and tracks what you applied to
 - Finds who to write to at the companies and drafts the emails, for you to send yourself
 - Fills Workday application forms with your details, for you to check and submit
