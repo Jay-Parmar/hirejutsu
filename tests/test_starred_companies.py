@@ -72,8 +72,17 @@ def companies(home, *args) -> int:
 
 def test_star_command_takes_a_name_of_several_words(tmp_path, capsys):
     assert companies(tmp_path, "star", "Goldman", "Sachs") == 0
-    assert "Starred Goldman Sachs." in capsys.readouterr().out
+    assert "Goldman Sachs is starred." in capsys.readouterr().out
     assert read_starred(tmp_path) == ["Goldman Sachs"]
+
+
+def test_star_messages_read_well_with_a_name_ending_in_a_dot(tmp_path, capsys):
+    companies(tmp_path, "star", "Stripe, Inc.")
+    companies(tmp_path, "unstar", "Stripe, Inc.")
+    out = capsys.readouterr().out
+    assert "Stripe, Inc. is starred." in out
+    assert "Stripe, Inc. is no longer starred." in out
+    assert ".." not in out
 
 
 def test_star_command_for_a_starred_company(tmp_path, capsys):
@@ -86,7 +95,7 @@ def test_star_command_for_a_starred_company(tmp_path, capsys):
 def test_unstar_command(tmp_path, capsys):
     companies(tmp_path, "star", "Stripe")
     assert companies(tmp_path, "unstar", "Stripe") == 0
-    assert "Unstarred Stripe." in capsys.readouterr().out
+    assert "Stripe is no longer starred." in capsys.readouterr().out
     assert read_starred(tmp_path) == []
 
 
@@ -96,11 +105,14 @@ def test_unstar_command_for_a_company_that_is_not_starred(tmp_path, capsys):
 
 
 def test_companies_lists_the_starred_ones(tmp_path, capsys):
-    companies(tmp_path, "star", "Stripe")
+    companies(tmp_path, "star", "Stripe, Inc.")
     companies(tmp_path, "star", "Goldman Sachs")
     capsys.readouterr()
     assert companies(tmp_path) == 0
-    assert "Starred: Goldman Sachs, Stripe" in capsys.readouterr().out
+    lines = capsys.readouterr().out.splitlines()
+    starred = lines[next(number for number, line in enumerate(lines) if "Starred" in line):]
+    assert any("Goldman Sachs" in line for line in starred)
+    assert any("Stripe, Inc." in line and "Goldman" not in line for line in starred)
 
 
 def test_companies_without_starred_ones(tmp_path, capsys):

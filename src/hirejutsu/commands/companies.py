@@ -87,7 +87,10 @@ def list_companies(app, args) -> int:
     app.console.print(table)
     starred = read_starred(app.home)
     if starred:
-        app.console.print(Text(f"Starred: {', '.join(starred)}"))
+        table = Table("Starred")
+        for name in starred:
+            table.add_row(Text(name))
+        app.console.print(table)
     return 0
 
 
@@ -167,7 +170,7 @@ def discover(app, args) -> int:
 def star(app, args) -> int:
     name = " ".join(args.name)
     if star_company(app.home, name):
-        app.console.print(Text(f"Starred {name}. 'hirejutsu watch' alerts you to every new matching job there."))
+        app.console.print(Text(f"{name} is starred. 'hirejutsu watch' alerts you to every new matching job there."))
     else:
         app.console.print(Text(f"{name} is starred already."))
     return 0
@@ -177,7 +180,7 @@ def unstar(app, args) -> int:
     name = " ".join(args.name)
     if not unstar_company(app.home, name):
         raise HirejutsuError(f"{name} is not starred. See 'hirejutsu companies'.")
-    app.console.print(Text(f"Unstarred {name}."))
+    app.console.print(Text(f"{name} is no longer starred."))
     return 0
 
 
