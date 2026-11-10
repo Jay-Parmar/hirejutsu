@@ -192,6 +192,21 @@ def test_tracked_jobs_note_that_their_posting_closed(store):
     assert store.history(ids["4"]) == []
 
 
+def test_tracked_jobs_note_that_their_posting_is_back(store):
+    store.upsert_jobs([posting(n) for n in (1, 2, 3)], NOW - timedelta(days=3))
+    ids = {job.external_id: job.id for job in store.find_jobs()}
+    store.set_status(ids["1"], "saved", at=NOW - timedelta(days=3))
+    store.set_status(ids["3"], "applied", at=NOW - timedelta(days=3))
+    store.record_listings("boards", {"Acme": {"boards:3", "boards:9"}}, NOW - timedelta(days=1))
+    store.record_listings("boards", {"Acme": {"boards:1", "boards:2", "boards:3"}}, NOW)
+    assert store.history(ids["1"])[-2:] == [
+        (None, NOW - timedelta(days=1), "Posting closed"),
+        (None, NOW, "Posting reopened"),
+    ]
+    assert store.history(ids["2"]) == []
+    assert [note for _, _, note in store.history(ids["3"])] == [""]
+
+
 def test_a_fetch_closes_jobs_its_boards_no_longer_list(store):
     store.upsert_jobs([posting(1), posting(2)], NOW - timedelta(days=1))
     [result] = fetch_all([Listed([posting(3)], {"Acme": {"boards:1", "boards:3"}})], store, now=NOW)
