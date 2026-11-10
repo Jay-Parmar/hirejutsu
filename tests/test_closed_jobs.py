@@ -1,3 +1,4 @@
+import sqlite3
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -19,7 +20,9 @@ from hirejutsu.sources.smartrecruiters import SmartRecruiters
 from hirejutsu.sources.teamtailor import Teamtailor
 from hirejutsu.sources.workable import Workable
 from hirejutsu.sources.workday import Workday
+from hirejutsu.store import MIGRATIONS, Store
 
+NOW = datetime(2026, 10, 17, 9, 0, tzinfo=timezone.utc)
 TEAMTAILOR = "https://acme.teamtailor.com/jobs.rss"
 ACME = Company("boards", "acme", "Acme")
 
@@ -88,6 +91,17 @@ def test_jobs_the_title_filter_drops_are_still_remembered(tmp_path):
     source = Lever(config, FakeClient({"https://jobs.lever.co/v0/postings/zoox": fixture("lever.json")}))
     assert len(source.fetch()) == 1
     assert len(source.listings["Zoox"]) == 3
+
+
+def test_older_database_gets_closed_at(tmp_path):
+    path = tmp_path / "old.db"
+    conn = sqlite3.connect(path)
+    conn.executescript(MIGRATIONS[0])
+    conn.execute("PRAGMA user_version = 1")
+    conn.close()
+    with Store(path) as store:
+        store.upsert_jobs([posting(1)], NOW)
+        assert store.find_jobs()[0].closed_at is None
 
 
 def feed(numbers) -> str:

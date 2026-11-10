@@ -29,6 +29,8 @@ class Job:
     note: str = ""
     first_seen: datetime | None = None
     last_seen: datetime | None = None
+    # When a career page that lists every job stopped listing this one.
+    closed_at: datetime | None = None
 
     @property
     def key(self) -> str:

@@ -88,6 +88,10 @@ MIGRATIONS = [
         PRIMARY KEY (job_id, model, resume_hash)
     );
     """,
+    """
+    -- When a career page that lists every job stopped listing it. NULL while it is listed.
+    ALTER TABLE jobs ADD COLUMN closed_at TEXT;
+    """,
 ]
 
 
@@ -171,6 +175,7 @@ class Store:
             note=row["note"],
             first_seen=_to_datetime(row["first_seen"]),
             last_seen=_to_datetime(row["last_seen"]),
+            closed_at=_to_datetime(row["closed_at"]),
         )
 
     def get_job(self, job_id: int) -> Job | None:
