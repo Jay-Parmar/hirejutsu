@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from hirejutsu.alerts import pick_alerts
+from hirejutsu.companies import star_company
 from hirejutsu.config import Config
 from hirejutsu.models import Job, Match, Profile
 from hirejutsu.store import MIGRATIONS, Store
@@ -98,6 +99,20 @@ def test_a_watch_alerts_on_max_per_run_jobs_at_most_best_first(store, tmp_path):
 def test_a_watch_alerts_on_five_jobs_at_most_by_default(store, tmp_path):
     store.upsert_jobs([job(f"new{number}", 1) for number in range(7)], NOW)
     assert len(alerts(store, tmp_path, ranking={"top": 10})) == 5
+
+
+def test_every_matching_new_job_at_a_starred_company_is_alerted(store, tmp_path):
+    star_company(tmp_path, "Acme Inc")
+    store.upsert_jobs([job("old1", 5), job("old2", 4)], MORNING)
+    store.upsert_jobs([job("new1", 1, company="ACME"), job("new2", 1)], NOW)
+    assert alerts(store, tmp_path) == ["new1"]
+
+
+def test_a_new_job_at_a_starred_company_still_has_to_match(store, tmp_path):
+    star_company(tmp_path, "Acme")
+    store.upsert_jobs([job("old1", 5), job("old2", 4)], MORNING)
+    store.upsert_jobs([job("new1", 0, company="Acme")], NOW)
+    assert alerts(store, tmp_path) == []
 
 
 def test_alerts_keep_per_company_over_the_whole_day(store, tmp_path):

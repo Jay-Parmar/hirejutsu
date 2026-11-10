@@ -2,6 +2,7 @@
 
 from datetime import datetime
 
+from .companies import read_starred, same_company
 from .config import Config
 from .daily import candidates, pick_more, rank_all, ranking_settings
 from .models import Match, Profile
@@ -16,15 +17,17 @@ def load_settings(config: Config) -> dict:
 
 
 def pick_alerts(store: Store, config: Config, profile: Profile, now: datetime, since: datetime) -> list[Match]:
-    """Add the jobs first seen since then that would make the daily top list to today's picks, and return them."""
+    """Add the jobs first seen since then that are worth an alert to today's picks, and return them best first."""
     settings = ranking_settings(config)
     alerts = load_settings(config)
     ranked = rank_all(candidates(store, now), profile, settings, now)
     needed = score_needed(ranked, settings)
+    starred = read_starred(config.home)
     alerted = store.alerted_job_ids()
     fresh = [
         match for match in ranked
-        if match.job.first_seen >= since and match.job.id not in alerted and match.score >= needed
+        if match.job.first_seen >= since and match.job.id not in alerted
+        and (match.score >= needed or is_starred(match.job.company, starred))
     ]
     matches = pick_more(fresh, store.picks(now.date()), alerts["max_per_run"], settings["per_company"])
     store.record_picks(now.date(), matches)
@@ -37,3 +40,7 @@ def score_needed(ranked: list[Match], settings: dict) -> float:
     best = pick(ranked, settings["top"], settings["per_company"])
     # Until the list is full, any job that passes the filters would make it.
     return best[-1].score if best and len(best) == settings["top"] else 0.0
+
+
+def is_starred(company: str, starred: list[str]) -> bool:
+    return any(same_company(company, name) for name in starred)
