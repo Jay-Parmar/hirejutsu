@@ -1,12 +1,35 @@
 import sqlite3
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from hirejutsu.models import Job
+from hirejutsu.alerts import pick_alerts
+from hirejutsu.config import Config
+from hirejutsu.models import Job, Match, Profile
 from hirejutsu.store import MIGRATIONS, Store
 
 NOW = datetime(2026, 10, 17, 12, 0, tzinfo=timezone.utc)
+MORNING = NOW - timedelta(hours=3)
+SKILLS = ["Python", "Django", "Flask", "Docker", "AWS"]
+PROFILE = Profile(skills=SKILLS)
+
+
+def job(name, skills, **kwargs):
+    """A job at company name that mentions the first few of SKILLS, so one with more skills scores higher."""
+    fields = {"title": f"Engineer {name}", "company": name, "url": f"https://x/{name}",
+              "description": " ".join(SKILLS[:skills])}
+    fields.update(kwargs)
+    return Job("lever", name, **fields)
+
+
+def names(matches):
+    return [match.job.external_id for match in matches]
+
+
+def alerts(store, home, **settings):
+    """What a watch at NOW alerts on, with a daily top list of two."""
+    config = Config({"ranking": {"top": 2}, **settings}, home)
+    return names(pick_alerts(store, config, PROFILE, NOW, since=NOW))
 
 
 @pytest.fixture
@@ -33,3 +56,42 @@ def test_an_older_database_gets_the_alerts_table(tmp_path):
     conn.close()
     with Store(path) as store:
         assert store.alerted_job_ids() == set()
+
+
+def test_a_new_job_that_would_make_the_daily_list_is_alerted(store, tmp_path):
+    store.upsert_jobs([job("old1", 5), job("old2", 3), job("old3", 1)], MORNING)
+    store.upsert_jobs([job("new1", 4), job("new2", 2)], NOW)
+    assert alerts(store, tmp_path) == ["new1"]
+
+
+def test_alerts_join_todays_picks_after_the_earlier_ones(store, tmp_path):
+    store.upsert_jobs([job("old1", 5), job("old2", 3)], MORNING)
+    store.record_picks(NOW.date(), [Match(stored, 0.5) for stored in store.find_jobs()])
+    store.upsert_jobs([job("new1", 4)], NOW)
+    assert alerts(store, tmp_path) == ["new1"]
+    assert names(store.picks(NOW.date())) == ["old1", "old2", "new1"]
+    assert store.alerted_job_ids() == {store.picks(NOW.date())[2].job.id}
+
+
+def test_only_jobs_first_seen_by_the_latest_fetch_are_new(store, tmp_path):
+    store.upsert_jobs([job("old1", 5), job("old2", 4)], MORNING)
+    store.upsert_jobs([job("old1", 5), job("old2", 4), job("new1", 1)], NOW)
+    assert alerts(store, tmp_path) == []
+
+
+def test_any_matching_new_job_is_alerted_while_the_daily_list_is_short(store, tmp_path):
+    store.upsert_jobs([job("new1", 1), job("new2", 0)], NOW)
+    assert alerts(store, tmp_path) == ["new1"]
+
+
+def test_a_job_is_never_alerted_twice(store, tmp_path):
+    store.upsert_jobs([job("new1", 4)], NOW)
+    store.record_alerts([store.find_jobs()[0].id], NOW)
+    assert alerts(store, tmp_path) == []
+
+
+def test_alerts_keep_per_company_over_the_whole_day(store, tmp_path):
+    store.upsert_jobs([job("a1", 5, company="Acme"), job("a2", 5, company="Acme")], MORNING)
+    store.record_picks(NOW.date(), [Match(stored, 0.5) for stored in store.find_jobs()])
+    store.upsert_jobs([job("a3", 5, company="Acme")], NOW)
+    assert alerts(store, tmp_path) == []
