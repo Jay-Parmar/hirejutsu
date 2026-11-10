@@ -48,3 +48,30 @@ def test_title_level_is_off_without_your_years():
 
 def test_empty_max_years_over_turns_the_years_filter_off():
     assert picks([job(1, "Principal Python Engineer")], max_years_over=None) == [1]
+
+
+@pytest.mark.parametrize("asks, kept", [
+    ("5+ years of experience", True),
+    ("6+ years of experience", True),
+    ("7+ years of experience", False),
+    ("8-10 years of experience", False),
+])
+def test_jobs_asking_far_more_years_are_skipped(asks, kept):
+    assert bool(picks([job(1, description=f"python. {asks}")])) is kept
+
+
+def test_years_asked_show_in_explain():
+    result = breakdown(job(1, description="python, 8+ years of experience"), [], YEARS, settings(), NOW)
+    assert ("years_asked", "asks 8+ years, you have 3.5") in result.checks
+
+
+def test_years_asked_are_off_without_your_years():
+    assert picks([job(1, description="python, 9+ years of experience")], Profile(skills=["python"])) == [1]
+
+
+def test_jobs_skipped_for_years_leave_room_for_others():
+    profile = Profile(skills=["python"], titles=["Python Engineer"], years=3.5)
+    jobs = [job(n, description="python, 10+ years of experience") for n in range(1, 4)]
+    jobs.append(job(9, "Analyst", description="python, 3+ years of experience"))
+    assert picks(jobs, profile, top=1, max_years_over=None) == [1]
+    assert picks(jobs, profile, top=1) == [9]

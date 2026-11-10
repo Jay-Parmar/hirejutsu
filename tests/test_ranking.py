@@ -191,7 +191,8 @@ def test_jobs_far_above_your_years_rank_lower():
     ("5 years of relevant experience", "Asks 5+ years, you have 2"),
 ])
 def test_seniority_reads_years_asked(asks, reason):
-    match = rank([job("1", "Engineer", description=f"python. {asks}")], Profile(skills=["python"], years=2), settings())[0]
+    match = rank([job("1", "Engineer", description=f"python. {asks}")], Profile(skills=["python"], years=2),
+                 settings(max_years_over=None))[0]
     assert reason in match.reasons
 
 
@@ -435,7 +436,7 @@ def test_breakdown_agrees_with_rank():
     assert list(result.parts) == ["skills", "text", "title", "seniority", "freshness", "location"]
     assert (result.parts["skills"], result.parts["title"], result.parts["freshness"]) == (1.0, 1.0, 1.0)
     assert result.weights == RANKING_DEFAULTS["weights"]
-    assert result.checks == [("title_level", ""), ("relevance", ""), ("shortlist", "")]
+    assert result.checks == [("title_level", ""), ("relevance", ""), ("years_asked", ""), ("shortlist", "")]
 
 
 def test_breakdown_shows_failed_filters():

@@ -149,7 +149,7 @@ def rank(jobs: list[Job], profile: Profile, settings: dict, now: datetime | None
     matches = [
         Match(entry.job, round(entry.score, 3), _reasons(entry, run))
         for entry in best
-        if entry.score >= settings["min_score"]
+        if entry.score >= settings["min_score"] and not any(problem for _, problem in _description_checks(entry, run))
     ]
     return pick(matches, settings["top"], settings["per_company"])
 
@@ -262,9 +262,21 @@ def _all_checks(entry: _Entry, text: str, run: _Run) -> list[tuple[str, str]]:
     min_score = run.settings["min_score"]
     if min_score:
         checks.append(("min_score", f"scores below {min_score}" if entry.score < min_score else ""))
+    checks += _description_checks(entry, run)
     if not any(problem for _, problem in checks):
         listed = any(other.job.id == entry.job.id for other in run.shortlist)
         checks.append(("shortlist", "" if listed else f"not among the {len(run.shortlist)} best by skills and title"))
+    return checks
+
+
+def _description_checks(entry: _Entry, run: _Run) -> list[tuple[str, str]]:
+    """The hard filters that need the whole description, so rank applies them to the shortlist after scoring."""
+    checks = []
+    years = run.profile.years
+    if years is not None and run.settings["max_years_over"] is not None:
+        low, high = entry.asked or (0, None)
+        span = f"{low}+" if high is None else f"{low}-{high}"
+        checks.append(("years_asked", f"asks {span} years, you have {years:g}" if _too_senior(low, run) else ""))
     return checks
 
 
