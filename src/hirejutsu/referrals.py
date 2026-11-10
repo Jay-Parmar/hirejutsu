@@ -6,6 +6,11 @@ import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 
+import yaml
+
+from .applicant import text
+from .errors import ConfigError
+
 # Words that say what kind of company it is rather than which one, so "Razorpay Software Private
 # Limited" is the same company as "Razorpay".
 FILLER_WORDS = {
@@ -15,6 +20,7 @@ FILLER_WORDS = {
 }
 BRACKETS = re.compile(r"\([^)]*\)")
 CONNECTION = "LinkedIn connection"
+PEOPLE_FIELDS = ("name", "company", "position", "link", "email", "how")
 
 
 @dataclass
@@ -44,6 +50,28 @@ def read_connections(path: Path) -> list[Referrer]:
         if name and cells.get("Company"):
             people.append(Referrer(name, cells["Company"], cells.get("Position", ""), cells.get("URL", ""),
                                    cells.get("Email Address", ""), CONNECTION))
+    return people
+
+
+def read_people(path: Path) -> list[Referrer]:
+    """The people in people.yaml, for anyone who is not a LinkedIn connection. No file means nobody."""
+    if not path.exists():
+        return []
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8")) or []
+    except yaml.YAMLError as exc:
+        raise ConfigError(f"Cannot read {path}: {exc}") from exc
+    if not isinstance(data, list):
+        raise ConfigError(f"{path} must be a list of people, each with a name and company")
+    people = []
+    for entry in data:
+        values = {key: text(value) for key, value in entry.items()} if isinstance(entry, dict) else {}
+        unknown = [key for key in values if key not in PEOPLE_FIELDS]
+        if unknown:
+            raise ConfigError(f"Unknown setting '{unknown[0]}' in {path}. Use {', '.join(PEOPLE_FIELDS)}.")
+        if not values.get("name") or not values.get("company"):
+            raise ConfigError(f"Each person in {path} needs a name and company")
+        people.append(Referrer(**values))
     return people
 
 

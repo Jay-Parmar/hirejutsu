@@ -1,10 +1,25 @@
 import pytest
 from fakes import FIXTURES
 
-from hirejutsu.referrals import Referrer, read_connections, same_company
+from hirejutsu.errors import ConfigError
+from hirejutsu.referrals import Referrer, read_connections, read_people, same_company
 
 PRIYA = Referrer("Priya Sharma", "Razorpay", "SDE 2", "https://www.linkedin.com/in/priya-sharma-1a2b3c",
                  how="LinkedIn connection")
+PEOPLE = """\
+- name: Rahul Verma
+  company: Razorpay
+  position: Engineering Manager
+  link: https://www.linkedin.com/in/rahulverma
+  email: rahul@example.com
+  how: worked together at Josh Technology Group
+- {name: Anita Rao, company: Globex}
+"""
+
+
+def write(path, text):
+    path.write_text(text, encoding="utf-8")
+    return path
 
 
 @pytest.mark.parametrize("job, contact", [
@@ -50,3 +65,28 @@ def test_an_export_without_the_notes_is_read_too(tmp_path):
                     "Priya,Sharma,https://www.linkedin.com/in/priya-sharma-1a2b3c,,Razorpay,SDE 2,12 Mar 2024\n",
                     encoding="utf-8")
     assert read_connections(path) == [PRIYA]
+
+
+def test_people_who_are_not_connections_are_read_from_people_yaml(tmp_path):
+    assert read_people(write(tmp_path / "people.yaml", PEOPLE)) == [
+        Referrer("Rahul Verma", "Razorpay", "Engineering Manager", "https://www.linkedin.com/in/rahulverma",
+                 "rahul@example.com", "worked together at Josh Technology Group"),
+        Referrer("Anita Rao", "Globex"),
+    ]
+
+
+def test_no_people_file_means_nobody(tmp_path):
+    assert read_people(tmp_path / "people.yaml") == []
+    assert read_people(write(tmp_path / "people.yaml", "# Nobody yet\n")) == []
+
+
+@pytest.mark.parametrize("text, error", [
+    ("name: Rahul Verma\ncompany: Razorpay\n", "must be a list of people"),
+    ("- Rahul Verma\n", "Each person in .* needs a name and company"),
+    ("- {name: Rahul Verma}\n", "Each person in .* needs a name and company"),
+    ("- {name: Rahul Verma, company: Razorpay, title: SDE}\n", "Unknown setting 'title'"),
+    ("- {name: [Rahul\n", "Cannot read"),
+])
+def test_mistakes_in_people_yaml_are_explained(tmp_path, text, error):
+    with pytest.raises(ConfigError, match=error):
+        read_people(write(tmp_path / "people.yaml", text))
