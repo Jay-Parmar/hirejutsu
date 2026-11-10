@@ -1,10 +1,16 @@
 """Looking for people at a company who went to your school or worked where you did. Off by default."""
 
+import logging
 import re
 
+import requests
+
 from .applicant import Applicant
-from .contacts import NAME_WORD, PROFILE, mentions
+from .contacts import NAME_WORD, PROFILE, mentions, tavily_search
+from .notify import describe
 from .referrals import Referrer, company_key, company_words, same_company
+
+log = logging.getLogger(__name__)
 
 # People kept for each company.
 MAX_ALUMNI = 3
@@ -20,6 +26,29 @@ def backgrounds(applicant: Applicant) -> list[tuple[str, str]]:
     found += [("work", job.company) for job in applicant.work
               if job.end and not any(same_company(job.company, company) for company in current)]
     return list(dict.fromkeys(found))
+
+
+def search(client, search_key: str, companies: list[str], shared: list[tuple[str, str]],
+           max_searches: int) -> dict[str, list[Referrer]]:
+    """People who share your background at each company, by company_key. Searches at most max_searches companies."""
+    found: dict[str, list[Referrer]] = {}
+    for company in companies:
+        key = company_key(company)
+        # A past employer is no common ground with the people who still work there.
+        common = [(kind, name) for kind, name in shared if kind == "school" or not same_company(name, company)]
+        if not key or key in found or not common:
+            continue
+        if len(found) >= max_searches:
+            break
+        query = f"{company} " + " OR ".join(f'"{name}"' for _, name in common)
+        try:
+            results = tavily_search(client, search_key, query, include_domains=["linkedin.com"], max_results=10)
+        except requests.RequestException as exc:
+            # A wrong key or a used up plan fails the same way for every company.
+            log.warning("The alumni search failed, going on without it: %s", describe(exc))
+            break
+        found[key] = alumni_in(results, company, common)
+    return found
 
 
 def alumni_in(results: list[dict], company: str, shared: list[tuple[str, str]]) -> list[Referrer]:

@@ -1,10 +1,13 @@
-import pytest
-from fakes import fixture
+import logging
 
-from hirejutsu.alumni import alumni_in, backgrounds
+import pytest
+from fakes import FakeClient, fixture, http_error
+
+from hirejutsu.alumni import alumni_in, backgrounds, search
 from hirejutsu.applicant import Applicant, Position, School
 from hirejutsu.referrals import Referrer
 
+TAVILY = "https://api.tavily.com/search"
 RUNGTA = "Rungta College of Engineering and Technology"
 ASHA = Applicant(
     work=[
@@ -50,3 +53,42 @@ def test_at_most_three_people_are_kept_for_a_company():
     results = [{"title": f"{name} Rao - Razorpay | LinkedIn", "content": f"Studied at {RUNGTA}",
                 "url": f"https://www.linkedin.com/in/{name}"} for name in ("Anil", "Bina", "Chitra", "Dev")]
     assert [person.name for person in alumni_in(results, "Razorpay", SHARED)] == ["Anil Rao", "Bina Rao", "Chitra Rao"]
+
+
+def searches(client):
+    return [call[3] for call in client.calls if call[1] == TAVILY]
+
+
+def test_each_company_is_searched_once_for_people_with_your_background():
+    client = FakeClient({TAVILY: fixture("tavily_alumni.json")})
+    found = search(client, "tvly-test", ["Razorpay", "Razorpay Software", "Initech"], SHARED, 5)
+    query = f'"{RUNGTA}" OR "Josh Technology Group"'
+    assert searches(client) == [
+        {"query": f"Razorpay {query}", "include_domains": ["linkedin.com"], "max_results": 10},
+        {"query": f"Initech {query}", "include_domains": ["linkedin.com"], "max_results": 10},
+    ]
+    assert [person.name for person in found["razorpay"]] == ["Rohan Mehta", "Kavya Iyer"]
+    assert found["initech"] == []
+
+
+def test_at_most_max_searches_companies_are_searched():
+    client = FakeClient({TAVILY: {"results": []}})
+    assert list(search(client, "tvly-test", ["Acme", "Globex", "Initech"], SHARED, 2)) == ["acme", "globex"]
+    assert len(searches(client)) == 2
+
+
+def test_a_past_employer_is_left_out_of_its_own_search():
+    client = FakeClient({TAVILY: {"results": []}})
+    search(client, "tvly-test", ["Josh Technology Group"], SHARED, 5)
+    assert searches(client)[0]["query"] == f'Josh Technology Group "{RUNGTA}"'
+    client = FakeClient({TAVILY: {"results": []}})
+    assert search(client, "tvly-test", ["Josh Technology Group"], [("work", "Josh Technology Group")], 5) == {}
+    assert searches(client) == []
+
+
+def test_a_failed_search_is_reported_once_and_not_tried_again(caplog):
+    client = FakeClient({TAVILY: http_error(401, TAVILY)})
+    with caplog.at_level(logging.WARNING, logger="hirejutsu.alumni"):
+        assert search(client, "tvly-wrong", ["Acme", "Globex"], SHARED, 5) == {}
+    assert len(searches(client)) == 1
+    assert "HTTP 401" in caplog.text
