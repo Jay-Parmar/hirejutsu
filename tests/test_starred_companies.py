@@ -1,6 +1,7 @@
 import pytest
 import yaml
 
+from hirejutsu.cli import main
 from hirejutsu.companies import (
     Company,
     drop_companies,
@@ -63,3 +64,32 @@ def test_same_company_ignores_case_punctuation_and_legal_suffixes():
     assert same_company("Acme Pvt Ltd", "ACME")
     assert not same_company("Stripes", "Stripe")
     assert not same_company("Inc.", "LLC")
+
+
+def companies(home, *args) -> int:
+    return main(["--home", str(home), "companies", *args])
+
+
+def test_star_command_takes_a_name_of_several_words(tmp_path, capsys):
+    assert companies(tmp_path, "star", "Goldman", "Sachs") == 0
+    assert "Starred Goldman Sachs." in capsys.readouterr().out
+    assert read_starred(tmp_path) == ["Goldman Sachs"]
+
+
+def test_star_command_for_a_starred_company(tmp_path, capsys):
+    companies(tmp_path, "star", "Stripe")
+    assert companies(tmp_path, "star", "stripe") == 0
+    assert "stripe is starred already." in capsys.readouterr().out
+    assert read_starred(tmp_path) == ["Stripe"]
+
+
+def test_unstar_command(tmp_path, capsys):
+    companies(tmp_path, "star", "Stripe")
+    assert companies(tmp_path, "unstar", "Stripe") == 0
+    assert "Unstarred Stripe." in capsys.readouterr().out
+    assert read_starred(tmp_path) == []
+
+
+def test_unstar_command_for_a_company_that_is_not_starred(tmp_path, capsys):
+    assert companies(tmp_path, "unstar", "Acme") == 2
+    assert "Acme is not starred" in capsys.readouterr().out

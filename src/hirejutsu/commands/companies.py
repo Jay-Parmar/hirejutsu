@@ -17,6 +17,8 @@ from ..companies import (
     load_companies,
     read_user,
     save_companies,
+    star_company,
+    unstar_company,
 )
 from ..errors import HirejutsuError
 from ..sources import available
@@ -52,6 +54,14 @@ def register(sub) -> None:
 
     action = actions.add_parser("discover", help="add the companies whose boards are linked from saved jobs")
     action.set_defaults(func=discover)
+
+    action = actions.add_parser("star", help="get an alert for every new matching job at a company")
+    action.add_argument("name", nargs="+", help="company name, quotes are optional")
+    action.set_defaults(func=star)
+
+    action = actions.add_parser("unstar", help="stop the alerts for every job at a company")
+    action.add_argument("name", nargs="+", help="company name, quotes are optional")
+    action.set_defaults(func=unstar)
 
 
 def companies_text(count: int) -> str:
@@ -147,6 +157,23 @@ def discover(app, args) -> int:
         app.console.print(Text(f"Added {companies_text(len(added))} to {path}:"))
         for company, jobs in added:
             app.console.print(Text(f"  {company.name} ({company.key}), {jobs} open jobs"))
+    return 0
+
+
+def star(app, args) -> int:
+    name = " ".join(args.name)
+    if star_company(app.home, name):
+        app.console.print(Text(f"Starred {name}. 'hirejutsu watch' alerts you to every new matching job there."))
+    else:
+        app.console.print(Text(f"{name} is starred already."))
+    return 0
+
+
+def unstar(app, args) -> int:
+    name = " ".join(args.name)
+    if not unstar_company(app.home, name):
+        raise HirejutsuError(f"{name} is not starred. See 'hirejutsu companies'.")
+    app.console.print(Text(f"Unstarred {name}."))
     return 0
 
 
