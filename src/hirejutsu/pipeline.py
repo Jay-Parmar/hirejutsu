@@ -20,6 +20,10 @@ class FetchResult:
     error: str = ""
     added: int = 0
     warning: str = ""
+    # For sources that list every open job: the keys of all jobs on the boards that loaded, by company name.
+    listings: dict[str, set[str]] | None = None
+    # Jobs the boards no longer list, closed by this fetch.
+    closed: list[Job] = field(default_factory=list)
 
     @property
     def found(self) -> int:
@@ -33,6 +37,8 @@ def fetch_all(sources: list, store: Store, workers: int = 8, now: datetime | Non
         results = list(pool.map(_fetch_one, sources))
     for result in results:
         result.added = store.upsert_jobs(result.jobs, now)
+        if result.listings is not None:
+            result.closed = store.record_listings(result.source, result.listings, now)
         store.log_fetch(result.source, now, result.seconds, result.found, result.added, result.error or result.warning)
     return results
 
@@ -45,7 +51,10 @@ def _fetch_one(source) -> FetchResult:
     except Exception as exc:
         log.warning("%s failed: %s", source.name, exc, exc_info=log.isEnabledFor(logging.DEBUG))
         jobs, error = [], f"{type(exc).__name__}: {exc}"
-    return FetchResult(source.name, jobs, round(time.monotonic() - started, 2), error, warning=source.warning)
+    # Only a fetch that worked can tell which jobs are gone.
+    listings = None if error else getattr(source, "listings", None)
+    return FetchResult(source.name, jobs, round(time.monotonic() - started, 2), error, warning=source.warning,
+                       listings=listings)
 
 
 def _usable(jobs: list[Job]) -> list[Job]:

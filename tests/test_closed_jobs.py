@@ -8,6 +8,7 @@ from fakes import FakeClient, board_config, fixture
 from hirejutsu.companies import Company
 from hirejutsu.config import Config
 from hirejutsu.models import Job
+from hirejutsu.pipeline import fetch_all
 from hirejutsu.sources.ashby import Ashby
 from hirejutsu.sources.ats import AtsSource
 from hirejutsu.sources.bamboohr import BambooHR
@@ -45,6 +46,23 @@ class Boards(AtsSource):
         if isinstance(found, Exception):
             raise found
         return found
+
+
+class Listed:
+    """A source that read its boards in full, or failed with error."""
+
+    name = "boards"
+    warning = ""
+
+    def __init__(self, jobs, listings, error=None):
+        self.jobs = jobs
+        self.listings = listings
+        self.error = error
+
+    def fetch(self):
+        if self.error:
+            raise self.error
+        return self.jobs
 
 
 def posting(number, title="Backend Engineer", company="Acme") -> Job:
@@ -146,6 +164,20 @@ def test_tracked_jobs_note_that_their_posting_closed(store):
     assert store.history(ids["3"])[-1] == (None, NOW, "Posting closed")
     assert [note for _, _, note in store.history(ids["2"])] == [""]
     assert store.history(ids["4"]) == []
+
+
+def test_a_fetch_closes_jobs_its_boards_no_longer_list(store):
+    store.upsert_jobs([posting(1), posting(2)], NOW - timedelta(days=1))
+    [result] = fetch_all([Listed([posting(3)], {"Acme": {"boards:1", "boards:3"}})], store, now=NOW)
+    assert [job.key for job in result.closed] == ["boards:2"]
+    assert closed_dates(store) == {"boards:1": None, "boards:2": NOW, "boards:3": None}
+
+
+def test_a_failed_fetch_closes_nothing(store):
+    store.upsert_jobs([posting(1)], NOW - timedelta(days=1))
+    [result] = fetch_all([Listed([], {"Acme": set()}, error=RuntimeError("boom"))], store, now=NOW)
+    assert result.closed == []
+    assert closed_dates(store) == {"boards:1": None}
 
 
 def test_older_database_gets_closed_at(tmp_path):
