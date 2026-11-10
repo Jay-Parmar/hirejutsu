@@ -90,6 +90,16 @@ def test_a_job_is_never_alerted_twice(store, tmp_path):
     assert alerts(store, tmp_path) == []
 
 
+def test_a_watch_alerts_on_max_per_run_jobs_at_most_best_first(store, tmp_path):
+    store.upsert_jobs([job("new1", 3), job("new2", 5), job("new3", 4)], NOW)
+    assert alerts(store, tmp_path, ranking={"top": 10}, alerts={"max_per_run": 2}) == ["new2", "new3"]
+
+
+def test_a_watch_alerts_on_five_jobs_at_most_by_default(store, tmp_path):
+    store.upsert_jobs([job(f"new{number}", 1) for number in range(7)], NOW)
+    assert len(alerts(store, tmp_path, ranking={"top": 10})) == 5
+
+
 def test_alerts_keep_per_company_over_the_whole_day(store, tmp_path):
     store.upsert_jobs([job("a1", 5, company="Acme"), job("a2", 5, company="Acme")], MORNING)
     store.record_picks(NOW.date(), [Match(stored, 0.5) for stored in store.find_jobs()])

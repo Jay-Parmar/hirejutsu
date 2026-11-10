@@ -8,10 +8,17 @@ from .models import Match, Profile
 from .ranking import pick
 from .store import Store
 
+ALERTS_DEFAULTS = {"max_per_run": 5}
+
+
+def load_settings(config: Config) -> dict:
+    return config.section("alerts", ALERTS_DEFAULTS)
+
 
 def pick_alerts(store: Store, config: Config, profile: Profile, now: datetime, since: datetime) -> list[Match]:
     """Add the jobs first seen since then that would make the daily top list to today's picks, and return them."""
     settings = ranking_settings(config)
+    alerts = load_settings(config)
     ranked = rank_all(candidates(store, now), profile, settings, now)
     needed = score_needed(ranked, settings)
     alerted = store.alerted_job_ids()
@@ -19,7 +26,7 @@ def pick_alerts(store: Store, config: Config, profile: Profile, now: datetime, s
         match for match in ranked
         if match.job.first_seen >= since and match.job.id not in alerted and match.score >= needed
     ]
-    matches = pick_more(fresh, store.picks(now.date()), len(fresh), settings["per_company"])
+    matches = pick_more(fresh, store.picks(now.date()), alerts["max_per_run"], settings["per_company"])
     store.record_picks(now.date(), matches)
     store.record_alerts([match.job.id for match in matches], now)
     return matches
