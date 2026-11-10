@@ -3,10 +3,12 @@ from datetime import datetime, timezone
 import pytest
 
 from hirejutsu import ranking
+from hirejutsu.cli import main
 from hirejutsu.config import Config
 from hirejutsu.daily import ranking_settings
 from hirejutsu.models import Job, Profile
 from hirejutsu.ranking import RANKING_DEFAULTS, breakdown, rank
+from hirejutsu.store import Store
 
 NOW = datetime(2026, 11, 10, 9, 0, tzinfo=timezone.utc)
 YEARS = Profile(skills=["python"], years=3.5)
@@ -176,6 +178,23 @@ def test_work_limit_shows_in_explain():
     target = job(1, description="python. Must be authorized to work in the US.")
     result = breakdown(target, [], YEARS, settings(remote_from=["India"]), NOW)
     assert ("work_authorization", "only for people who can work in the US") in result.checks
+
+
+def test_explain_says_why_a_job_is_out_of_reach(tmp_path, capsys):
+    (tmp_path / "resume.txt").write_text("Python developer", encoding="utf-8")
+    (tmp_path / "config.yaml").write_text(
+        "resume: resume.txt\nprofile: {skills: [python], years: 3}\nranking: {remote_from: [India]}\n", encoding="utf-8",
+    )
+    (tmp_path / "applicant.yaml").write_text("answers:\n  notice_period: 60 days\n", encoding="utf-8")
+    description = "Python. Fluent German required. Immediate joiners only. Must be authorized to work in the US."
+    with Store(tmp_path / "hirejutsu.db") as store:
+        store.upsert_jobs([Job("demo", "1", "Staff Python Engineer", "Acme", "https://x/1", description=description)], NOW)
+    assert main(["--home", str(tmp_path), "explain", "1"]) == 0
+    out = capsys.readouterr().out
+    assert "title_level: failed, staff level means 8+ years, you have 3" in out
+    assert "languages: failed, requires German" in out
+    assert "notice_days: failed, wants immediate joiners, your notice is 60" in out
+    assert "work_authorization: failed, only for people who can work in the US" in out
 
 
 def test_descriptions_are_checked_only_until_the_picks_are_found(monkeypatch):
