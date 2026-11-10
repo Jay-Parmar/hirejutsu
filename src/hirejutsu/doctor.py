@@ -95,9 +95,15 @@ def check_last_fetch(app) -> tuple[str, str, str]:
 
 def check_schedule(app) -> tuple[str, str, str]:
     rows = schedule.status()
+    watch = schedule.watch_status()
     if rows is None:
+        if watch:
+            return WARN, "schedule", "only the watch is scheduled, run 'hirejutsu schedule install' for the daily run"
         return WARN, "schedule", "not scheduled, run 'hirejutsu schedule install'"
-    return OK, "schedule", f"next run {dict(rows).get('Next run', '?')}"
+    detail = f"next run {dict(rows).get('Next run', '?')}"
+    if watch:
+        detail += f", watch next run {dict(watch).get('Next run', '?')}"
+    return OK, "schedule", detail
 
 
 def check_notify(app) -> tuple[str, str, str]:
