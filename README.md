@@ -12,6 +12,8 @@ browser window you control, and you sign in and submit.
 - 9 remote job boards and Hacker News "Who is hiring?"
 - Optional: LinkedIn, Indeed, Naukri, Glassdoor and ZipRecruiter
 - Reads PDF, DOCX, TXT and MD resumes for skills, titles and years of experience
+- Skips jobs you can't get: far more years than you have, a language you don't speak, a shorter
+  notice period than yours or a work permit you don't have
 - Explains every pick, writes a daily HTML report and tracks what you applied to
 - Finds who to write to at the companies and drafts the emails, for you to send yourself
 - Fills Workday application forms with your details, for you to check and submit
