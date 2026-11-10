@@ -136,6 +136,15 @@ def test_notice_days_in_the_config_wins(tmp_path):
     assert notice_settings(tmp_path, {"notice_days": 15}, "answers:\n  notice_period: 60 days\n")["notice_days"] == 15
 
 
+@pytest.mark.parametrize("value, days", [("60 days", 60), ("2 months", 60), ("Immediate", 0), ("30", 30)])
+def test_notice_days_in_the_config_may_be_text(tmp_path, value, days):
+    assert notice_settings(tmp_path, {"notice_days": value})["notice_days"] == days
+
+
+def test_notice_days_text_that_cant_be_read_counts_as_empty(tmp_path):
+    assert notice_settings(tmp_path, {"notice_days": "soon"}, "answers:\n  notice_period: 45 days\n")["notice_days"] == 45
+
+
 @pytest.mark.parametrize("applicant", [None, "first_name: Asha\n", "answers:\n  notice_period: serving\n", "answers: [\n"])
 def test_notice_filter_is_off_without_a_clear_notice_period(tmp_path, applicant):
     assert notice_settings(tmp_path, applicant=applicant)["notice_days"] is None

@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 
 from . import ai
 from .config import Config
-from .eligibility import applicant_notice
+from .eligibility import applicant_notice, notice_days
 from .http import Client
 from .models import Job, Match, Profile
 from .ranking import RANKING_DEFAULTS, pick, rank
@@ -26,6 +26,8 @@ def ranking_settings(config: Config) -> dict:
     settings = config.section("ranking", RANKING_DEFAULTS)
     if settings["max_age_days"] is None:
         settings["max_age_days"] = config.section("search", SEARCH_DEFAULTS)["max_age_days"]
+    if isinstance(settings["notice_days"], str):
+        settings["notice_days"] = notice_days(settings["notice_days"])
     if settings["notice_days"] is None:
         settings["notice_days"] = applicant_notice(config)
     return settings
