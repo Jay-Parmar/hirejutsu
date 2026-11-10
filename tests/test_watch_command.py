@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
@@ -40,8 +40,8 @@ def registry(monkeypatch):
 @pytest.fixture
 def home(tmp_path):
     (tmp_path / "resume.txt").write_text("Python developer", encoding="utf-8")
-    config = (f"resume: resume.txt\nprofile:\n  skills: [{', '.join(SKILLS)}]\n  locations: [remote, Bengaluru]\n"
-              "ranking:\n  top: 2\n")
+    config = (f"resume: resume.txt\nprofile:\n  titles: [Backend Engineer]\n  skills: [{', '.join(SKILLS)}]\n"
+              "  locations: [remote, Bengaluru]\nranking:\n  top: 2\n")
     (tmp_path / "config.yaml").write_text(config, encoding="utf-8")
     return tmp_path
 
@@ -98,3 +98,20 @@ def test_watch_shows_a_new_match_and_adds_it_to_todays_picks(home, capsys):
     assert "Added to today's picks as #3." in out
     hj(home, "today")
     assert "3. https://jobs.lever.co/gamma/1 via lever" in capsys.readouterr().out
+
+
+def test_watch_adds_new_matches_to_the_days_report(home, capsys):
+    post("Acme", 3)
+    post("Beta", 2)
+    morning(home, capsys)
+    post("Gamma", 5)
+    post("Delta", 4)
+    assert hj(home, "watch") == 0
+    assert "Added to today's picks as #3 to #4." in capsys.readouterr().out
+    report = (home / "reports" / f"{date.today().isoformat()}.md").read_text(encoding="utf-8")
+    assert [line for line in report.splitlines() if line.startswith("## ")] == [
+        "## 1. Backend Engineer at Acme",
+        "## 2. Backend Engineer at Beta",
+        "## 3. Backend Engineer at Gamma",
+        "## 4. Backend Engineer at Delta",
+    ]

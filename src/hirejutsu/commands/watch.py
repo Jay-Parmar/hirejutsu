@@ -6,8 +6,10 @@ from rich.text import Text
 
 from .. import alerts
 from ..notify import alert_line
+from ..report import write_reports
 from ..resume import load_profile
 from .fetch import fetch_jobs
+from .report import show_saved
 
 
 def register(sub) -> None:
@@ -27,10 +29,11 @@ def watch(app, args) -> int:
         return 0
     for match in matches:
         app.console.print(Text(f"{alert_line(match, now)}\n{match.job.url}"))
-    last = len(app.store.picks(now.date()))
-    first = last - len(matches) + 1
-    numbers = f"#{first}" if first == last else f"#{first} to #{last}"
+    day = app.store.picks(now.date())
+    first = len(day) - len(matches) + 1
+    numbers = f"#{first}" if first == len(day) else f"#{first} to #{len(day)}"
     app.console.print(f"Added to today's picks as {numbers}.")
+    show_saved(app, write_reports(day, app.config, now.date()), False)
     return 0
 
 
