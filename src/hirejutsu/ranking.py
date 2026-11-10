@@ -243,10 +243,10 @@ def _checks(job: Job, text: str, run: _Run) -> list[tuple[str, str]]:
         hit = _first_term(text, settings["require_keywords"])
         checks.append(("require_keywords", "" if hit else "mentions none of them"))
     if settings["max_age_days"] is not None:
-        # Jobs without any date are kept.
+        # Jobs without any date are kept. A failure is worded like the freshness reason.
         listed = _listed_at(job)
-        age = _age_days(listed, run) if listed else 0.0
-        checks.append(("max_age_days", f"posted {age:.0f} days ago" if age > settings["max_age_days"] else ""))
+        old = listed is not None and _age_days(listed, run) > settings["max_age_days"]
+        checks.append(("max_age_days", _freshness_reason(job, run).lower() if old else ""))
     if settings["min_salary"] is not None:
         pay = _yearly_salary(job, settings["salary_currency"])
         low = pay is not None and pay < settings["min_salary"]

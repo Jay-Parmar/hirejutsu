@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from hirejutsu.models import Job, Profile
-from hirejutsu.ranking import RANKING_DEFAULTS, rank
+from hirejutsu.ranking import RANKING_DEFAULTS, breakdown, rank
 
 NOW = datetime(2026, 10, 17, 9, 0, tzinfo=timezone.utc)
 PROFILE = Profile(skills=["python"])
@@ -49,3 +49,12 @@ def test_age_limit_counts_from_first_seen():
 ])
 def test_reason_says_how_long_a_job_has_been_listed(dates, reason):
     assert rank([job("1", **dates)], PROFILE, settings(), now=NOW)[0].reasons[-1] == reason
+
+
+@pytest.mark.parametrize("dates, problem", [
+    ({"posted_at": days_ago(20), "first_seen": days_ago(1)}, "posted 20 days ago"),
+    ({"posted_at": days_ago(2), "first_seen": days_ago(35)}, "listed for 35 days"),
+])
+def test_age_filter_is_worded_like_the_reason(dates, problem):
+    result = breakdown(job("1", **dates), [], PROFILE, settings(max_age_days=14), now=NOW)
+    assert ("max_age_days", problem) in result.checks
