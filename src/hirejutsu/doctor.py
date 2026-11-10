@@ -4,7 +4,7 @@ import importlib.util
 import os
 import sys
 
-from . import ai, notify, outreach, schedule
+from . import ai, notify, outreach, referrals, schedule
 from .applicant import applicant_path, load_applicant
 from .config import CONFIG_NAME, load_config
 from .errors import HirejutsuError
@@ -25,7 +25,7 @@ def run_checks(app) -> list[tuple[str, str, str]]:
         return results
     checks = (
         check_resume, check_applicant, check_sources, check_last_fetch, check_schedule, check_notify, check_ai,
-        check_outreach,
+        check_outreach, check_referrals,
     )
     for check in checks:
         try:
@@ -143,3 +143,23 @@ def check_outreach(app) -> tuple[str, str, str]:
             return FAIL, "outreach", f"ai is on, but {ai_settings['api_key_env']} is not set"
         on.append("AI drafts")
     return OK, "outreach", ", ".join(on) or "drafts from the template, no search"
+
+
+def check_referrals(app) -> tuple[str, str, str]:
+    settings = referrals.load_settings(app.config)
+    if settings["search"] and not outreach.search_key(settings):
+        return FAIL, "referrals", f"search is {settings['search']}, but {settings['search_key_env']} is not set"
+    connections_path = app.config.path(settings["connections"])
+    people_path = app.config.path(settings["people"])
+    connections = referrals.read_connections(connections_path)
+    people = referrals.read_people(people_path)
+    found = [f"{len(people)} in {people_path.name}"] if people else []
+    if settings["search"]:
+        found.append(f"{settings['search']} search")
+    if not connections:
+        how = f"no {connections_path.name}, get it from LinkedIn: Settings > Data privacy > Get a copy of your data"
+        return WARN, "referrals", ", ".join([how, *found])
+    companies = len({referrals.company_key(person.company) for person in connections})
+    count = "1 connection" if len(connections) == 1 else f"{len(connections)} connections"
+    at = "1 company" if companies == 1 else f"{companies} companies"
+    return OK, "referrals", ", ".join([f"{count} at {at}", *found])
