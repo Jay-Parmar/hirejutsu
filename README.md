@@ -343,6 +343,18 @@ Remote jobs often say who may apply, like "Remote (USA)" or "LATAM". Set `remote
 places that include you, such as `[India, APAC, Asia]`, and remote jobs open only to other places
 are skipped. Remote jobs that name no place, like "Remote" or "Anywhere in the World", are kept.
 
+Jobs you can't get are skipped too:
+
+- Jobs that ask for more than `max_years_over` (3) years above `profile.years`, in the description
+  or with a title like Staff (8+ years). Empty turns it off.
+- Jobs that require a language not in `languages` (`[English]`), like "fluent German" or "German
+  (C1)". "German is a plus" doesn't count.
+- Jobs that want people to join sooner than your notice period, like "immediate joiners only" or
+  "notice period up to 30 days". Your notice period is `notice_days`, or else `notice_period` in
+  `applicant.yaml`.
+- With `remote_from` set, jobs only for people who can work or live elsewhere, like "must be
+  authorized to work in the US", "US citizens only" or "must be located in Canada".
+
 Only the best 300 jobs by skills and title get the slower resume text comparison, so ranking stays
 quick on big job lists.
 
