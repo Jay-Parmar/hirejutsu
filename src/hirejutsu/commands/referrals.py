@@ -6,9 +6,10 @@ from rich.style import Style
 from rich.table import Table
 from rich.text import Text
 
-from .. import referrals
-from ..applicant import load_applicant
+from .. import alumni, referrals
+from ..applicant import Applicant, load_applicant
 from ..models import Match
+from ..outreach import search_key
 from ..resume import load_profile
 from .report import show_saved
 from .track import add_ids, named_jobs
@@ -34,27 +35,46 @@ def draft_asks(app, args) -> int:
     if not matches:
         app.console.print(f"No picks for {day}. Run 'hirejutsu run' first.")
         return 1
+    settings = referrals.load_settings(app.config)
     matches = matches[:args.n] if args.n else matches
     network = referrals.load_network(app.config)
     if not network:
-        path = app.config.path(referrals.load_settings(app.config)["connections"])
-        app.console.print(Text(f"No contacts yet. Save your LinkedIn Connections.csv as {path}, "
-                               "see Referrals in the README."))
-    leads = find_leads(app, matches, network)
+        app.console.print(Text(f"No contacts yet. Save your LinkedIn Connections.csv as "
+                               f"{app.config.path(settings['connections'])}, see Referrals in the README."))
+    applicant = load_applicant(app.config)
+    found = search_alumni(app, matches, settings, applicant)
+    leads = find_leads(app, matches, network, found, applicant.name)
     print_leads(app.console, leads, day)
     show_saved(app, referrals.save_pages(leads, app.config, day), args.open)
     return 0
 
 
-def find_leads(app, matches: list[Match], network: referrals.Network) -> list[referrals.Lead]:
-    """Each pick with a message for everyone you know at its company that you did not ask yet."""
+def search_alumni(app, matches: list[Match], settings: dict, applicant: Applicant) -> dict:
+    """People from your schools and past jobs at the companies of the picks, when the search is on."""
+    if not settings["search"]:
+        return {}
+    key = search_key(settings)
+    if not key:
+        app.console.print(f"referrals.search is {settings['search']}, but {settings['search_key_env']} is not set, "
+                          "so there is no search for alumni.")
+        return {}
+    shared = alumni.backgrounds(applicant)
+    if not shared:
+        app.console.print("Add your schools and past jobs to applicant.yaml for the alumni search.")
+        return {}
+    companies = [match.job.company for match in matches]
+    with app.console.status(f"Looking for alumni at up to {settings['max_searches']} companies..."):
+        return alumni.search(app.client, key, companies, shared, settings["max_searches"])
+
+
+def find_leads(app, matches: list[Match], network: referrals.Network, found: dict, name: str) -> list[referrals.Lead]:
+    """Each pick with a message for everyone you know or found at its company that you did not ask yet."""
     profile = load_profile(app.config)
-    name = load_applicant(app.config).name
     leads = []
     for match in matches:
         done = referrals.asked(app.store, match.job.id)
         lead = referrals.Lead(match, [])
-        for person in network.at(match.job.company):
+        for person in people_at(match.job.company, network, found):
             if person.name.lower() in done:
                 lead.asked.append(person.name)
             else:
@@ -66,6 +86,14 @@ def find_leads(app, matches: list[Match], network: referrals.Network) -> list[re
     if left_out:
         app.console.print(f"Left out {left_out} {'person' if left_out == 1 else 'people'} you already asked.")
     return leads
+
+
+def people_at(company: str, network: referrals.Network, found: dict) -> list[referrals.Referrer]:
+    """Everyone you know at the company, then the people the search found there that you do not know."""
+    known = network.at(company)
+    names = {person.name.lower() for person in known}
+    others = found.get(referrals.company_key(company), [])
+    return known + [person for person in others if person.name.lower() not in names]
 
 
 def print_leads(console, leads: list[referrals.Lead], day: date) -> None:

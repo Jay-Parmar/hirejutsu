@@ -1,14 +1,16 @@
 from datetime import date, datetime, timezone
 
 import pytest
-from fakes import fixture
+from fakes import FakeClient, fixture
 
+from hirejutsu.app import App
 from hirejutsu.cli import main
 from hirejutsu.commands import report as report_command
 from hirejutsu.models import Job, Match
 from hirejutsu.store import Store
 
 DAY = date(2026, 11, 10)
+TAVILY = "https://api.tavily.com/search"
 RAZORPAY = Job("greenhouse", "1", "Backend Engineer", "Razorpay Software Private Limited", "https://razorpay.com/jobs/1")
 INITECH = Job("lever", "2", "Platform Engineer", "Initech", "https://jobs.lever.co/initech/2")
 
@@ -27,6 +29,13 @@ def opened(monkeypatch):
     urls = []
     monkeypatch.setattr(report_command, "open_url", urls.append)
     return urls
+
+
+@pytest.fixture
+def client(monkeypatch):
+    fake = FakeClient()
+    monkeypatch.setattr(App, "client", property(lambda app: fake))
+    return fake
 
 
 def save_picks(home, day, *jobs):
@@ -137,3 +146,75 @@ def test_people_you_asked_are_not_drafted_again_for_the_job(home, capsys):
     assert "### Rahul Verma" in text
     assert "### Priya Sharma" not in text
     assert "Asked already: Priya Sharma" in text
+
+
+def search_with_tavily(home):
+    (home / "config.yaml").write_text("resume: resume.txt\nreferrals:\n  search: tavily\n", encoding="utf-8")
+    (home / "applicant.yaml").write_text(
+        "first_name: Asha\nlast_name: Rao\nwork:\n"
+        "  - {title: SDE 2, company: Initech}\n"
+        "  - {title: SDE 1, company: Josh Technology Group, end: 2021-05}\n"
+        "education:\n  - {school: Rungta College of Engineering and Technology}\n",
+        encoding="utf-8")
+
+
+def test_the_alumni_search_finds_people_who_went_to_your_school_or_worked_where_you_did(home, client, monkeypatch):
+    monkeypatch.setenv("TAVILY_API_KEY", "tvly-test")
+    search_with_tavily(home)
+    client.routes[TAVILY] = fixture("tavily_alumni.json")
+    save_picks(home, DAY, RAZORPAY)
+    assert run(home, "--day", "2026-11-10") == 0
+    text = saved(home, DAY)
+    assert "### Priya Sharma, SDE 2" in text
+    assert ("### Rohan Mehta, Software Engineer\nWent to Rungta College of Engineering and Technology too | "
+            "[Profile](https://in.linkedin.com/in/rohan-mehta-5c6d7e)") in text
+    assert ("### Kavya Iyer\nAlso worked at Josh Technology Group | "
+            "[Profile](https://www.linkedin.com/in/kavya-iyer)") in text
+    query = client.calls[0][3]["query"]
+    assert query == ('Razorpay Software Private Limited "Rungta College of Engineering and Technology" OR '
+                     '"Josh Technology Group"')
+
+
+def test_someone_found_by_the_search_who_you_know_is_listed_once(home, client, monkeypatch):
+    monkeypatch.setenv("TAVILY_API_KEY", "tvly-test")
+    search_with_tavily(home)
+    (home / "people.yaml").write_text("- {name: Rohan Mehta, company: Razorpay, how: school friend}\n",
+                                      encoding="utf-8")
+    client.routes[TAVILY] = fixture("tavily_alumni.json")
+    save_picks(home, DAY, RAZORPAY)
+    assert run(home, "--day", "2026-11-10") == 0
+    text = saved(home, DAY)
+    assert text.count("### Rohan Mehta") == 1
+    assert "### Rohan Mehta\nschool friend\n" in text
+
+
+def test_the_alumni_search_without_its_key_is_skipped(home, client, monkeypatch, capsys):
+    monkeypatch.delenv("TAVILY_API_KEY", raising=False)
+    search_with_tavily(home)
+    save_picks(home, DAY, RAZORPAY)
+    assert run(home, "--day", "2026-11-10") == 0
+    assert "TAVILY_API_KEY is not set" in capsys.readouterr().out
+    assert client.calls == []
+
+
+def test_the_alumni_search_is_off_by_default(home, client, monkeypatch):
+    monkeypatch.setenv("TAVILY_API_KEY", "tvly-test")
+    save_picks(home, DAY, RAZORPAY)
+    assert run(home, "--day", "2026-11-10") == 0
+    assert client.calls == []
+
+
+def test_the_alumni_search_needs_your_schools_or_past_jobs(home, client, monkeypatch, capsys):
+    monkeypatch.setenv("TAVILY_API_KEY", "tvly-test")
+    (home / "config.yaml").write_text("resume: resume.txt\nreferrals:\n  search: tavily\n", encoding="utf-8")
+    save_picks(home, DAY, RAZORPAY)
+    assert run(home, "--day", "2026-11-10") == 0
+    assert "Add your schools and past jobs to applicant.yaml" in capsys.readouterr().out
+    assert client.calls == []
+
+
+def test_an_unknown_search_api_is_an_error(home, client, capsys):
+    (home / "config.yaml").write_text("resume: resume.txt\nreferrals:\n  search: bing\n", encoding="utf-8")
+    save_picks(home, DAY, RAZORPAY)
+    assert run(home, "--day", "2026-11-10") == 2
+    assert "Unknown referrals.search 'bing'" in capsys.readouterr().out

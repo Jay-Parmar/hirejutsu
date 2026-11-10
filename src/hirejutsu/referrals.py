@@ -15,9 +15,9 @@ import yaml
 
 from .applicant import text
 from .config import Config
-from .errors import ConfigError
+from .errors import ConfigError, HirejutsuError
 from .models import Job, Match
-from .outreach import fit_line, mailto, role
+from .outreach import SEARCH_APIS, fit_line, mailto, role
 from .report import source_label, web_link
 from .store import Store
 
@@ -27,6 +27,9 @@ REFERRALS_DEFAULTS = {
     "connections": "Connections.csv",
     "people": "people.yaml",
     "boost": 0.1,
+    "search": "",
+    "search_key_env": "TAVILY_API_KEY",
+    "max_searches": 5,
 }
 # Words that say what kind of company it is rather than which one, so "Razorpay Software Private
 # Limited" is the same company as "Razorpay".
@@ -168,11 +171,15 @@ def known_reason(people: list[Referrer]) -> str:
 
 
 def load_settings(config: Config) -> dict:
-    return config.section("referrals", REFERRALS_DEFAULTS)
+    settings = config.section("referrals", REFERRALS_DEFAULTS)
+    if settings["search"] and settings["search"] not in SEARCH_APIS:
+        raise HirejutsuError(f"Unknown referrals.search '{settings['search']}'. Use tavily, or leave it empty.")
+    return settings
 
 
 def load_network(config: Config, strict: bool = True) -> Network:
     """Everyone in people.yaml, then your connections in Connections.csv. Missing files mean nobody."""
+    # Not load_settings: the daily picks have no use for the search settings.
     settings = config.section("referrals", REFERRALS_DEFAULTS)
     try:
         people = read_people(config.path(settings["people"]))
