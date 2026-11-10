@@ -1,6 +1,6 @@
 import pytest
 
-from hirejutsu.eligibility import max_notice_days, missing_language, notice_days
+from hirejutsu.eligibility import max_notice_days, missing_language, notice_days, work_places
 
 
 @pytest.mark.parametrize("text, language", [
@@ -150,3 +150,33 @@ def test_your_notice_period_from_an_answer(answer, days):
 @pytest.mark.parametrize("answer", ["", "Serving notice", "Yes"])
 def test_unclear_answers_give_no_notice_period(answer):
     assert notice_days(answer) is None
+
+
+@pytest.mark.parametrize("text, places", [
+    ("Must be authorized to work in the US.", ["the US"]),
+    ("Candidates must be eligible to work in the UK.", ["the UK"]),
+    ("Legally authorized to work in the United States or Canada", ["the United States or Canada"]),
+    ("Applicants must be authorized to work for any employer in the U.S.", ["the U.S."]),
+    ("You must have the right to work in Australia.", ["Australia"]),
+    ("We do not sponsor visas, so you must be authorized to work in the US.", ["the US"]),
+    ("Must be located in Canada.", ["Canada"]),
+    ("You must be based in the EU.", ["the EU"]),
+    ("Applicants must reside in Germany.", ["Germany"]),
+    ("This role is open to candidates located in North America.", ["North America"]),
+    ("We can only hire in the US and Canada.", ["the US and Canada"]),
+])
+def test_places_a_job_limits_applicants_to(text, places):
+    assert work_places(f"Python developer.\n{text}\nGreat team.") == places
+
+
+@pytest.mark.parametrize("text", [
+    "We have offices in the US and Europe.",
+    "Our customers in the US love us.",
+    "No visa sponsorship.",
+    "We are a company based in the EU.",
+    "Must be eligible to work for us.",
+    "Authorization to work in the UK is preferred.",
+    "You don't need to be located in the US.",
+])
+def test_phrases_that_dont_limit_who_may_apply(text):
+    assert work_places(text) == []

@@ -57,6 +57,24 @@ CLAUSE_END = re.compile(r"[,;!?|\n]|\.(?!\d)")
 UNIT_DAYS = {"day": 1, "week": 7, "month": 30}
 NUMBER_WORDS = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3}
 
+# A capitalized place, like US, U.S., United States of America or Canada. The capital tells US from "us".
+PLACE = r"(?:(?:[A-Z]\.){2,}|[A-Z][A-Za-z]+)(?:[ \t]+(?:of[ \t]+)?(?:(?:[A-Z]\.){2,}|[A-Z][A-Za-z]+))*"
+# One or more places on one line, like "the US or Canada" or "Germany, Austria and Switzerland".
+PLACES = rf"(?:the[ \t]+)?{PLACE}(?:[ \t]*(?:,|/|&|\bor\b|\band\b)[ \t]*(?:the[ \t]+)?{PLACE})*"
+WORK_LIMITS = [re.compile(pattern) for pattern in (
+    # authorized to work in the US, the right to work in the UK
+    rf"(?i:\b(?:authori[sz]ed|eligible|permitted|entitled|authori[sz]ation|right)\s+to\s+work\s+"
+    rf"(?:for\s+(?:any|an)\s+employer\s+)?(?:in|within)\s+)(?P<places>{PLACES})",
+    # must be located in Canada, should be based in the EU, needs to reside in Germany
+    rf"(?i:\b(?:must|should|needs?\s+to|ha(?:ve|s)\s+to|required\s+to)\s+(?:currently\s+)?(?:be\s+)?"
+    rf"(?:located|based|residing|living|reside|live)\s+(?:in|within)\s+)(?P<places>{PLACES})",
+    # only open to candidates based in the EU
+    rf"(?i:\b(?:only|open\s+to|limited\s+to|restricted\s+to|available\s+to)\s+(?:candidates|applicants|people|those)\s+"
+    rf"(?:who\s+are\s+)?(?:currently\s+)?(?:(?:located|based|residing|living)\s+)?(?:in|within)\s+)(?P<places>{PLACES})",
+    # we can only hire in the US
+    rf"(?i:\bonly\s+hire\s+(?:in|from|within)\s+)(?P<places>{PLACES})",
+)]
+
 
 def missing_language(text: str, spoken: list[str]) -> str:
     """The first language text clearly requires that is not in spoken, or "" when there is none."""
@@ -159,3 +177,23 @@ def _days(match: re.Match) -> int:
         return 0
     number = NUMBER_WORDS.get(match[2]) or float(match[2])
     return round(number * UNIT_DAYS[match[3]])
+
+
+def work_places(text: str) -> list[str]:
+    """Places a job limits who may apply to, like "the US" for "must be authorized to work in the US"."""
+    found = sorted(_work_limits(text), key=lambda pair: pair[0].start())
+    return [place for match, place in found if not OPTIONAL.search(_around(text, match))]
+
+
+def _work_limits(text: str):
+    """Each phrase in text that limits who may apply, with the places it names."""
+    for pattern in WORK_LIMITS:
+        for match in pattern.finditer(text):
+            yield match, match["places"]
+
+
+def _around(text: str, match: re.Match) -> str:
+    """The three words before a phrase and the rest of its clause, where "preferred" or "no" would be."""
+    head = re.split(r"[,.;:!?()\n]", text[max(0, match.start() - 60):match.start()])[-1].split()[-3:]
+    tail = re.split(r"[,.;!?\n]", text[match.end():match.end() + 80], maxsplit=1)[0]
+    return f"{' '.join(head)} {tail}"
