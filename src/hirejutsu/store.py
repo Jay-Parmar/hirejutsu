@@ -296,14 +296,16 @@ class Store:
         return [(company, _to_datetime(at), bool(answered)) for company, at, answered in rows]
 
     def record_picks(self, day: date, matches: list[Match]) -> None:
-        """Save the jobs picked for a day, replacing any earlier picks for that day."""
+        """Save more jobs picked for a day, numbered after the ones picked earlier that day."""
         with self.conn:
-            self.conn.execute("DELETE FROM picks WHERE day = ?", (day.isoformat(),))
+            last = self.conn.execute(
+                "SELECT COALESCE(MAX(rank), 0) FROM picks WHERE day = ?", (day.isoformat(),)
+            ).fetchone()[0]
             self.conn.executemany(
                 "INSERT INTO picks (day, job_id, rank, score, reasons) VALUES (?, ?, ?, ?, ?)",
                 [
                     (day.isoformat(), match.job.id, rank, match.score, json.dumps(match.reasons))
-                    for rank, match in enumerate(matches, start=1)
+                    for rank, match in enumerate(matches, start=last + 1)
                 ],
             )
 

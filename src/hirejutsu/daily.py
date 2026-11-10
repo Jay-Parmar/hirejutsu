@@ -8,7 +8,7 @@ from .config import Config
 from .eligibility import applicant_notice, notice_days
 from .http import Client
 from .models import Job, Match, Profile
-from .ranking import RANKING_DEFAULTS, SHORTLIST, pick, rank
+from .ranking import RANKING_DEFAULTS, SHORTLIST, rank
 from .sources.base import SEARCH_DEFAULTS
 from .store import Store
 
@@ -35,23 +35,29 @@ def ranking_settings(config: Config) -> dict:
 
 
 def pick_today(store: Store, config: Config, profile: Profile, now: datetime, client: Client | None = None) -> list[Match]:
-    """Rank today's candidates and record them. With ai.enabled an AI rescores a longer shortlist first."""
+    """Add the best candidates to today's picks and return them. With ai.enabled an AI rescores a longer shortlist."""
     settings = ranking_settings(config)
     network = referrals.load_network(config, strict=False)
     ai_settings = ai.load_settings(config)
     jobs = candidates(store, now)
+    earlier = store.picks(now.date())
     if ai_settings["enabled"]:
         shortlist = rank(jobs, profile, {**settings, "top": ai_settings["candidates"]}, now)
         rescored = ai.rerank(shortlist, profile, ai_settings, store, client or ai.make_client(ai_settings))
-        matches = pick(network.rerank(rescored), settings["top"], settings["per_company"])
-    elif network:
-        # Any job ranked in full can move up when you know someone there.
-        shortlist = rank(jobs, profile, {**settings, "top": max(settings["top"], SHORTLIST)}, now)
-        matches = pick(network.rerank(shortlist), settings["top"], settings["per_company"])
+        matches = pick_more(network.rerank(rescored), earlier, settings["top"], settings["per_company"])
     else:
-        matches = rank(jobs, profile, settings, now)
+        # Any job ranked in full can move up when you know someone there.
+        shortlist = network.rerank(rank_all(jobs, profile, settings, now))
+        matches = pick_more(shortlist, earlier, settings["top"], settings["per_company"])
     store.record_picks(now.date(), matches)
     return matches
+
+
+def rank_all(jobs: list[Job], profile: Profile, settings: dict, now: datetime) -> list[Match]:
+    """Every shortlisted job that passes the filters, best first, without the top and per_company limits."""
+    # The shortlist holds the larger of SHORTLIST and top, so asking for that many keeps the usual scores.
+    size = max(SHORTLIST, settings["top"])
+    return rank(jobs, profile, {**settings, "top": size, "per_company": size}, now)
 
 
 def pick_more(matches: list[Match], earlier: list[Match], top: int, per_company: int) -> list[Match]:

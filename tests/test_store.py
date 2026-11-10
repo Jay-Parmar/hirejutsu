@@ -196,13 +196,13 @@ def test_picks_round_trip(store):
     assert store.picked_job_ids(before=day) == set()
 
 
-def test_record_picks_replaces_same_day(store):
+def test_record_picks_adds_to_same_day(store):
     store.upsert_jobs([make_job("1"), make_job("2")], NOW)
     first, second = store.find_jobs()
     day = date(2026, 10, 17)
     store.record_picks(day, [Match(first, 0.5)])
     store.record_picks(day, [Match(second, 0.7)])
-    assert [match.job.id for match in store.picks(day)] == [second.id]
+    assert [match.job.id for match in store.picks(day)] == [first.id, second.id]
 
 
 def test_log_fetch(store):

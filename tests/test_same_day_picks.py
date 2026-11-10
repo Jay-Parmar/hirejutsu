@@ -1,5 +1,16 @@
-from hirejutsu.daily import pick_more
-from hirejutsu.models import Job, Match
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from hirejutsu.config import Config
+from hirejutsu.daily import pick_more, pick_today
+from hirejutsu.models import Job, Match, Profile
+from hirejutsu.store import Store
+
+MORNING = datetime(2026, 10, 17, 9, 0, tzinfo=timezone.utc)
+AFTERNOON = MORNING + timedelta(hours=5)
+SKILLS = ["python", "django", "flask", "docker", "aws"]
+PROFILE = Profile(skills=SKILLS)
 
 
 def entry(number, company="", title="", score=0.5):
@@ -7,6 +18,24 @@ def entry(number, company="", title="", score=0.5):
     job = Job("demo", str(number), title or f"Engineer {number}", company or f"Company {number}",
               f"https://x/{number}", id=number)
     return Match(job, score)
+
+
+def job(name, skills=1, **kwargs):
+    """A job at company name that mentions the first few of SKILLS, so one with more skills scores higher."""
+    fields = {"title": f"Engineer {name}", "company": name, "url": f"https://x/{name}",
+              "description": " ".join(SKILLS[:skills])}
+    fields.update(kwargs)
+    return Job("demo", name, **fields)
+
+
+def names(matches):
+    return [match.job.external_id for match in matches]
+
+
+@pytest.fixture
+def store(tmp_path):
+    with Store(tmp_path / "test.db") as store:
+        yield store
 
 
 def test_pick_more_never_picks_a_job_twice_in_a_day():
@@ -21,3 +50,34 @@ def test_pick_more_counts_the_earlier_picks_per_company():
 
 def test_pick_more_takes_up_to_top_after_the_earlier_picks():
     assert pick_more([entry(number) for number in range(2, 6)], [entry(1)], 2, 2) == [entry(2), entry(3)]
+
+
+def test_a_later_run_keeps_the_earlier_picks_and_adds_new_ones_after_them(store, tmp_path):
+    config = Config({"ranking": {"top": 2}}, tmp_path)
+    store.upsert_jobs([job("a", 3), job("b", 2), job("c", 1)], MORNING)
+    assert names(pick_today(store, config, PROFILE, MORNING)) == ["a", "b"]
+    store.upsert_jobs([job("d", 5), job("e", 4)], AFTERNOON)
+    assert names(pick_today(store, config, PROFILE, AFTERNOON)) == ["d", "e"]
+    assert names(store.picks(MORNING.date())) == ["a", "b", "d", "e"]
+
+
+def test_a_later_run_adds_up_to_top_more_even_when_the_earlier_picks_rank_first(store, tmp_path):
+    config = Config({"ranking": {"top": 2}}, tmp_path)
+    store.upsert_jobs([job("a", 5), job("b", 4)], MORNING)
+    pick_today(store, config, PROFILE, MORNING)
+    store.upsert_jobs([job("c", 3), job("d", 2), job("e", 1)], AFTERNOON)
+    assert names(pick_today(store, config, PROFILE, AFTERNOON)) == ["c", "d"]
+
+
+def test_a_later_run_skips_a_job_picked_earlier_from_another_site(store, tmp_path):
+    store.upsert_jobs([job("a")], MORNING)
+    pick_today(store, Config({}, tmp_path), PROFILE, MORNING)
+    store.upsert_jobs([Job("other", "a", "Engineer a", "a", "https://y/a", description="python django")], AFTERNOON)
+    assert pick_today(store, Config({}, tmp_path), PROFILE, AFTERNOON) == []
+
+
+def test_per_company_counts_the_picks_of_the_whole_day(store, tmp_path):
+    store.upsert_jobs([job("a1", company="Acme")], MORNING)
+    pick_today(store, Config({}, tmp_path), PROFILE, MORNING)
+    store.upsert_jobs([job("a2", 3, company="Acme"), job("a3", 2, company="Acme")], AFTERNOON)
+    assert names(pick_today(store, Config({}, tmp_path), PROFILE, AFTERNOON)) == ["a2"]
