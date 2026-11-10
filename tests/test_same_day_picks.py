@@ -9,7 +9,7 @@ from hirejutsu.store import Store
 
 MORNING = datetime(2026, 10, 17, 9, 0, tzinfo=timezone.utc)
 AFTERNOON = MORNING + timedelta(hours=5)
-SKILLS = ["python", "django", "flask", "docker", "aws"]
+SKILLS = ["Python", "Django", "Flask", "Docker", "AWS"]
 PROFILE = Profile(skills=SKILLS)
 
 
