@@ -4,6 +4,7 @@ from datetime import datetime, timedelta
 
 from . import ai
 from .config import Config
+from .eligibility import applicant_notice
 from .http import Client
 from .models import Job, Match, Profile
 from .ranking import RANKING_DEFAULTS, pick, rank
@@ -21,10 +22,12 @@ def candidates(store: Store, now: datetime) -> list[Job]:
 
 
 def ranking_settings(config: Config) -> dict:
-    """The ranking section, with the search age limit when ranking does not set its own."""
+    """The ranking section, with the search age limit and your notice period when ranking does not set its own."""
     settings = config.section("ranking", RANKING_DEFAULTS)
     if settings["max_age_days"] is None:
         settings["max_age_days"] = config.section("search", SEARCH_DEFAULTS)["max_age_days"]
+    if settings["notice_days"] is None:
+        settings["notice_days"] = applicant_notice(config)
     return settings
 
 

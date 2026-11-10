@@ -111,7 +111,7 @@ ranking:
   # Empty turns it off.
   languages: [English]
   # Your notice period in days, to skip jobs that want people to join sooner, like
-  # "immediate joiners only". Empty turns it off.
+  # "immediate joiners only". Empty uses notice_period in applicant.yaml.
   notice_days:
   # "filter" skips jobs outside your locations, "score" ranks them lower instead.
   location_mode: filter

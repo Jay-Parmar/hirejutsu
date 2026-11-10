@@ -3,6 +3,8 @@ from datetime import datetime, timezone
 import pytest
 
 from hirejutsu import ranking
+from hirejutsu.config import Config
+from hirejutsu.daily import ranking_settings
 from hirejutsu.models import Job, Profile
 from hirejutsu.ranking import RANKING_DEFAULTS, breakdown, rank
 
@@ -116,6 +118,26 @@ def test_notice_filter_is_off_without_your_notice_period():
 def test_notice_limit_shows_in_explain(description, problem):
     result = breakdown(job(1, description=description), [], YEARS, settings(notice_days=60), NOW)
     assert ("notice_days", problem) in result.checks
+
+
+def notice_settings(home, ranking=None, applicant=None):
+    if applicant is not None:
+        (home / "applicant.yaml").write_text(applicant, encoding="utf-8")
+    return ranking_settings(Config({"ranking": ranking or {}}, home))
+
+
+def test_your_notice_period_comes_from_applicant_yaml(tmp_path):
+    assert notice_settings(tmp_path, applicant="answers:\n  notice_period: 2 months\n")["notice_days"] == 60
+
+
+def test_notice_days_in_the_config_wins(tmp_path):
+    settings = notice_settings(tmp_path, {"notice_days": 15}, "answers:\n  notice_period: 60 days\n")
+    assert settings["notice_days"] == 15
+
+
+@pytest.mark.parametrize("applicant", [None, "first_name: Asha\n", "answers:\n  notice_period: serving\n", "answers: [\n"])
+def test_notice_filter_is_off_without_a_clear_notice_period(tmp_path, applicant):
+    assert notice_settings(tmp_path, applicant=applicant)["notice_days"] is None
 
 
 def test_descriptions_are_checked_only_until_the_picks_are_found(monkeypatch):

@@ -2,6 +2,10 @@
 
 import re
 
+from .applicant import load_applicant
+from .config import Config
+from .errors import ConfigError
+
 LANGUAGES = (
     "English", "German", "French", "Spanish", "Portuguese", "Italian", "Dutch", "Flemish", "Swedish", "Norwegian",
     "Danish", "Finnish", "Icelandic", "Polish", "Czech", "Slovak", "Hungarian", "Romanian", "Bulgarian", "Greek",
@@ -139,6 +143,15 @@ def notice_days(answer: str) -> int | None:
         return int(answer)
     match = DURATION.search(answer)
     return _days(match) if match else None
+
+
+def applicant_notice(config: Config) -> int | None:
+    """Your notice period from answers.notice_period in applicant.yaml, or None when it is missing or unclear."""
+    try:
+        answer = load_applicant(config).answers.get("notice_period", "")
+    except ConfigError:
+        return None
+    return notice_days(answer)
 
 
 def _days(match: re.Match) -> int:
