@@ -242,6 +242,16 @@ def test_markdown_lists_picks_where_you_know_nobody_briefly():
                          "Nobody you know here.\n")
 
 
+def test_both_pages_say_who_you_asked_already():
+    done = lead("Razorpay")
+    done.asked = ["Priya Sharma"]
+    text = markdown([done], DAY)
+    assert text.endswith("| id 12\n\nAsked already: Priya Sharma\n")
+    page = html_page([done], DAY)
+    assert '<p class="asked">Asked already: Priya Sharma</p>' in page
+    assert "Nobody you know here." not in page
+
+
 def test_html_page_shows_who_you_know_with_a_message_to_copy():
     found = lead("Razorpay", PRIYA)
     page = html_page([found], DAY)

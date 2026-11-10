@@ -47,16 +47,24 @@ def draft_asks(app, args) -> int:
 
 
 def find_leads(app, matches: list[Match], network: referrals.Network) -> list[referrals.Lead]:
-    """Each pick with a message for everyone you know at its company."""
+    """Each pick with a message for everyone you know at its company that you did not ask yet."""
     profile = load_profile(app.config)
     name = load_applicant(app.config).name
     leads = []
     for match in matches:
-        people = network.at(match.job.company)
-        asks = [referrals.Ask(person, referrals.message(match, person, profile.years, name)) for person in people]
-        leads.append(referrals.Lead(match, asks))
+        done = referrals.asked(app.store, match.job.id)
+        lead = referrals.Lead(match, [])
+        for person in network.at(match.job.company):
+            if person.name.lower() in done:
+                lead.asked.append(person.name)
+            else:
+                lead.asks.append(referrals.Ask(person, referrals.message(match, person, profile.years, name)))
+        leads.append(lead)
     if not name and any(lead.asks for lead in leads):
         app.console.print("Your name is missing from the sign off. Run 'hirejutsu applicant --edit' to add it.")
+    left_out = sum(len(lead.asked) for lead in leads)
+    if left_out:
+        app.console.print(f"Left out {left_out} {'person' if left_out == 1 else 'people'} you already asked.")
     return leads
 
 
@@ -64,7 +72,7 @@ def print_leads(console, leads: list[referrals.Lead], day: date) -> None:
     table = Table("#", "ID", "Job", "Company", "Who you know", title=f"Referrals for {day}")
     for number, lead in enumerate(leads, start=1):
         job = lead.match.job
-        known = ", ".join(ask.person.name for ask in lead.asks) or "nobody"
+        known = ", ".join(ask.person.name for ask in lead.asks) or ("asked already" if lead.asked else "nobody")
         table.add_row(str(number), str(job.id), Text(job.title, style=Style(link=job.url)), Text(job.company),
                       Text(known))
     console.print(table)

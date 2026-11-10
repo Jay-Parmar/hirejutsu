@@ -4,7 +4,7 @@ import csv
 import logging
 import re
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from html import escape
 from importlib import resources
@@ -19,6 +19,7 @@ from .errors import ConfigError
 from .models import Job, Match
 from .outreach import fit_line, mailto, role
 from .report import source_label, web_link
+from .store import Store
 
 log = logging.getLogger(__name__)
 
@@ -37,6 +38,8 @@ FILLER_WORDS = {
 BRACKETS = re.compile(r"\([^)]*\)")
 CONNECTION = "LinkedIn connection"
 PEOPLE_FIELDS = ("name", "company", "position", "link", "email", "how")
+# The note on a job that says you asked someone for a referral, as asked_note writes it.
+ASKED = re.compile(r"Asked (.+) for a referral")
 
 
 @dataclass
@@ -62,10 +65,11 @@ class Ask:
 
 @dataclass
 class Lead:
-    """A pick and the people you could ask to refer you there."""
+    """A pick, the people you could ask to refer you there and the names of those you asked already."""
 
     match: Match
     asks: list[Ask]
+    asked: list[str] = field(default_factory=list)
 
 
 def read_connections(path: Path) -> list[Referrer]:
@@ -203,6 +207,12 @@ def asked_note(name: str) -> str:
     return f"Asked {name} for a referral"
 
 
+def asked(store: Store, job_id: int) -> set[str]:
+    """The names, in lower case, of the people you asked for a referral for the job."""
+    notes = (ASKED.fullmatch(note) for _, _, note in store.history(job_id))
+    return {found.group(1).lower() for found in notes if found}
+
+
 def asked_command(job: Job, person: Referrer) -> str:
     return f'hirejutsu referrals asked {job.id} "{person.name}"'
 
@@ -217,7 +227,7 @@ def markdown(leads: list[Lead], day: date) -> str:
         job = lead.match.job
         lines += [f"## {number}. {job.title} at {job.company}",
                   f"{job.url} | via {source_label(job.source)} | id {job.id}", ""]
-        if not lead.asks:
+        if not lead.asks and not lead.asked:
             lines += ["Nobody you know here.", ""]
         for ask in lead.asks:
             person = ask.person
@@ -229,6 +239,8 @@ def markdown(leads: list[Lead], day: date) -> str:
             if person.email:
                 lines += [f"[Write email]({mailto(person.email, subject(job), ask.text)})", ""]
             lines += [f"After asking: `{asked_command(job, person)}`", ""]
+        if lead.asked:
+            lines += [f"Asked already: {', '.join(lead.asked)}", ""]
     return "\n".join(lines)
 
 
@@ -263,14 +275,17 @@ def people_to_ask(count: int) -> str:
 
 def _lead_html(number: int, lead: Lead) -> str:
     job = lead.match.job
-    people = "\n".join(_ask_html(job, ask) for ask in lead.asks)
+    people = [_ask_html(job, ask) for ask in lead.asks]
+    if lead.asked:
+        people.append(f'<p class="asked">Asked already: {escape(", ".join(lead.asked))}</p>')
+    shown = "\n".join(people) or '<p class="nobody">Nobody you know here.</p>'
     return f"""<li class="job">
 <div class="rank">{number}</div>
 <div>
 <h2><a href="{escape(web_link(job.url))}" target="_blank" rel="noopener noreferrer">{escape(job.title)}</a></h2>
 <p class="company">{escape(job.company)}</p>
 <p class="facts"><span>via {escape(source_label(job.source))}</span><span>id {job.id}</span></p>
-{people or '<p class="nobody">Nobody you know here.</p>'}
+{shown}
 </div>
 </li>"""
 

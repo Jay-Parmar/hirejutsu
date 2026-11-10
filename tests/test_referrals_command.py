@@ -125,3 +125,15 @@ def test_asked_takes_todays_pick_numbers_and_a_name_without_quotes(home):
 def test_asked_for_an_unknown_job(home, capsys):
     assert run(home, "asked", "99", "Priya Sharma") == 1
     assert "No job with id 99" in capsys.readouterr().out
+
+
+def test_people_you_asked_are_not_drafted_again_for_the_job(home, capsys):
+    (home / "people.yaml").write_text("- {name: Rahul Verma, company: Razorpay}\n", encoding="utf-8")
+    save_picks(home, DAY, RAZORPAY)
+    assert run(home, "asked", "1", "priya sharma") == 0
+    assert run(home, "--day", "2026-11-10") == 0
+    assert "Left out 1 person you already asked." in capsys.readouterr().out
+    text = saved(home, DAY)
+    assert "### Rahul Verma" in text
+    assert "### Priya Sharma" not in text
+    assert "Asked already: Priya Sharma" in text
