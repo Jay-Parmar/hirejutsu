@@ -1,5 +1,6 @@
 """Choosing the day's picks."""
 
+from collections import Counter
 from datetime import datetime, timedelta
 
 from . import ai, referrals
@@ -51,3 +52,21 @@ def pick_today(store: Store, config: Config, profile: Profile, now: datetime, cl
         matches = rank(jobs, profile, settings, now)
     store.record_picks(now.date(), matches)
     return matches
+
+
+def pick_more(matches: list[Match], earlier: list[Match], top: int, per_company: int) -> list[Match]:
+    """Like ranking's pick for a day with earlier picks: no job picked twice and per_company over the whole day."""
+    chosen: list[Match] = []
+    ids = {match.job.id for match in earlier}
+    seen = {match.job.fingerprint for match in earlier}
+    per = Counter(match.job.company.strip().lower() for match in earlier)
+    for match in matches:
+        if match.score <= 0 or len(chosen) >= top:
+            break
+        company = match.job.company.strip().lower()
+        if match.job.id in ids or match.job.fingerprint in seen or per[company] >= per_company:
+            continue
+        seen.add(match.job.fingerprint)
+        per[company] += 1
+        chosen.append(match)
+    return chosen
