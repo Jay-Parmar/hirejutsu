@@ -17,6 +17,8 @@ NAMES = {"msedge": "Microsoft Edge", "chrome": "Google Chrome", "chromium": "Chr
 TIMEOUT = 5000
 # Milliseconds a job page may take to open.
 PAGE_TIMEOUT = 60000
+# Seconds the options of a dropdown may take to show. A slow page or a busy PC can need a few.
+OPTIONS_WAIT = 5
 
 
 def playwright():
@@ -189,7 +191,7 @@ class WorkdayPage:
 
     def option(self, value: str, kind: str) -> int | None:
         """The index of the shown option that is the value, once the list shows."""
-        return best_option(value, self.until(lambda: self.run("options", kind), 1.5) or [])
+        return best_option(value, self.until(lambda: self.run("options", kind), OPTIONS_WAIT) or [])
 
     def click_choice(self, field: Field, value: str) -> bool:
         """Click the radio button or check box that is the value. A lone check box is ticked."""
