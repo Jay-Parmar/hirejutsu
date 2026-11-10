@@ -2,15 +2,16 @@ import html
 from datetime import date
 
 import pytest
+import yaml
 from fakes import FIXTURES, fixture
 
-from hirejutsu.config import Config
+from hirejutsu.config import Config, template
 from hirejutsu.errors import ConfigError
 from hirejutsu.models import Job, Match
 from hirejutsu.outreach import mailto
 from hirejutsu.referrals import (
-    Ask, Lead, Network, Referrer, html_page, load_network, markdown, message, read_connections, read_people,
-    same_company, save_pages,
+    REFERRALS_DEFAULTS, Ask, Lead, Network, Referrer, html_page, load_network, markdown, message, read_connections,
+    read_people, same_company, save_pages,
 )
 
 DAY = date(2026, 11, 10)
@@ -316,3 +317,7 @@ def test_the_pages_are_saved_next_to_the_daily_reports(tmp_path):
     assert paths == [tmp_path / "reports" / "referrals-2026-11-10.md", tmp_path / "reports" / "referrals-2026-11-10.html"]
     assert paths[0].read_text(encoding="utf-8").startswith("# Referrals for 2026-11-10")
     assert paths[1].read_text(encoding="utf-8").startswith("<!doctype html>")
+
+
+def test_starter_config_has_the_referrals_defaults():
+    assert yaml.safe_load(template())["referrals"] == REFERRALS_DEFAULTS

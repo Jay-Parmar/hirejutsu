@@ -226,3 +226,19 @@ outreach:
   search_key_env: TAVILY_API_KEY
   # Let the AI of the ai section rewrite each email for its job. Your resume and the job go to it.
   ai: false
+
+# Who you know at the companies of your picks, for "hirejutsu referrals". Nothing is sent for you.
+referrals:
+  # Your connections, exported from LinkedIn: Settings > Data privacy > Get a copy of your data.
+  connections: Connections.csv
+  # People who are not connections, each with a name and company. See the README.
+  people: people.yaml
+  # Added to the score of jobs at companies where you know someone, from 0 to 1.
+  boost: 0.1
+  # Look for people from your schools and past jobs with a web search API: tavily, or empty for no search.
+  # When on, company, school and employer names go to Tavily.
+  search: ""
+  # Environment variable holding the search API key.
+  search_key_env: TAVILY_API_KEY
+  # Most companies to search in one run.
+  max_searches: 5
