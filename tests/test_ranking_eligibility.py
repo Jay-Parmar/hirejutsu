@@ -96,6 +96,28 @@ def test_required_language_shows_in_explain():
     assert ("languages", "requires German") in result.checks
 
 
+def test_jobs_wanting_joiners_sooner_than_your_notice_are_skipped():
+    jobs = [job(1, description="python. Notice period: up to 30 days."), job(2, description="python. Notice: 90 days.")]
+    assert picks(jobs, notice_days=60) == [2]
+
+
+def test_jobs_without_a_clear_notice_limit_are_kept():
+    assert picks([job(1, description="python. Immediate joiners preferred.")], notice_days=60) == [1]
+
+
+def test_notice_filter_is_off_without_your_notice_period():
+    assert picks([job(1, description="python. Immediate joiners only.")]) == [1]
+
+
+@pytest.mark.parametrize("description, problem", [
+    ("python. Can join within 15 days.", "wants joiners within 15 days, your notice is 60"),
+    ("python. Immediate joiners only.", "wants immediate joiners, your notice is 60"),
+])
+def test_notice_limit_shows_in_explain(description, problem):
+    result = breakdown(job(1, description=description), [], YEARS, settings(notice_days=60), NOW)
+    assert ("notice_days", problem) in result.checks
+
+
 def test_descriptions_are_checked_only_until_the_picks_are_found(monkeypatch):
     read = []
     monkeypatch.setattr(ranking, "missing_language", lambda text, spoken: read.append(text) or "")

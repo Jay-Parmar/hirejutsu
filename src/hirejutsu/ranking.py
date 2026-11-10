@@ -8,7 +8,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from .eligibility import missing_language
+from .eligibility import max_notice_days, missing_language
 from .models import Job, Match, Profile
 from .resume import spellings, term_pattern
 
@@ -20,6 +20,7 @@ RANKING_DEFAULTS = {
     "seniority_tolerance": 2,
     "max_years_over": 3,
     "languages": ["English"],
+    "notice_days": None,
     "location_mode": "filter",
     "prefer_remote": False,
     "remote_from": [],
@@ -285,7 +286,17 @@ def _description_checks(entry: _Entry, run: _Run) -> list[tuple[str, str]]:
     if settings["languages"]:
         missing = missing_language(text, settings["languages"])
         checks.append(("languages", f"requires {missing}" if missing else ""))
+    if settings["notice_days"] is not None:
+        checks.append(("notice_days", _notice_problem(max_notice_days(text), settings["notice_days"])))
     return checks
+
+
+def _notice_problem(limit: int | None, notice: int) -> str:
+    """Why a job's notice period limit rules you out, or "" when it doesn't."""
+    if limit is None or notice <= limit:
+        return ""
+    wanted = "immediate joiners" if limit == 0 else f"joiners within {limit} days"
+    return f"wants {wanted}, your notice is {notice}"
 
 
 def _first_term(text: str, terms: list[str]) -> str | None:
