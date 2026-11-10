@@ -19,6 +19,12 @@ REQUIRED = re.compile(
     r"n[1-3]|jlpt|hsk)(?!\w)",
     re.IGNORECASE,
 )
+# Words that make something optional, as in "German is a plus" or "no German needed".
+OPTIONAL = re.compile(
+    r"\b(?:plus(?:es)?|bonus|nice|prefer\w*|advantage\w*|desirable|desired|ideal\w*|benefici\w*|asset|helpful|"
+    r"useful|optional|welcome|appreciated|would|not|no|don't|learn\w*)\b",
+    re.IGNORECASE,
+)
 SENTENCE_END = re.compile(r"[.;!?|\N{BULLET}]")
 
 
@@ -40,6 +46,6 @@ def _sentence_languages(sentence: str) -> list[str]:
     """The languages a sentence requires."""
     found = []
     for clause in sentence.split(","):
-        if REQUIRED.search(clause):
+        if REQUIRED.search(clause) and not OPTIONAL.search(clause):
             found += [NAMES[name.lower()] for name in LANGUAGE.findall(clause)]
     return found
