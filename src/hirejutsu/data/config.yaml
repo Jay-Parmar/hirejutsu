@@ -212,6 +212,19 @@ notify:
     # Only needed for topics that require a login.
     token_env: ""
 
+# Alerts from "hirejutsu watch", a quick check for new jobs between daily runs, run every few
+# hours by "hirejutsu schedule watch". Every matching job at a company you starred with
+# "hirejutsu companies star" is alerted too.
+alerts:
+  # Sources a watch reads. Remotive and the big job boards are never read.
+  sources: [greenhouse, lever, ashby, smartrecruiters, recruitee, workable, workday, personio, breezy,
+            bamboohr, teamtailor]
+  # Alert on new jobs that score at least this, from 0 to 1. Empty means a job has to score
+  # as well as the day's ranking.top-th best job, so it would make your daily picks.
+  min_score:
+  # Most alerts from one watch, best first.
+  max_per_run: 5
+
 # Emails to recruiters about your picks, drafted by "hirejutsu outreach". You send them yourself.
 outreach:
   # Sources whose picks get an email. Job boards are left out, their listings rarely say who to write to.

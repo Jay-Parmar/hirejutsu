@@ -2,10 +2,11 @@ import sqlite3
 from datetime import datetime, timedelta, timezone
 
 import pytest
+import yaml
 
-from hirejutsu.alerts import load_settings, pick_alerts
+from hirejutsu.alerts import ALERTS_DEFAULTS, load_settings, pick_alerts
 from hirejutsu.companies import ATSES, star_company
-from hirejutsu.config import Config
+from hirejutsu.config import Config, template
 from hirejutsu.errors import HirejutsuError
 from hirejutsu.models import Job, Match, Profile
 from hirejutsu.store import MIGRATIONS, Store
@@ -141,6 +142,10 @@ def test_remotive_and_the_big_job_boards_are_never_watched(tmp_path, name):
 def test_other_sources_can_be_watched(tmp_path):
     config = Config({"alerts": {"sources": ["lever", "hackernews"]}}, tmp_path)
     assert load_settings(config)["sources"] == ["lever", "hackernews"]
+
+
+def test_starter_config_has_the_alerts_defaults():
+    assert yaml.safe_load(template())["alerts"] == ALERTS_DEFAULTS
 
 
 def test_alerts_keep_per_company_over_the_whole_day(store, tmp_path):
