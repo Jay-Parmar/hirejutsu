@@ -223,3 +223,18 @@ def test_a_security_clearance_limits_applicants_to_its_country(text, places):
 ])
 def test_clearances_a_job_does_not_need(text):
     assert work_places(text) == []
+
+
+@pytest.mark.parametrize("text", [
+    "Must be located in the Eastern Time Zone.",
+    "Must be located in EST or PST.",
+    "You should be based in Pacific time.",
+    "Must reside in IST hours.",
+])
+def test_time_zones_are_not_places(text):
+    assert work_places(text) == []
+
+
+def test_full_time_is_not_a_time_zone():
+    text = "Must be authorized to work in the United States on a full-time basis."
+    assert work_places(text) == ["the United States"]

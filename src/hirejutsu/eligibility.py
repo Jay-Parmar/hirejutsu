@@ -101,6 +101,9 @@ DEMONYMS = {
 }
 # Places that take "the", as in "only for people who can work in the US".
 ARTICLE = re.compile(r"(?:[A-Z]\.){2,}|(?:US|USA|UK|EU|EEA|UAE)\b|United\s|European\s|Netherlands|Philippines")
+TIME_ZONE = re.compile(
+    r"(?i:\b(?:time|times|timezones?|zones?|hours|standard)\b)|\b(?:[ECMP][SD]?T|GMT|UTC|CET|CEST|EET|IST|BST|AEST|SGT|JST)\b"
+)
 
 
 def missing_language(text: str, spoken: list[str]) -> str:
@@ -216,7 +219,8 @@ def _work_limits(text: str):
     """Each phrase in text that limits who may apply, with the places it names."""
     for pattern in WORK_LIMITS:
         for match in pattern.finditer(text):
-            yield match, _named(match["places"])
+            if not _time_zone(text, match):
+                yield match, _named(match["places"])
     for match in GREEN_CARD.finditer(text):
         yield match, "the US"
     for match in CLEARANCE.finditer(text):
@@ -229,6 +233,12 @@ def _around(text: str, match: re.Match) -> str:
     head = re.split(r"[,.;:!?()\n]", text[max(0, match.start() - 60):match.start()])[-1].split()[-3:]
     tail = re.split(r"[,.;!?\n]", text[match.end():match.end() + 80], maxsplit=1)[0]
     return f"{' '.join(head)} {tail}"
+
+
+def _time_zone(text: str, match: re.Match) -> bool:
+    """True when the places are time zones, as in "must be located in EST" or "in Pacific time"."""
+    next_word = (text[match.end():match.end() + 20].split() or [""])[0]
+    return bool(TIME_ZONE.search(f"{match['places']} {next_word}"))
 
 
 def _named(places: str) -> str:
