@@ -613,6 +613,47 @@ A scheduled run writes everything to `logs/run-YYYY-MM-DD.log` in the data folde
 30 logs are kept. It uses the Python you installed it with, so run `install` again if you move or
 recreate your virtual environment.
 
+## Fresh job alerts
+
+Applying in the first days of a posting matters, so `watch` checks for new jobs between daily runs
+and tells you about the good ones within hours.
+
+```
+hirejutsu watch                       # check now
+hirejutsu schedule watch              # every 3 hours from 08:00 to 21:00
+hirejutsu schedule watch --every 2 --from 07:30 --to 22:00
+hirejutsu companies star Stripe       # alert on every new matching job there
+```
+
+A watch reads only the company career pages, where jobs show up first. `alerts.sources` changes the
+list, but Remotive, which allows 4 calls a day, and the big job boards like LinkedIn are never read.
+
+Of the jobs first seen since the previous fetch, a watch alerts on the ones that score at least as
+well as the day's 10th best job (`ranking.top`), so they would make your daily picks, and on every
+matching job at a company you starred. Set `alerts.min_score` to alert from a fixed score instead.
+It sends at most `alerts.max_per_run` (5) alerts, best first, and never alerts on a job twice. Like
+`run`, it keeps to `ranking.per_company` jobs from one company a day.
+
+Alerted jobs are added to today's picks after the ones you have, so `today`, `applied -t` and the
+report show them. They go to your notify channels as a short message:
+
+```
+New match: Backend Engineer at Acme, Bengaluru, posted 2 hours ago
+https://boards.greenhouse.io/acme/jobs/123
+```
+
+With no channel turned on, a watch only prints them. When nothing is new it prints one line and
+sends nothing.
+
+You can star any company name, also one you only see on job boards. Case and endings like Inc or
+Pvt Ltd do not matter. `hirejutsu companies` lists the starred ones.
+
+`schedule watch` adds a second task, `hirejutsu-watch` in Task Scheduler on Windows or a line in
+your crontab on macOS and Linux, that runs `watch --log`. It writes to the same
+`logs/run-YYYY-MM-DD.log` as the daily run. `--show` prints the task without adding it.
+`schedule status` shows both tasks, `schedule remove` removes both and `schedule remove --watch`
+only the watch.
+
 ## AI second opinion (optional)
 
 hirejutsu can ask an AI model to score its best matches against your resume. The AI score is
