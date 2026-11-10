@@ -18,6 +18,7 @@ browser window you control, and you sign in and submit.
   closes
 - Explains every pick, writes a daily HTML report and tracks what you applied to
 - Finds who to write to at the companies and drafts the emails, for you to send yourself
+- Shows who you know at each company from your LinkedIn connections and drafts referral asks
 - Fills Workday application forms with your details, for you to check and submit
 - Runs by itself every morning and can send the picks by email, Telegram, Discord, Slack or ntfy
 - Optional AI second opinion with Claude, OpenAI or a local Ollama model
@@ -110,7 +111,7 @@ hirejutsu doctor
 ```
 
 `doctor` looks at Python, the config, your resume, your applicant details, the sources, the last
-fetch, the schedule, notifications, AI and recruiter emails, and says what to fix.
+fetch, the schedule, notifications, AI, recruiter emails and referrals, and says what to fix.
 
 ## Resume
 
