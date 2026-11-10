@@ -153,15 +153,17 @@ class Store:
         return added
 
     def record_listings(self, source: str, listings: dict[str, set[str]], seen_at: datetime) -> list[Job]:
-        """Close the jobs of a source that its boards no longer list. Returns the jobs closed now."""
+        """Refresh the jobs of a source still listed on its boards and close the rest. Returns the jobs closed now."""
         # listings has the keys of every job on the boards that loaded, by company name. Jobs of other
         # companies are left alone, as their board may have failed.
         seen = _to_text(seen_at)
+        listed = set().union(*listings.values())
         rows = self.conn.execute(
             "SELECT id, key, company FROM jobs WHERE source = ? AND closed_at IS NULL", (source,)
         ).fetchall()
         gone = [row["id"] for row in rows if row["company"] in listings and row["key"] not in listings[row["company"]]]
         with self.conn:
+            self.conn.executemany("UPDATE jobs SET last_seen = ? WHERE key = ?", [(seen, key) for key in listed])
             self.conn.executemany("UPDATE jobs SET closed_at = ? WHERE id = ?", [(seen, job_id) for job_id in gone])
         return [self.get_job(job_id) for job_id in gone]
 

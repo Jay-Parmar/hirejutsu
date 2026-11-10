@@ -112,6 +112,13 @@ def test_jobs_no_longer_listed_are_closed(store):
     assert closed_dates(store) == {"boards:1": None, "boards:2": NOW, "boards:3": None, "other:1": None}
 
 
+def test_jobs_still_listed_are_seen_again(store):
+    store.upsert_jobs([posting(1), posting(2, company="Beta")], NOW - timedelta(days=5))
+    store.record_listings("boards", {"Acme": {"boards:1", "boards:9"}}, NOW)
+    last_seen = {job.key: job.last_seen for job in store.find_jobs()}
+    assert last_seen == {"boards:1": NOW, "boards:2": NOW - timedelta(days=5)}
+
+
 def test_a_job_is_closed_once(store):
     store.upsert_jobs([posting(1)], NOW - timedelta(days=2))
     store.record_listings("boards", {"Acme": set()}, NOW - timedelta(days=1))
