@@ -1,4 +1,4 @@
-"""schedule command: run hirejutsu every morning by itself."""
+"""schedule command: run hirejutsu every morning by itself, and the watch every few hours."""
 
 import argparse
 from datetime import datetime, time
@@ -6,14 +6,22 @@ from datetime import datetime, time
 from rich.text import Text
 
 from .. import runlog, schedule
+from ..errors import HirejutsuError
 
 
 def clock(value: str) -> time:
-    """Parse a 24 hour HH:MM time for --time."""
+    """Parse a 24 hour HH:MM time for --time, --from and --to."""
     try:
         return datetime.strptime(value, "%H:%M").time()
     except ValueError:
         raise argparse.ArgumentTypeError(f"'{value}' is not a time, use HH:MM like 07:30") from None
+
+
+def hours(value: str) -> int:
+    """Parse a whole number of hours from 1 to 24 for --every."""
+    if not value.isdigit() or not 1 <= int(value) <= 24:
+        raise argparse.ArgumentTypeError(f"'{value}' is not a number of hours from 1 to 24")
+    return int(value)
 
 
 def register(sub) -> None:
@@ -28,6 +36,14 @@ def register(sub) -> None:
         action.add_argument("--weekdays", action="store_true", help="run Monday to Friday only")
         action.add_argument("--wake", action="store_true", help="wake the PC from sleep to run (Windows only)")
         action.set_defaults(func=func)
+    action = actions.add_parser("watch", help="check for new matching jobs every few hours from now on")
+    action.add_argument("--every", type=hours, default=3, metavar="HOURS", help="hours between checks (default 3)")
+    action.add_argument("--from", dest="start", type=clock, default="08:00", metavar="HH:MM",
+                        help="first check of the day (default 08:00)")
+    action.add_argument("--to", dest="end", type=clock, default="21:00", metavar="HH:MM",
+                        help="no checks after this time (default 21:00)")
+    action.add_argument("--show", action="store_true", help="print what would be registered, without registering it")
+    action.set_defaults(func=watch)
     actions.add_parser("status", help="show the next and last run").set_defaults(func=status)
     actions.add_parser("remove", help="stop running every morning").set_defaults(func=remove)
 
@@ -41,6 +57,20 @@ def install(app, args) -> int:
 
 def show(app, args) -> int:
     app.console.print(schedule.preview(app.home, args.time, args.weekdays, args.wake), markup=False, highlight=False)
+    return 0
+
+
+def watch(app, args) -> int:
+    if args.end < args.start:
+        raise HirejutsuError("--to has to be later than --from")
+    if args.show:
+        preview = schedule.watch_preview(app.home, args.start, args.end, args.every)
+        app.console.print(preview, markup=False, highlight=False)
+        return 0
+    schedule.install_watch(app.home, args.start, args.end, args.every)
+    every = "hour" if args.every == 1 else f"{args.every} hours"
+    app.console.print(f"hirejutsu will check for new jobs every {every} from {args.start:%H:%M} to {args.end:%H:%M}. "
+                      "See 'hirejutsu schedule status'.")
     return 0
 
 

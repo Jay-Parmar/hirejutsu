@@ -91,9 +91,22 @@ def preview(home: Path, at: time, weekdays: bool = False, wake: bool = False) ->
 def install(home: Path, at: time, weekdays: bool = False, wake: bool = False) -> None:
     """Register the daily run, replacing an earlier one."""
     if WINDOWS:
-        _install_task(home, at, weekdays, wake)
+        _install_task(TASK_NAME, home, task_xml(home, at, weekdays, wake))
     else:
-        _install_cron(home, at, weekdays)
+        _install_cron(cron_line(home, at, weekdays), CRON_MARKER)
+
+
+def watch_preview(home: Path, start: time, end: time, every: int) -> str:
+    """What install_watch would register: task XML on Windows, a crontab line elsewhere."""
+    return watch_xml(home, start, end, every) if WINDOWS else watch_cron_line(home, start, end, every)
+
+
+def install_watch(home: Path, start: time, end: time, every: int) -> None:
+    """Register the watch, replacing an earlier one."""
+    if WINDOWS:
+        _install_task(WATCH_TASK_NAME, home, watch_xml(home, start, end, every))
+    else:
+        _install_cron(watch_cron_line(home, start, end, every), WATCH_CRON_MARKER)
 
 
 def remove() -> bool:
@@ -165,13 +178,13 @@ def _task_xml(home: Path, action: str, description: str, start: datetime, schedu
     )
 
 
-def _install_task(home: Path, at: time, weekdays: bool, wake: bool) -> None:
+def _install_task(name: str, home: Path, xml: str) -> None:
     # The task cannot start in a working directory that does not exist.
     home.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / "hirejutsu.xml"
-        path.write_text(task_xml(home, at, weekdays, wake), encoding="utf-16")
-        _schtasks("/Create", "/TN", TASK_NAME, "/XML", str(path), "/F")
+        path.write_text(xml, encoding="utf-16")
+        _schtasks("/Create", "/TN", name, "/XML", str(path), "/F")
 
 
 def _remove_task() -> bool:
@@ -217,9 +230,9 @@ def watch_cron_line(home: Path, start: time, end: time, every: int) -> str:
     return f"{start.minute} {hours} * * * {command} {WATCH_CRON_MARKER}"
 
 
-def _install_cron(home: Path, at: time, weekdays: bool) -> None:
-    lines = [line for line in _read_crontab() if not line.endswith(CRON_MARKER)]
-    _write_crontab([*lines, cron_line(home, at, weekdays)])
+def _install_cron(entry: str, marker: str) -> None:
+    lines = [line for line in _read_crontab() if not line.endswith(marker)]
+    _write_crontab([*lines, entry])
 
 
 def _remove_cron() -> bool:

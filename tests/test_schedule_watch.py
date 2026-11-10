@@ -4,8 +4,10 @@ from datetime import datetime, time
 from pathlib import PurePosixPath
 
 import pytest
+from fakes import FakeRun
 
 from hirejutsu import schedule
+from hirejutsu.cli import main
 
 NS = {"t": "http://schemas.microsoft.com/windows/2004/02/mit/task"}
 TRIGGER = "Triggers/CalendarTrigger"
@@ -23,6 +25,32 @@ def python(tmp_path, monkeypatch):
     monkeypatch.setenv("USERDOMAIN", "PC")
     monkeypatch.setenv("USERNAME", "jay")
     return path
+
+
+@pytest.fixture
+def run(monkeypatch):
+    fake = FakeRun()
+    monkeypatch.setattr(schedule.subprocess, "run", fake)
+    return fake
+
+
+@pytest.fixture
+def windows(python, run, monkeypatch):
+    """A Windows PC whose commands are recorded instead of run."""
+    monkeypatch.setattr(schedule, "WINDOWS", True)
+    return run
+
+
+@pytest.fixture
+def cron(run, monkeypatch):
+    """A Mac or Linux PC whose crontab commands are recorded instead of run."""
+    monkeypatch.setattr(schedule, "WINDOWS", False)
+    monkeypatch.setattr(sys, "executable", "/usr/bin/python3")
+    return run
+
+
+def hj(home, *args) -> int:
+    return main(["--home", str(home), *args])
 
 
 def parse(xml: str) -> ET.Element:
@@ -76,3 +104,66 @@ def test_watch_cron_line(monkeypatch):
     assert schedule.watch_cron_line(HOME, time(8, 30), time(21, 0), 3) == (
         "30 8,11,14,17,20 * * * /usr/bin/python3 -m hirejutsu --home '/home/jay/my jobs' watch --log # hirejutsu-watch"
     )
+
+
+def test_install_watch_registers_a_task_of_its_own(windows, tmp_path):
+    schedule.install_watch(tmp_path, time(8, 0), time(21, 0), 3)
+    assert windows.calls[0][:5] == ["schtasks", "/Create", "/TN", "hirejutsu-watch", "/XML"]
+    assert find(ET.fromstring(windows.task_file), "Actions/Exec/Arguments").endswith(" watch --log")
+
+
+def test_install_watch_replaces_only_the_watch_cron_line(cron):
+    daily = schedule.cron_line(HOME, time(9, 0))
+    cron.replies["crontab -l"] = (0, f"{daily}\n5 5 * * * old watch # hirejutsu-watch\n", "")
+    schedule.install_watch(HOME, time(8, 0), time(21, 0), 3)
+    assert cron.inputs[-1] == f"{daily}\n{schedule.watch_cron_line(HOME, time(8, 0), time(21, 0), 3)}\n"
+
+
+def test_install_keeps_the_watch_cron_line(cron):
+    watch = schedule.watch_cron_line(HOME, time(8, 0), time(21, 0), 3)
+    cron.replies["crontab -l"] = (0, f"{watch}\n", "")
+    schedule.install(HOME, time(9, 0))
+    assert cron.inputs[-1] == f"{watch}\n{schedule.cron_line(HOME, time(9, 0))}\n"
+
+
+def test_schedule_watch_checks_every_three_hours_from_eight_to_nine(tmp_path, windows, capsys):
+    assert hj(tmp_path, "schedule", "watch") == 0
+    xml = windows.task_file.decode("utf-16")
+    assert "T08:00:00</StartBoundary>" in xml
+    assert "<Interval>PT3H</Interval>" in xml
+    assert "every 3 hours from 08:00 to 21:00" in capsys.readouterr().out
+
+
+def test_schedule_watch_with_its_own_hours(tmp_path, windows, capsys):
+    assert hj(tmp_path, "schedule", "watch", "--every", "1", "--from", "7:30", "--to", "22:00") == 0
+    xml = windows.task_file.decode("utf-16")
+    assert "T07:30:00</StartBoundary>" in xml
+    assert "<Interval>PT1H</Interval>" in xml
+    assert "every hour from 07:30 to 22:00" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("value", ["0", "25", "1.5", "two"])
+def test_schedule_watch_rejects_a_bad_number_of_hours(tmp_path, windows, capsys, value):
+    with pytest.raises(SystemExit) as exc:
+        hj(tmp_path, "schedule", "watch", "--every", value)
+    assert exc.value.code == 2
+    assert "hours from 1 to 24" in capsys.readouterr().err
+    assert windows.calls == []
+
+
+def test_schedule_watch_needs_the_window_to_end_after_it_starts(tmp_path, windows, capsys):
+    assert hj(tmp_path, "schedule", "watch", "--from", "21:00", "--to", "08:00") == 2
+    assert "--to has to be later than --from" in capsys.readouterr().out
+    assert windows.calls == []
+
+
+def test_schedule_watch_show_prints_the_task_without_registering_it(tmp_path, windows, capsys):
+    assert hj(tmp_path, "schedule", "watch", "--show") == 0
+    assert "<Interval>PT3H</Interval>" in capsys.readouterr().out
+    assert windows.calls == []
+
+
+def test_schedule_watch_show_prints_the_cron_line_on_macos_and_linux(tmp_path, cron, capsys):
+    assert hj(tmp_path, "schedule", "watch", "--show") == 0
+    assert capsys.readouterr().out.startswith("0 8,11,14,17,20 * * * ")
+    assert cron.calls == []
