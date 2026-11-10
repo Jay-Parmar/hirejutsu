@@ -140,6 +140,17 @@ def test_notice_filter_is_off_without_a_clear_notice_period(tmp_path, applicant)
     assert notice_settings(tmp_path, applicant=applicant)["notice_days"] is None
 
 
+@pytest.mark.parametrize("where, remote_from", [
+    ("Remote (U.S.)", ["USA"]),
+    ("Remote, U.K.", ["UK"]),
+    ("Remote - EU", ["Europe"]),
+    ("Remote, Europe", ["EU"]),
+])
+def test_remote_from_matches_other_spellings_of_a_place(where, remote_from):
+    profile = Profile(skills=["python"], locations=["remote"])
+    assert picks([job(1, location=where, remote=True)], profile, remote_from=remote_from) == [1]
+
+
 def test_descriptions_are_checked_only_until_the_picks_are_found(monkeypatch):
     read = []
     monkeypatch.setattr(ranking, "missing_language", lambda text, spoken: read.append(text) or "")

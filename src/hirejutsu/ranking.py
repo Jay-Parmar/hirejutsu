@@ -79,7 +79,8 @@ OPEN_WORDS = frozenset(
 )
 PLACE_ALIASES = [
     {"bengaluru", "bangalore"}, {"gurugram", "gurgaon"}, {"mumbai", "bombay"}, {"delhi", "ncr"},
-    {"chennai", "madras"}, {"kolkata", "calcutta"}, {"us", "usa", "united states"}, {"uk", "united kingdom"},
+    {"chennai", "madras"}, {"kolkata", "calcutta"}, {"us", "usa", "u.s.", "u.s.a.", "united states"},
+    {"uk", "u.k.", "united kingdom"}, {"eu", "e.u.", "european union", "europe"},
 ]
 # Pay periods per year, to compare salaries with min_salary.
 SALARY_PERIODS = {"hour": 2080, "day": 260, "week": 52, "month": 12}
