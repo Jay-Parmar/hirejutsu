@@ -1,8 +1,9 @@
 import pytest
-from fakes import FIXTURES
+from fakes import FIXTURES, fixture
 
+from hirejutsu.config import Config
 from hirejutsu.errors import ConfigError
-from hirejutsu.referrals import Referrer, read_connections, read_people, same_company
+from hirejutsu.referrals import Network, Referrer, load_network, read_connections, read_people, same_company
 
 PRIYA = Referrer("Priya Sharma", "Razorpay", "SDE 2", "https://www.linkedin.com/in/priya-sharma-1a2b3c",
                  how="LinkedIn connection")
@@ -90,3 +91,45 @@ def test_no_people_file_means_nobody(tmp_path):
 def test_mistakes_in_people_yaml_are_explained(tmp_path, text, error):
     with pytest.raises(ConfigError, match=error):
         read_people(write(tmp_path / "people.yaml", text))
+
+
+def names(people):
+    return [person.name for person in people]
+
+
+def test_people_are_found_by_the_company_of_a_job():
+    rahul = Referrer("Rahul Verma", "Microsoft")
+    known = Network([PRIYA, rahul])
+    assert known.at("Razorpay Software Private Limited") == [PRIYA]
+    assert known.at("Microsoft India (R&D) Pvt. Ltd.") == [rahul]
+    assert known.at("Globex") == []
+
+
+def test_your_network_is_people_yaml_and_your_connections(tmp_path):
+    write(tmp_path / "people.yaml", PEOPLE)
+    write(tmp_path / "Connections.csv", fixture("linkedin_connections.csv"))
+    known = load_network(Config({}, tmp_path))
+    assert names(known.at("Razorpay")) == ["Rahul Verma", "Priya Sharma"]
+    assert names(known.at("Globex")) == ["Anita Rao", "José Martínez"]
+
+
+def test_someone_in_both_files_is_listed_once(tmp_path):
+    write(tmp_path / "people.yaml", "- {name: Priya Sharma, company: Razorpay Software, how: college friend}\n")
+    write(tmp_path / "Connections.csv", fixture("linkedin_connections.csv"))
+    known = load_network(Config({}, tmp_path))
+    assert known.at("Razorpay") == [Referrer("Priya Sharma", "Razorpay Software", how="college friend")]
+
+
+def test_the_files_can_have_other_names_and_places(tmp_path):
+    export = write(tmp_path / "linkedin.csv", fixture("linkedin_connections.csv"))
+    write(tmp_path / "friends.yaml", PEOPLE)
+    config = Config({"referrals": {"connections": str(export), "people": "friends.yaml"}}, tmp_path / "home")
+    assert names(load_network(config).at("Razorpay")) == ["Priya Sharma"]
+    config = Config({"referrals": {"people": str(tmp_path / "friends.yaml")}}, tmp_path / "home")
+    assert names(load_network(config).at("Razorpay")) == ["Rahul Verma"]
+
+
+def test_without_the_files_you_know_nobody(tmp_path):
+    known = load_network(Config({}, tmp_path))
+    assert not known
+    assert known.at("Razorpay") == []

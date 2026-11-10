@@ -9,8 +9,13 @@ from pathlib import Path
 import yaml
 
 from .applicant import text
+from .config import Config
 from .errors import ConfigError
 
+REFERRALS_DEFAULTS = {
+    "connections": "Connections.csv",
+    "people": "people.yaml",
+}
 # Words that say what kind of company it is rather than which one, so "Razorpay Software Private
 # Limited" is the same company as "Razorpay".
 FILLER_WORDS = {
@@ -90,3 +95,29 @@ def same_company(one: str, other: str) -> bool:
     """True when two names are the same company. Whole names are compared, so Meta is not Metamorphic."""
     key = company_key(one)
     return bool(key) and key == company_key(other)
+
+
+class Network:
+    """The people you know, by company."""
+
+    def __init__(self, people: list[Referrer]):
+        self.companies: dict[str, list[Referrer]] = {}
+        for person in people:
+            key = company_key(person.company)
+            # Someone in people.yaml can be a connection too. The first one listed is kept.
+            if key and person.name.lower() not in {other.name.lower() for other in self.companies.get(key, [])}:
+                self.companies.setdefault(key, []).append(person)
+
+    def __bool__(self) -> bool:
+        return bool(self.companies)
+
+    def at(self, company: str) -> list[Referrer]:
+        """The people you know at the company."""
+        return self.companies.get(company_key(company), [])
+
+
+def load_network(config: Config) -> Network:
+    """Everyone in people.yaml, then your connections in Connections.csv. Missing files mean nobody."""
+    settings = config.section("referrals", REFERRALS_DEFAULTS)
+    people = read_people(config.path(settings["people"]))
+    return Network(people + read_connections(config.path(settings["connections"])))
