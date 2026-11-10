@@ -51,15 +51,30 @@ def tags(*values) -> list[str]:
     return [tag for tag in dict.fromkeys(cleaned) if tag]
 
 
+def board_listings(boards: list[Company], results: list) -> dict[str, set[str]]:
+    """The keys of every job listed under each board name, leaving out names shared with a board that failed."""
+    listings, failed = {}, set()
+    for board, result in zip(boards, results):
+        if isinstance(result, Exception):
+            failed.add(board.name)
+        else:
+            listings.setdefault(board.name, set()).update(job.key for job in result)
+    return {name: keys for name, keys in listings.items() if name and name not in failed}
+
+
 class AtsSource(Source):
     """Reads the job board of every company in the registry that uses this ATS."""
 
     defaults = {"workers": 4, "title_filter": True}
+    # True when a board lists every open job, so a job missing from it was taken down.
+    complete = False
 
     def __init__(self, config, client):
         super().__init__(config, client)
         self.since = datetime.now(timezone.utc) - timedelta(days=self.query.max_age_days)
         self.words = title_words(self.query.keywords) if self.settings["title_filter"] else ()
+        # Set by listed() for complete sources: every job on the boards that loaded, by board name.
+        self.listings: dict[str, set[str]] | None = None
 
     def boards(self) -> list[Company]:
         return companies_for(self.config, self.name)
@@ -79,8 +94,9 @@ class AtsSource(Source):
     def listed(self) -> list[tuple[Company, Job]]:
         """The wanted jobs of every board. Failed boards are logged and skipped, unless all of them fail."""
         boards = self.boards()
+        results = self.parallel(self.board_jobs, boards)
         listed, failed = [], []
-        for board, result in zip(boards, self.parallel(self.board_jobs, boards)):
+        for board, result in zip(boards, results):
             if isinstance(result, Exception):
                 failed.append((board, result))
             else:
@@ -92,6 +108,8 @@ class AtsSource(Source):
             log.warning("%s board %s failed: %s", self.name, board.slug, exc)
         if failed:
             self.warn(f"{len(failed)} of {len(boards)} boards failed")
+        if self.complete:
+            self.listings = board_listings(boards, results)
         return listed
 
     def wanted(self, job: Job) -> bool:
