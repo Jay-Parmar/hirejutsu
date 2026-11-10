@@ -633,8 +633,9 @@ list, but Remotive, which allows 4 calls a day, and the big job boards like Link
 Of the jobs first seen since the previous fetch, a watch alerts on the ones that score at least as
 well as the day's 10th best job (`ranking.top`), so they would make your daily picks, and on every
 matching job at a company you starred. Set `alerts.min_score` to alert from a fixed score instead.
-It sends at most `alerts.max_per_run` (5) alerts, best first, and never alerts on a job twice. Like
-`run`, it keeps to `ranking.per_company` jobs from one company a day.
+Jobs where you know someone get the referral boost here too. It sends at most `alerts.max_per_run`
+(5) alerts, best first, and never alerts on a job twice. Like `run`, it keeps to
+`ranking.per_company` jobs from one company a day.
 
 Alerted jobs are added to today's picks after the ones you have, so `today`, `applied -t` and the
 report show them. They go to your notify channels as a short message:
