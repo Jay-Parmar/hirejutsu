@@ -95,6 +95,13 @@ MIGRATIONS = [
     -- When a career page that lists every job stopped listing it. NULL while it is listed.
     ALTER TABLE jobs ADD COLUMN closed_at TEXT;
     """,
+    """
+    -- Jobs that hirejutsu watch alerted on, so none is alerted twice.
+    CREATE TABLE alerts (
+        job_id INTEGER PRIMARY KEY REFERENCES jobs (id) ON DELETE CASCADE,
+        at TEXT NOT NULL
+    );
+    """,
 ]
 
 
@@ -322,6 +329,16 @@ class Store:
         if before is not None:
             query, params = query + " WHERE day < ?", (before.isoformat(),)
         return {row[0] for row in self.conn.execute(query, params)}
+
+    def alerted_job_ids(self) -> set[int]:
+        return {row[0] for row in self.conn.execute("SELECT job_id FROM alerts")}
+
+    def record_alerts(self, job_ids: Iterable[int], at: datetime) -> None:
+        """Remember the jobs that hirejutsu watch alerted on."""
+        with self.conn:
+            self.conn.executemany(
+                "INSERT INTO alerts (job_id, at) VALUES (?, ?)", [(job_id, _to_text(at)) for job_id in job_ids]
+            )
 
     def pick_count(self) -> int:
         return self.conn.execute("SELECT COUNT(*) FROM picks").fetchone()[0]
