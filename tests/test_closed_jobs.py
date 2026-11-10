@@ -5,11 +5,14 @@ import pytest
 import requests
 from fakes import FakeClient, board_config, fixture
 
+from hirejutsu import sources
+from hirejutsu.cli import main
 from hirejutsu.companies import Company
 from hirejutsu.config import Config
 from hirejutsu.daily import candidates
 from hirejutsu.models import Job
 from hirejutsu.pipeline import fetch_all
+from hirejutsu.sources import Source
 from hirejutsu.sources.ashby import Ashby
 from hirejutsu.sources.ats import AtsSource
 from hirejutsu.sources.bamboohr import BambooHR
@@ -64,6 +67,16 @@ class Listed:
         if self.error:
             raise self.error
         return self.jobs
+
+
+class Emptied(Source):
+    """A source whose one board, Acme's, loaded and lists no jobs."""
+
+    name = "boards"
+
+    def fetch(self):
+        self.listings = {"Acme": set()}
+        return []
 
 
 def posting(number, title="Backend Engineer", company="Acme") -> Job:
@@ -185,6 +198,25 @@ def test_closed_jobs_are_never_picked(store):
     store.upsert_jobs([posting(1), posting(2)], NOW - timedelta(hours=1))
     store.record_listings("boards", {"Acme": {"boards:1"}}, NOW)
     assert [job.key for job in candidates(store, NOW)] == ["boards:1"]
+
+
+@pytest.fixture
+def emptied(tmp_path, monkeypatch):
+    """A data folder with a job applied to 12 days ago and a new one, whose board now lists nothing."""
+    monkeypatch.setattr(sources, "SOURCES", {"boards": Emptied})
+    monkeypatch.setattr(sources.pkgutil, "iter_modules", lambda path: [])
+    now = datetime.now(timezone.utc)
+    with Store(tmp_path / "hirejutsu.db") as store:
+        store.upsert_jobs([posting(1), posting(2, title="Data Engineer")], now - timedelta(days=20))
+        store.set_status(1, "applied", at=now - timedelta(days=12))
+    return tmp_path
+
+
+def test_fetch_names_tracked_jobs_that_were_taken_down(emptied, capsys):
+    assert main(["--home", str(emptied), "fetch"]) == 0
+    out = capsys.readouterr().out
+    assert "Taken down: Backend Engineer at Acme (applied 12 days ago)" in out
+    assert "Data Engineer" not in out
 
 
 def test_older_database_gets_closed_at(tmp_path):
