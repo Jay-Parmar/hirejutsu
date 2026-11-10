@@ -151,6 +151,33 @@ def test_remote_from_matches_other_spellings_of_a_place(where, remote_from):
     assert picks([job(1, location=where, remote=True)], profile, remote_from=remote_from) == [1]
 
 
+def test_jobs_only_for_people_who_can_work_elsewhere_are_skipped():
+    jobs = [
+        job(1, description="python. Must be authorized to work in the US."),
+        job(2, description="python. Must be authorized to work in India."),
+    ]
+    assert picks(jobs, remote_from=["India", "APAC", "Asia"]) == [2]
+
+
+def test_work_limits_are_kept_when_remote_from_is_empty():
+    assert picks([job(1, description="python. US citizens only.")]) == [1]
+
+
+def test_work_limits_match_other_spellings_of_your_places():
+    assert picks([job(1, description="python. Must be a U.S. citizen.")], remote_from=["USA"]) == [1]
+
+
+def test_work_limits_match_your_locations_too():
+    profile = Profile(skills=["python"], locations=["remote", "Bangalore"])
+    assert picks([job(1, description="python. Must be located in Bengaluru.")], profile, remote_from=["APAC"]) == [1]
+
+
+def test_work_limit_shows_in_explain():
+    target = job(1, description="python. Must be authorized to work in the US.")
+    result = breakdown(target, [], YEARS, settings(remote_from=["India"]), NOW)
+    assert ("work_authorization", "only for people who can work in the US") in result.checks
+
+
 def test_descriptions_are_checked_only_until_the_picks_are_found(monkeypatch):
     read = []
     monkeypatch.setattr(ranking, "missing_language", lambda text, spoken: read.append(text) or "")

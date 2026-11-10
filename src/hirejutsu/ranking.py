@@ -8,7 +8,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from .eligibility import max_notice_days, missing_language
+from .eligibility import max_notice_days, missing_language, work_places
 from .models import Job, Match, Profile
 from .resume import spellings, term_pattern
 
@@ -289,6 +289,9 @@ def _description_checks(entry: _Entry, run: _Run) -> list[tuple[str, str]]:
         checks.append(("languages", f"requires {missing}" if missing else ""))
     if settings["notice_days"] is not None:
         checks.append(("notice_days", _notice_problem(max_notice_days(text), settings["notice_days"])))
+    if run.remote_from:
+        outside = next((place for place in work_places(text) if not _covered(place, run)), "")
+        checks.append(("work_authorization", f"only for people who can work in {outside}" if outside else ""))
     return checks
 
 
@@ -540,6 +543,12 @@ def _open_to_you(where: str, run: _Run) -> bool:
     if not run.remote_from or any(has_term(where, place) for place in run.remote_from):
         return True
     return all(word in OPEN_WORDS for word in re.findall(r"[a-z]+", where))
+
+
+def _covered(place: str, run: _Run) -> bool:
+    """True when a place a job limits applicants to takes you in: one of remote_from or your locations."""
+    where = place.lower()
+    return any(has_term(where, name) for name in (*run.remote_from, *run.places))
 
 
 def _location(job: Job, run: _Run) -> float:
