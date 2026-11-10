@@ -1,0 +1,100 @@
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from hirejutsu import sources
+from hirejutsu.cli import main
+from hirejutsu.models import Job
+from hirejutsu.sources import Source
+from hirejutsu.store import Store
+
+SKILLS = ["Python", "Django", "Flask", "Docker", "AWS"]
+
+
+class Lever(Source):
+    """A company career page source. Tests post jobs to it."""
+
+    name = "lever"
+    jobs: list[Job] = []
+
+    def fetch(self):
+        return list(self.jobs)
+
+
+class RemoteOk(Source):
+    """A job board, which a watch leaves alone."""
+
+    name = "remoteok"
+
+    def fetch(self):
+        return [Job("remoteok", "1", "Python Engineer", "Board Co", "https://remoteok.com/1", description="Python")]
+
+
+@pytest.fixture(autouse=True)
+def registry(monkeypatch):
+    monkeypatch.setattr(sources, "SOURCES", {"lever": Lever, "remoteok": RemoteOk})
+    monkeypatch.setattr(sources.pkgutil, "iter_modules", lambda path: [])
+    monkeypatch.setattr(Lever, "jobs", [])
+
+
+@pytest.fixture
+def home(tmp_path):
+    (tmp_path / "resume.txt").write_text("Python developer", encoding="utf-8")
+    config = (f"resume: resume.txt\nprofile:\n  skills: [{', '.join(SKILLS)}]\n  locations: [remote, Bengaluru]\n"
+              "ranking:\n  top: 2\n")
+    (tmp_path / "config.yaml").write_text(config, encoding="utf-8")
+    return tmp_path
+
+
+def post(company, skills, **kwargs):
+    """Post a job at company on Lever that mentions the first few of SKILLS, two hours ago."""
+    fields = {"description": " ".join(SKILLS[:skills]), "posted_at": datetime.now(timezone.utc) - timedelta(hours=2)}
+    fields.update(kwargs)
+    slug = company.lower()
+    Lever.jobs.append(Job("lever", slug, "Backend Engineer", company, f"https://jobs.lever.co/{slug}/1", **fields))
+
+
+def hj(home, *args) -> int:
+    return main(["--home", str(home), *args])
+
+
+def morning(home, capsys):
+    """The daily run, without its output."""
+    hj(home, "run", "--no-notify")
+    capsys.readouterr()
+
+
+def test_watch_fetches_only_the_company_career_pages(home):
+    assert hj(home, "watch") == 0
+    with Store(home / "hirejutsu.db") as store:
+        assert [row["source"] for row in store.last_fetches()] == ["lever"]
+
+
+def test_watch_prints_one_line_when_nothing_is_new(home, capsys):
+    post("Acme", 3)
+    morning(home, capsys)
+    assert hj(home, "watch") == 0
+    assert capsys.readouterr().out.splitlines() == ["No new jobs."]
+
+
+def test_watch_prints_one_line_when_no_new_job_is_good_enough(home, capsys):
+    post("Acme", 5)
+    post("Beta", 4)
+    morning(home, capsys)
+    post("Gamma", 1)
+    assert hj(home, "watch") == 0
+    assert capsys.readouterr().out.splitlines() == ["No new matches in 1 new job."]
+
+
+def test_watch_shows_a_new_match_and_adds_it_to_todays_picks(home, capsys):
+    post("Acme", 3)
+    post("Beta", 2)
+    morning(home, capsys)
+    post("Gamma", 5, location="Bengaluru")
+    assert hj(home, "watch") == 0
+    out = capsys.readouterr().out
+    assert "New match: Backend Engineer at Gamma, Bengaluru, posted 2 hours ago" in out
+    assert "https://jobs.lever.co/gamma/1" in out
+    assert "Added to today's picks as #3." in out
+    hj(home, "today")
+    assert "3. https://jobs.lever.co/gamma/1 via lever" in capsys.readouterr().out

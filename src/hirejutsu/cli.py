@@ -9,14 +9,14 @@ from . import __version__, runlog
 from .app import App
 from .commands import (
     ai, applicant, companies, daily, doctor, explain, fetch, notify, outreach, referrals, report, resume, schedule,
-    setup, track, workday,
+    setup, track, watch, workday,
 )
 from .config import HOME_ENV, resolve_home
 from .errors import HirejutsuError
 
 COMMANDS = [
     setup, resume, applicant, workday, fetch, companies, daily, explain, report, track, outreach, referrals, notify,
-    schedule, ai, doctor,
+    schedule, watch, ai, doctor,
 ]
 
 

@@ -24,8 +24,11 @@ def register(sub) -> None:
     parser.set_defaults(func=list_sources)
 
 
-def fetch_jobs(app, names: list[str] | None = None) -> list[FetchResult]:
+def fetch_jobs(app, names: list[str] | None = None, only: list[str] | None = None) -> list[FetchResult]:
+    """Fetch the named sources, or else the enabled ones. With only, just those of them named in it."""
     found = load_sources(app.config, app.client, names)
+    if only is not None:
+        found = [source for source in found if source.name in only]
     settings = app.config.section("fetch", FETCH_DEFAULTS)
     with app.console.status(f"Fetching from {len(found)} sources..."):
         return fetch_all(found, app.store, workers=settings["workers"])
