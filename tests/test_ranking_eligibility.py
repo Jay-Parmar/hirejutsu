@@ -122,10 +122,10 @@ def test_notice_limit_shows_in_explain(description, problem):
     assert ("notice_days", problem) in result.checks
 
 
-def notice_settings(home, ranking=None, applicant=None):
+def notice_settings(home, section=None, applicant=None):
     if applicant is not None:
         (home / "applicant.yaml").write_text(applicant, encoding="utf-8")
-    return ranking_settings(Config({"ranking": ranking or {}}, home))
+    return ranking_settings(Config({"ranking": section or {}}, home))
 
 
 def test_your_notice_period_comes_from_applicant_yaml(tmp_path):
@@ -133,8 +133,7 @@ def test_your_notice_period_comes_from_applicant_yaml(tmp_path):
 
 
 def test_notice_days_in_the_config_wins(tmp_path):
-    settings = notice_settings(tmp_path, {"notice_days": 15}, "answers:\n  notice_period: 60 days\n")
-    assert settings["notice_days"] == 15
+    assert notice_settings(tmp_path, {"notice_days": 15}, "answers:\n  notice_period: 60 days\n")["notice_days"] == 15
 
 
 @pytest.mark.parametrize("applicant", [None, "first_name: Asha\n", "answers:\n  notice_period: serving\n", "answers: [\n"])
