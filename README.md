@@ -302,8 +302,10 @@ hirejutsu today --day 2026-10-16
 hirejutsu top -n 30        # rank everything saved without recording picks
 ```
 
-`run` picks `ranking.top` jobs (10 by default) and never shows a job again on a later day.
-Each day's picks are also saved in the `reports` folder, see below.
+`run` picks `ranking.top` jobs (10 by default) and never shows a job again on a later day. Run it
+again the same day and it keeps the earlier picks with their numbers, adds up to `ranking.top` new
+ones after them and sends only those to your notify channels. Each day's picks are also saved in
+the `reports` folder, see below.
 
 ## Reports
 
