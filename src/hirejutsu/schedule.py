@@ -114,6 +114,11 @@ def remove() -> bool:
     return _remove_task() if WINDOWS else _remove_cron()
 
 
+def remove_watch() -> bool:
+    """Unregister the watch. False when there was none."""
+    return _remove_task(WATCH_TASK_NAME) if WINDOWS else _remove_cron(WATCH_CRON_MARKER)
+
+
 def status() -> list[tuple[str, str]] | None:
     """What the scheduler knows about the daily run, or None when it is not installed."""
     return _task_status() if WINDOWS else _cron_status()
@@ -192,10 +197,10 @@ def _install_task(name: str, home: Path, xml: str) -> None:
         _schtasks("/Create", "/TN", name, "/XML", str(path), "/F")
 
 
-def _remove_task() -> bool:
-    if _schtasks("/Query", "/TN", TASK_NAME, check=False).returncode:
+def _remove_task(name: str = TASK_NAME) -> bool:
+    if _schtasks("/Query", "/TN", name, check=False).returncode:
         return False
-    _schtasks("/Delete", "/TN", TASK_NAME, "/F")
+    _schtasks("/Delete", "/TN", name, "/F")
     return True
 
 
@@ -240,9 +245,9 @@ def _install_cron(entry: str, marker: str) -> None:
     _write_crontab([*lines, entry])
 
 
-def _remove_cron() -> bool:
+def _remove_cron(marker: str = CRON_MARKER) -> bool:
     lines = _read_crontab()
-    kept = [line for line in lines if not line.endswith(CRON_MARKER)]
+    kept = [line for line in lines if not line.endswith(marker)]
     if kept == lines:
         return False
     _write_crontab(kept)

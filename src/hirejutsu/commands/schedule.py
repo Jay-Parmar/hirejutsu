@@ -45,7 +45,9 @@ def register(sub) -> None:
     action.add_argument("--show", action="store_true", help="print what would be registered, without registering it")
     action.set_defaults(func=watch)
     actions.add_parser("status", help="show the next and last run").set_defaults(func=status)
-    actions.add_parser("remove", help="stop running every morning").set_defaults(func=remove)
+    action = actions.add_parser("remove", help="stop running by itself, the watch too")
+    action.add_argument("--watch", action="store_true", help="remove only the watch")
+    action.set_defaults(func=remove)
 
 
 def install(app, args) -> int:
@@ -97,7 +99,12 @@ def status(app, args) -> int:
 
 
 def remove(app, args) -> int:
-    if schedule.remove():
+    if args.watch:
+        removed = schedule.remove_watch()
+        app.console.print("Removed the watch." if removed else "The watch is not scheduled, nothing to remove.")
+        return 0
+    removed = [schedule.remove(), schedule.remove_watch()]
+    if any(removed):
         app.console.print("Removed. hirejutsu will no longer run by itself.")
     else:
         app.console.print("hirejutsu is not scheduled, nothing to remove.")

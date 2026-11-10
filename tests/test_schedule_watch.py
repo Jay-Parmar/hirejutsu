@@ -18,6 +18,7 @@ Next Run Time:                        18-10-2026 11:00:00
 Last Run Time:                        17-10-2026 20:00:03
 Last Result:                          0
 """
+MISSING = (1, "", "ERROR: The system cannot find the file specified.\n")
 
 
 @pytest.fixture
@@ -213,3 +214,42 @@ def test_schedule_status_with_only_the_watch(tmp_path, cron, capsys):
     out = capsys.readouterr().out
     assert "The daily run is not scheduled" in out
     assert f"Crontab     {watch}" in out
+
+
+def test_remove_watch_deletes_only_the_watch_task(windows):
+    assert schedule.remove_watch() is True
+    assert [call for call in windows.calls if "/Delete" in call] == [
+        ["schtasks", "/Delete", "/TN", "hirejutsu-watch", "/F"],
+    ]
+
+
+def test_each_remove_drops_only_its_own_cron_line(cron):
+    daily = schedule.cron_line(HOME, time(9, 0))
+    watch = schedule.watch_cron_line(HOME, time(8, 0), time(21, 0), 3)
+    cron.replies["crontab -l"] = (0, f"{daily}\n{watch}\n", "")
+    assert schedule.remove_watch() is True
+    assert cron.inputs[-1] == f"{daily}\n"
+    assert schedule.remove() is True
+    assert cron.inputs[-1] == f"{watch}\n"
+
+
+def deleted(run) -> list[str]:
+    return [call[3] for call in run.calls if "/Delete" in call]
+
+
+def test_schedule_remove_stops_the_daily_run_and_the_watch(tmp_path, windows, capsys):
+    assert hj(tmp_path, "schedule", "remove") == 0
+    assert deleted(windows) == ["hirejutsu", "hirejutsu-watch"]
+    assert "no longer run by itself" in capsys.readouterr().out
+
+
+def test_schedule_remove_watch_keeps_the_daily_run(tmp_path, windows, capsys):
+    assert hj(tmp_path, "schedule", "remove", "--watch") == 0
+    assert deleted(windows) == ["hirejutsu-watch"]
+    assert "Removed the watch." in capsys.readouterr().out
+
+
+def test_schedule_remove_watch_when_there_is_none(tmp_path, windows, capsys):
+    windows.replies["schtasks /Query"] = MISSING
+    assert hj(tmp_path, "schedule", "remove", "--watch") == 0
+    assert "The watch is not scheduled, nothing to remove." in capsys.readouterr().out
