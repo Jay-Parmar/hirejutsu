@@ -2,6 +2,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from hirejutsu.cli import main
 from hirejutsu.models import Job, Profile
 from hirejutsu.ranking import RANKING_DEFAULTS, breakdown, rank
 from hirejutsu.store import Store
@@ -126,6 +127,17 @@ def test_copies_first_seen_more_than_90_days_earlier_do_not_count(store):
 def test_jobs_never_taken_down_are_not_earlier_copies(store):
     store.upsert_jobs([career_job("1")], days_ago(40))
     assert listed_since(store, career_job("2")) == days_ago(2)
+
+
+def test_explain_shows_a_repost_caught_by_the_age_filter(tmp_path, capsys):
+    (tmp_path / "resume.txt").write_text("Python developer", encoding="utf-8")
+    (tmp_path / "config.yaml").write_text("resume: resume.txt\nprofile:\n  skills: [python]\n", encoding="utf-8")
+    now = datetime.now(timezone.utc)
+    with Store(tmp_path / "hirejutsu.db") as store:
+        take_down(store, career_job("1"), now - timedelta(days=40), now - timedelta(days=3))
+        store.upsert_jobs([career_job("2")], now - timedelta(days=2))
+    assert main(["--home", str(tmp_path), "explain", "2"]) == 0
+    assert "max_age_days: failed, reposted, first seen 40 days ago" in capsys.readouterr().out
 
 
 def test_two_openings_listed_at_the_same_time_are_not_copies(store):
