@@ -2,7 +2,7 @@ from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
-from hirejutsu import sources
+from hirejutsu import http, sources
 from hirejutsu.cli import main
 from hirejutsu.models import Job
 from hirejutsu.sources import Source
@@ -52,6 +52,25 @@ def post(company, skills, **kwargs):
     fields.update(kwargs)
     slug = company.lower()
     Lever.jobs.append(Job("lever", slug, "Backend Engineer", company, f"https://jobs.lever.co/{slug}/1", **fields))
+
+
+@pytest.fixture
+def posts(monkeypatch):
+    """Keep each message the HTTP client would post instead of sending it."""
+    sent = []
+
+    def keep(self, url, json=None, data=None, headers=None):
+        sent.append(json["content"])
+        return ""
+
+    monkeypatch.setattr(http.Client, "post", keep)
+    monkeypatch.setenv("HIREJUTSU_DISCORD_WEBHOOK", "https://discord.com/api/webhooks/1/abc")
+    return sent
+
+
+def with_discord(home):
+    with (home / "config.yaml").open("a", encoding="utf-8") as config:
+        config.write("notify:\n  discord:\n    enabled: true\n")
 
 
 def hj(home, *args) -> int:
@@ -115,3 +134,32 @@ def test_watch_adds_new_matches_to_the_days_report(home, capsys):
         "## 3. Backend Engineer at Gamma",
         "## 4. Backend Engineer at Delta",
     ]
+
+
+def test_watch_sends_new_matches_to_the_notify_channels(home, posts, capsys):
+    with_discord(home)
+    post("Acme", 3)
+    post("Beta", 2)
+    morning(home, capsys)
+    post("Gamma", 5, location="Bengaluru")
+    assert hj(home, "watch") == 0
+    assert "discord: sent" in capsys.readouterr().out
+    assert posts == [
+        "hirejutsu: new match\n\n"
+        "New match: Backend Engineer at Gamma, Bengaluru, posted 2 hours ago\nhttps://jobs.lever.co/gamma/1"
+    ]
+
+
+def test_watch_without_channels_only_prints(home, posts, capsys):
+    post("Gamma", 5)
+    assert hj(home, "watch") == 0
+    assert "New match: Backend Engineer at Gamma" in capsys.readouterr().out
+    assert posts == []
+
+
+def test_watch_sends_nothing_when_nothing_is_new(home, posts, capsys):
+    with_discord(home)
+    post("Acme", 3)
+    morning(home, capsys)
+    assert hj(home, "watch") == 0
+    assert posts == []
