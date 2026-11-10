@@ -640,9 +640,23 @@ def _location_reason(job: Job, run: _Run) -> str:
 
 
 def _freshness_reason(job: Job, run: _Run) -> str:
-    if job.posted_at is None:
+    listed = _listed_at(job)
+    if listed is None:
         return ""
-    days = max(0, (run.now.date() - job.posted_at.astimezone(run.now.tzinfo).date()).days)
+    days = _days_ago(listed, run)
+    if job.posted_at and days <= _days_ago(job.posted_at, run):
+        return f"Posted {_ago(days)}"
     if days == 0:
-        return "Posted today"
-    return "Posted yesterday" if days == 1 else f"Posted {days} days ago"
+        return "First seen today"
+    return "Listed for 1 day" if days == 1 else f"Listed for {days} days"
+
+
+def _days_ago(when: datetime, run: _Run) -> int:
+    """Calendar days from when to now."""
+    return max(0, (run.now.date() - when.astimezone(run.now.tzinfo).date()).days)
+
+
+def _ago(days: int) -> str:
+    if days == 0:
+        return "today"
+    return "yesterday" if days == 1 else f"{days} days ago"

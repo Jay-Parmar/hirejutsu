@@ -1,5 +1,7 @@
 from datetime import datetime, timedelta, timezone
 
+import pytest
+
 from hirejutsu.models import Job, Profile
 from hirejutsu.ranking import RANKING_DEFAULTS, rank
 
@@ -35,3 +37,15 @@ def test_age_limit_counts_from_first_seen():
     ]
     matches = rank(jobs, PROFILE, settings(max_age_days=14), now=NOW)
     assert sorted(match.job.external_id for match in matches) == ["3", "4"]
+
+
+@pytest.mark.parametrize("dates, reason", [
+    ({"posted_at": days_ago(2), "first_seen": days_ago(1)}, "Posted 2 days ago"),
+    ({"posted_at": NOW - timedelta(hours=1), "first_seen": NOW - timedelta(hours=2)}, "Posted today"),
+    ({"posted_at": days_ago(2), "first_seen": days_ago(35)}, "Listed for 35 days"),
+    ({"first_seen": days_ago(3)}, "Listed for 3 days"),
+    ({"first_seen": days_ago(1)}, "Listed for 1 day"),
+    ({"first_seen": NOW - timedelta(hours=2)}, "First seen today"),
+])
+def test_reason_says_how_long_a_job_has_been_listed(dates, reason):
+    assert rank([job("1", **dates)], PROFILE, settings(), now=NOW)[0].reasons[-1] == reason
