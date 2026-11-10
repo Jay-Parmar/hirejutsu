@@ -21,6 +21,7 @@ browser window you control, and you sign in and submit.
 - Shows who you know at each company from your LinkedIn connections and drafts referral asks
 - Fills Workday application forms with your details, for you to check and submit
 - Runs by itself every morning and can send the picks by email, Telegram, Discord, Slack or ntfy
+- Checks career pages every few hours and tells you about new matches, so you can apply early
 - Optional AI second opinion with Claude, OpenAI or a local Ollama model
 
 ## Quick start on Windows
