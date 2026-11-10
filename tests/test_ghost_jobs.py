@@ -117,6 +117,12 @@ def test_places_are_compared_without_case_or_punctuation(store):
     assert listed_since(store, career_job("2", location="Pune - India")) == days_ago(40)
 
 
+def test_copies_first_seen_more_than_90_days_earlier_do_not_count(store):
+    take_down(store, career_job("1"), days_ago(100), days_ago(60))
+    take_down(store, career_job("2"), days_ago(50), days_ago(10))
+    assert listed_since(store, career_job("3")) == days_ago(50)
+
+
 def test_jobs_never_taken_down_are_not_earlier_copies(store):
     store.upsert_jobs([career_job("1")], days_ago(40))
     assert listed_since(store, career_job("2")) == days_ago(2)

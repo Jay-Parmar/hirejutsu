@@ -115,14 +115,15 @@ def _place(location: str | None) -> str:
     return re.sub(r"[^a-z0-9]+", "", (location or "").lower())
 
 
-# When an earlier copy of a reposted job was first seen: same source, company, title and place, and taken
-# down before this one appeared. Only career pages that list every job close their jobs, as elsewhere a job
-# can drop out of a fetch while it is still open.
+# When an earlier copy of a reposted job was first seen: same source, company, title and place, taken down
+# before this one appeared and first seen at most 90 days before it. Only career pages that list every job
+# close their jobs, as elsewhere a job can drop out of a fetch while it is still open.
 FIRST_COPY = """
     SELECT MIN(earlier.first_seen) FROM jobs AS earlier
     WHERE earlier.fingerprint = jobs.fingerprint AND earlier.source = jobs.source
       AND earlier.closed_at IS NOT NULL AND earlier.last_seen < jobs.first_seen
       AND place(earlier.location) = place(jobs.location)
+      AND julianday(earlier.first_seen) >= julianday(jobs.first_seen) - 90
 """
 SELECT_JOBS = f"SELECT *, ({FIRST_COPY}) AS first_copy FROM jobs"
 
