@@ -470,6 +470,71 @@ outreach:
 
 With `outreach.ai: true`, the AI from the `ai` section also rewrites each email for its job.
 
+## Referrals
+
+A referral is the strongest way to an interview: in CareerPlug's data, referrals were 2% of
+applicants but 11% of hires. `referrals` shows who you know at the companies of the day's picks
+and drafts a short message asking each of them to refer you. It never sends anything.
+
+```
+hirejutsu referrals                          # today's picks
+hirejutsu referrals --day 2026-11-03 -n 5    # another day, the first 5 picks
+hirejutsu referrals --open                   # open the page when it is done
+hirejutsu referrals asked 42 "Priya Sharma"  # after you asked someone
+```
+
+The people you know come from two files in the data folder:
+
+- `Connections.csv`, your LinkedIn connections. On LinkedIn open Settings > Data privacy > Get a
+  copy of your data and ask for Connections. When the email comes, download the archive and copy
+  `Connections.csv` from it into the data folder.
+- `people.yaml`, for anyone else, like a former colleague who is not a connection. Only `name` and
+  `company` are needed:
+
+```yaml
+- name: Rahul Verma
+  company: Razorpay
+  position: Engineering Manager
+  link: https://www.linkedin.com/in/rahulverma
+  email: rahul@example.com
+  how: worked together at Josh Technology Group
+```
+
+Company names are compared without words like Pvt, Ltd, Technologies or India, so a job at
+"Razorpay Software Private Limited" finds your connections at Razorpay. `referrals.connections`
+and `referrals.people` in the config change where the files are.
+
+The page is saved in `reports/referrals-YYYY-MM-DD.md` and `.html` in the data folder. Each person
+gets a message to paste into LinkedIn or an email. It names the role and links the job, says in
+one line why you fit, asks whether they would refer you and offers to send your resume, and is
+signed with the name in `applicant.yaml`. In the HTML page each name links to the person's profile,
+a button copies the message, and when you know their email address, a link opens it in your mail
+app. Picks where you know nobody are listed too.
+
+Once you have asked someone, record it with `hirejutsu referrals asked <id> <name>`. It is saved as
+a note on the job, and that person is not drafted again for it.
+
+Jobs at companies where you know someone also move up in the daily picks: `referrals.boost` (0.1)
+is added to their score, and the report says who you know there.
+
+### Alumni search (optional)
+
+hirejutsu can also look for people at the picked companies who went to your school or worked where
+you did, with the Tavily key from the recruiter search above. Your schools and past jobs come from
+`applicant.yaml`, where a job without an end date counts as your current one. A result counts only
+when it names your school or past employer in full, as `applicant.yaml` writes it. Each company
+takes one search, at most `max_searches` (5) companies a run. hirejutsu only reads the titles and
+snippets of the results and never opens LinkedIn itself. Turn it on in the config and check it with
+`hirejutsu doctor`:
+
+```yaml
+referrals:
+  search: tavily
+```
+
+People found this way are shown as "Went to Rungta College too" or "Also worked at Josh Technology
+Group", and their message opens with it.
+
 ## Notifications
 
 `run` can send the day's picks to you by email, Telegram, Discord, Slack or ntfy. Nothing is sent
