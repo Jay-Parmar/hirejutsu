@@ -92,3 +92,25 @@ def test_a_missing_chromium_says_how_to_get_it(tmp_path, monkeypatch):
     with pytest.raises(HirejutsuError, match="Run: playwright install chromium"):
         with browser.open_window(settings(tmp_path, "chromium")):
             pass
+
+
+class SlowTab:
+    """A tab whose dropdown options show only after some seconds."""
+
+    def __init__(self, seconds):
+        self.ready_at = seconds * 1000
+        self.waited = 0
+
+    def is_closed(self):
+        return False
+
+    def evaluate(self, script, arguments):
+        return ["Yes", "No"] if self.waited >= self.ready_at else []
+
+    def wait_for_timeout(self, milliseconds):
+        self.waited += milliseconds
+
+
+def test_options_that_take_a_few_seconds_to_show_are_found():
+    page = browser.WorkdayPage(SimpleNamespace(pages=[SlowTab(3)]), FakeError)
+    assert page.option("No", "select") == 1
