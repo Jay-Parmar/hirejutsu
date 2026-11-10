@@ -692,6 +692,8 @@ Nothing is sent anywhere unless you turn it on:
 - The AI second opinion (`ai.enabled`) sends your resume text and the jobs to the AI provider.
 - The recruiter search (`outreach.search`) sends company names to Tavily in its search queries.
 - AI drafts (`outreach.ai`) send your resume text and the job to the AI provider.
+- The alumni search (`referrals.search`) sends company, school and employer names to Tavily in its
+  search queries. `Connections.csv` and `people.yaml` stay on your computer either way.
 - `hirejutsu workday` types your details into a Workday form in a browser window you control, so
   they only go to the Workday site you apply on. You sign in and submit yourself. That window's
   browser profile, with your Workday sign ins, lives in the data folder.
