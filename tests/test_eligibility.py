@@ -57,6 +57,18 @@ def test_a_job_may_take_any_of_several_languages(text, spoken, missing):
     assert missing_language(text, spoken) == missing
 
 
+@pytest.mark.parametrize("text, missing", [
+    ("Nice to have:\n- Fluent German\n- Kubernetes", ""),
+    ("**Bonus points**\n- Native Japanese", ""),
+    ("### Preferred qualifications\n- Fluency in Dutch", ""),
+    ("Nice to have\n- Kubernetes\n- Fluent German", ""),
+    ("Requirements:\n- Fluent German\nNice to have:\n- French (C1)", "German"),
+    ("Nice to have:\n- Kubernetes\nRequirements:\n- Fluent German", "German"),
+])
+def test_languages_under_a_nice_to_have_heading_are_optional(text, missing):
+    assert missing_language(text, ["English"]) == missing
+
+
 @pytest.mark.parametrize("text", [
     "We are based in Germany. Fluent English required.",
     "We are a German company and fluent English is a must.",

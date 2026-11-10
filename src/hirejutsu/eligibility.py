@@ -46,12 +46,28 @@ def missing_language(text: str, spoken: list[str]) -> str:
 
 
 def _required_languages(text: str) -> list[list[str]]:
-    """The languages text requires, in groups where any one will do."""
+    """The languages text requires, in groups where any one will do, leaving out nice to have parts."""
     required = []
+    optional_part = False
     for line in text.splitlines():
-        for sentence in SENTENCE_END.split(line):
-            required += _sentence_languages(sentence)
+        heading = _heading(line)
+        if heading is not None:
+            optional_part = heading
+        if not optional_part and LANGUAGE.search(line):
+            for sentence in SENTENCE_END.split(line):
+                required += _sentence_languages(sentence)
     return required
+
+
+def _heading(line: str) -> bool | None:
+    """For a heading, whether it starts a nice to have part. None for a line that is not a heading."""
+    line = line.strip()
+    if line.startswith(("#", "**")) or line.rstrip("*").endswith(":"):
+        return bool(OPTIONAL.search(line))
+    # A short line like "Nice to have" or "Bonus points" that is not a list item is a heading too.
+    if not line.startswith(("-", "*", "\N{BULLET}")) and len(line.split()) <= 5 and OPTIONAL.search(line):
+        return None if LANGUAGE.search(line) else True
+    return None
 
 
 def _sentence_languages(sentence: str) -> list[list[str]]:
