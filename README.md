@@ -404,6 +404,11 @@ hirejutsu export           # CSV of tracked jobs in the data folder
 `status` takes new, saved, applied, interview, offer, rejected or skipped. Jobs you mark are left
 out of later picks.
 
+Career pages on Greenhouse, Lever, Ashby, Recruitee, Workable, Personio, Breezy HR, BambooHR and
+Teamtailor list every open job, so hirejutsu notices when one is taken down and no longer picks it.
+If you saved it, applied or have an interview, `fetch` names it and `show` gives the date it closed,
+but its status stays as it is.
+
 ## Recruiter emails
 
 Applying through a job site often gets no answer. `outreach` finds who to write to at the
