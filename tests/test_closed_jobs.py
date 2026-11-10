@@ -283,3 +283,16 @@ def test_teamtailor_reads_every_page_of_a_big_board(tmp_path):
     jobs = source.board_jobs(Company("teamtailor", "acme", "Acme"))
     assert len({job.external_id for job in jobs}) == 230
     assert [call[2]["offset"] for call in client.calls] == [0, 100, 200]
+
+
+def test_teamtailor_stops_when_a_feed_ignores_the_offset(tmp_path):
+    def same_page(params):
+        if params["offset"] > 1000:
+            raise RuntimeError("read the same page over and over")
+        return feed(range(100))
+
+    client = FakeClient({TEAMTAILOR: same_page})
+    source = Teamtailor(board_config(tmp_path, "teamtailor", {"acme": "Acme"}), client)
+    jobs = source.board_jobs(Company("teamtailor", "acme", "Acme"))
+    assert len(jobs) == 100
+    assert [call[2]["offset"] for call in client.calls] == [0, 100]
