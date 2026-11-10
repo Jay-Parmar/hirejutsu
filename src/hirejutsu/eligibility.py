@@ -73,7 +73,27 @@ WORK_LIMITS = [re.compile(pattern) for pattern in (
     rf"(?:who\s+are\s+)?(?:currently\s+)?(?:(?:located|based|residing|living)\s+)?(?:in|within)\s+)(?P<places>{PLACES})",
     # we can only hire in the US
     rf"(?i:\bonly\s+hire\s+(?:in|from|within)\s+)(?P<places>{PLACES})",
+    # must be a resident of Canada, open to citizens of the EU
+    rf"(?i:\b(?:must\s+be|only|open\s+to|limited\s+to|restricted\s+to)\s+(?:an?\s+)?(?:legal\s+|permanent\s+)?"
+    rf"(?:residents?|citizens?)\s+of\s+)(?P<places>{PLACES})",
+    # open to US-based candidates only, must be US based
+    rf"(?i:\b(?:must\s+be|only|open\s+to|limited\s+to|restricted\s+to|available\s+to)\s+(?:candidates\s+|applicants\s+)?)"
+    rf"(?P<places>{PLACE})(?i:[- ]based\b)",
+    # must be a U.S. citizen
+    rf"(?i:\bmust\s+be\s+an?\s+)(?P<places>{PLACE})\s+(?i:citizen)",
+    # open to US citizens, requires US citizens
+    rf"(?i:\b(?:only|open\s+to|limited\s+to|restricted\s+to|available\s+to|requires?)\s+)(?P<places>{PLACE})\s+(?i:citizens)",
+    # US citizens only, U.S. citizenship required, US work authorization required
+    rf"(?P<places>{PLACE})\s+(?i:(?:citizens?|citizenship|residents|work\s+authori[sz]ation|work\s+permit)\s+"
+    rf"(?:only|(?:is\s+)?required))",
 )]
+GREEN_CARD = re.compile(r"\bgreen\s?card\s+holders?\b", re.IGNORECASE)
+DEMONYMS = {
+    "American": "the US", "British": "the UK", "Canadian": "Canada", "Australian": "Australia", "Indian": "India",
+    "European": "the EU",
+}
+# Places that take "the", as in "only for people who can work in the US".
+ARTICLE = re.compile(r"(?:[A-Z]\.){2,}|(?:US|USA|UK|EU|EEA|UAE)\b|United\s|European\s|Netherlands|Philippines")
 
 
 def missing_language(text: str, spoken: list[str]) -> str:
@@ -189,7 +209,9 @@ def _work_limits(text: str):
     """Each phrase in text that limits who may apply, with the places it names."""
     for pattern in WORK_LIMITS:
         for match in pattern.finditer(text):
-            yield match, match["places"]
+            yield match, _named(match["places"])
+    for match in GREEN_CARD.finditer(text):
+        yield match, "the US"
 
 
 def _around(text: str, match: re.Match) -> str:
@@ -197,3 +219,10 @@ def _around(text: str, match: re.Match) -> str:
     head = re.split(r"[,.;:!?()\n]", text[max(0, match.start() - 60):match.start()])[-1].split()[-3:]
     tail = re.split(r"[,.;!?\n]", text[match.end():match.end() + 80], maxsplit=1)[0]
     return f"{' '.join(head)} {tail}"
+
+
+def _named(places: str) -> str:
+    """Places as the explain text names them, like "the US" for US and Canada for Canadian."""
+    if places in DEMONYMS:
+        return DEMONYMS[places]
+    return f"the {places}" if ARTICLE.match(places) else places

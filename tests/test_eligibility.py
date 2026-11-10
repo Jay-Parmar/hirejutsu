@@ -180,3 +180,27 @@ def test_places_a_job_limits_applicants_to(text, places):
 ])
 def test_phrases_that_dont_limit_who_may_apply(text):
     assert work_places(text) == []
+
+
+@pytest.mark.parametrize("text, places", [
+    ("US citizens only.", ["the US"]),
+    ("Must be a U.S. citizen.", ["the U.S."]),
+    ("U.S. Citizenship required.", ["the U.S."]),
+    ("Must be a Canadian citizen.", ["Canada"]),
+    ("This position is only open to residents of Canada.", ["Canada"]),
+    ("Open to US-based candidates only.", ["the US"]),
+    ("Open to green card holders.", ["the US"]),
+    ("US work authorization required.", ["the US"]),
+    ("Software Engineer (US Citizens Only)", ["the US"]),
+])
+def test_citizenship_and_residence_limits(text, places):
+    assert work_places(text) == places
+
+
+@pytest.mark.parametrize("text", [
+    "We welcome applicants regardless of citizenship status.",
+    "H1B and green card holders welcome.",
+    "California residents: see our privacy notice.",
+])
+def test_citizenship_mentions_that_dont_limit_who_may_apply(text):
+    assert work_places(text) == []
