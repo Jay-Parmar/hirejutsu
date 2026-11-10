@@ -163,6 +163,10 @@ def known_reason(people: list[Referrer]) -> str:
     return f"You know {person.name} ({person.position}) here" if person.position else f"You know {person.name} here"
 
 
+def load_settings(config: Config) -> dict:
+    return config.section("referrals", REFERRALS_DEFAULTS)
+
+
 def load_network(config: Config, strict: bool = True) -> Network:
     """Everyone in people.yaml, then your connections in Connections.csv. Missing files mean nobody."""
     settings = config.section("referrals", REFERRALS_DEFAULTS)

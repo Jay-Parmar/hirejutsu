@@ -1,0 +1,63 @@
+"""referrals command: who you know at the day's picks, with a referral ask for each. It never sends them."""
+
+from datetime import date, datetime
+
+from rich.style import Style
+from rich.table import Table
+from rich.text import Text
+
+from .. import referrals
+from ..applicant import load_applicant
+from ..models import Match
+from ..resume import load_profile
+from .report import show_saved
+
+
+def register(sub) -> None:
+    parser = sub.add_parser("referrals", help="see who you know at the day's picks and draft referral asks")
+    parser.add_argument("--day", type=date.fromisoformat, help="another day (YYYY-MM-DD), default today")
+    parser.add_argument("-n", type=int, metavar="LIMIT", help="look at most at this many picks")
+    parser.add_argument("--open", action="store_true", help="open the HTML page in your browser")
+    parser.set_defaults(func=draft_asks)
+
+
+def draft_asks(app, args) -> int:
+    day = args.day or datetime.now().astimezone().date()
+    matches = app.store.picks(day)
+    if not matches:
+        app.console.print(f"No picks for {day}. Run 'hirejutsu run' first.")
+        return 1
+    matches = matches[:args.n] if args.n else matches
+    network = referrals.load_network(app.config)
+    if not network:
+        path = app.config.path(referrals.load_settings(app.config)["connections"])
+        app.console.print(Text(f"No contacts yet. Save your LinkedIn Connections.csv as {path}, "
+                               "see Referrals in the README."))
+    leads = find_leads(app, matches, network)
+    print_leads(app.console, leads, day)
+    show_saved(app, referrals.save_pages(leads, app.config, day), args.open)
+    return 0
+
+
+def find_leads(app, matches: list[Match], network: referrals.Network) -> list[referrals.Lead]:
+    """Each pick with a message for everyone you know at its company."""
+    profile = load_profile(app.config)
+    name = load_applicant(app.config).name
+    leads = []
+    for match in matches:
+        people = network.at(match.job.company)
+        asks = [referrals.Ask(person, referrals.message(match, person, profile.years, name)) for person in people]
+        leads.append(referrals.Lead(match, asks))
+    if not name and any(lead.asks for lead in leads):
+        app.console.print("Your name is missing from the sign off. Run 'hirejutsu applicant --edit' to add it.")
+    return leads
+
+
+def print_leads(console, leads: list[referrals.Lead], day: date) -> None:
+    table = Table("#", "ID", "Job", "Company", "Who you know", title=f"Referrals for {day}")
+    for number, lead in enumerate(leads, start=1):
+        job = lead.match.job
+        known = ", ".join(ask.person.name for ask in lead.asks) or "nobody"
+        table.add_row(str(number), str(job.id), Text(job.title, style=Style(link=job.url)), Text(job.company),
+                      Text(known))
+    console.print(table)
