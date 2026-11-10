@@ -30,6 +30,7 @@ RANKING_DEFAULTS = {
     "require_keywords": [],
     "min_score": 0,
     "max_age_days": None,
+    "skip_evergreen": True,
     "min_salary": None,
     "salary_currency": "",
 }
@@ -84,6 +85,13 @@ PLACE_ALIASES = [
 ]
 # Pay periods per year, to compare salaries with min_salary.
 SALARY_PERIODS = {"hour": 2080, "day": 260, "week": 52, "month": 12}
+# Titles of postings that collect applications for later instead of filling a job now. The words are
+# a quick test before the slower pattern, as this runs for every job.
+EVERGREEN_WORDS = ("talent", "application", "interest", "future", "evergreen")
+EVERGREEN_TITLE = re.compile(
+    r"\b(talent (pool|community|network)|(general|open|spontaneous|unsolicited) application"
+    r"|expression of interest|future (opportunities|opportunity|openings)|evergreen)\b"
+)
 STOPWORDS = frozenset(
     "a about after all also an and any are as at be been but by can could do does each for from had has have he "
     "her here his how i if in into is its just may me more most my no not of on only or other our out over she "
@@ -242,6 +250,8 @@ def _checks(job: Job, text: str, run: _Run) -> list[tuple[str, str]]:
     if settings["require_keywords"]:
         hit = _first_term(text, settings["require_keywords"])
         checks.append(("require_keywords", "" if hit else "mentions none of them"))
+    if settings["skip_evergreen"]:
+        checks.append(("skip_evergreen", _evergreen(job)))
     if settings["max_age_days"] is not None:
         # Jobs without any date are kept. A failure is worded like the freshness reason.
         listed = _listed_at(job)
@@ -308,6 +318,13 @@ def _notice_problem(limit: int | None, notice: int) -> str:
 def _first_term(text: str, terms: list[str]) -> str | None:
     """The first of terms that text has as a whole word, or None."""
     return next((term for term in terms if has_term(text, term.lower())), None)
+
+
+def _evergreen(job: Job) -> str:
+    """Why a posting looks like it is not a real opening, or "" when it does not."""
+    title = job.title.lower()
+    found = any(word in title for word in EVERGREEN_WORDS) and EVERGREEN_TITLE.search(title)
+    return f"title has {found[0]}" if found else ""
 
 
 def _age_days(when: datetime, run: _Run) -> float:

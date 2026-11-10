@@ -58,3 +58,32 @@ def test_reason_says_how_long_a_job_has_been_listed(dates, reason):
 def test_age_filter_is_worded_like_the_reason(dates, problem):
     result = breakdown(job("1", **dates), [], PROFILE, settings(max_age_days=14), now=NOW)
     assert ("max_age_days", problem) in result.checks
+
+
+@pytest.mark.parametrize("title", [
+    "Talent Pool - Software Engineers",
+    "Join our Talent Community",
+    "General Application",
+    "Open Application (Engineering)",
+    "Spontaneous application",
+    "Expression of Interest: Data Engineer",
+    "Software Engineer - Future Opportunities",
+    "Join our talent network",
+    "Backend Engineer (Evergreen)",
+])
+def test_evergreen_titles_are_skipped(title):
+    assert rank([job("1", title=title)], PROFILE, settings(), now=NOW) == []
+
+
+@pytest.mark.parametrize("title", ["Talent Acquisition Partner", "Applications Engineer", "Open Source Engineer"])
+def test_real_openings_are_kept(title):
+    assert rank([job("1", title=title)], PROFILE, settings(), now=NOW)
+
+
+def test_evergreen_postings_can_be_kept():
+    assert rank([job("1", title="Talent Pool")], PROFILE, settings(skip_evergreen=False), now=NOW)
+
+
+def test_explain_names_the_evergreen_check():
+    result = breakdown(job("1", title="General Application"), [], PROFILE, settings(), now=NOW)
+    assert ("skip_evergreen", "title has general application") in result.checks

@@ -437,7 +437,8 @@ def test_breakdown_agrees_with_rank():
     assert (result.parts["skills"], result.parts["title"], result.parts["freshness"]) == (1.0, 1.0, 1.0)
     assert result.weights == RANKING_DEFAULTS["weights"]
     assert result.checks == [
-        ("title_level", ""), ("relevance", ""), ("years_asked", ""), ("languages", ""), ("shortlist", ""),
+        ("skip_evergreen", ""), ("title_level", ""), ("relevance", ""), ("years_asked", ""), ("languages", ""),
+        ("shortlist", ""),
     ]
 
 
@@ -447,6 +448,7 @@ def test_breakdown_shows_failed_filters():
     result = breakdown(target, [], profile, settings(exclude_title_words=["intern"]))
     assert result.checks == [
         ("exclude_title_words", "title has intern"),
+        ("skip_evergreen", ""),
         ("location", "Berlin is not one of your locations"),
         ("relevance", ""),
         ("languages", ""),

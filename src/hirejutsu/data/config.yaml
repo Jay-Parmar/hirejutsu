@@ -134,6 +134,8 @@ ranking:
   min_score: 0
   # Skip jobs posted more than this many days ago. Empty uses search max_age_days.
   max_age_days:
+  # Skip postings that are not a real opening, like "Talent Pool" or "General Application".
+  skip_evergreen: true
   # Skip jobs whose top salary per year is below this. Jobs without a salary are kept.
   min_salary:
   # Currency of min_salary, like INR or USD. Salaries in other currencies are kept.
