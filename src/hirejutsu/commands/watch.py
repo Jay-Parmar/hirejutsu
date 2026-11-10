@@ -8,7 +8,7 @@ from .. import alerts
 from ..notify import alert_line, alert_message, send_all
 from ..report import report_settings, save_reports
 from ..resume import load_profile
-from .fetch import fetch_jobs, print_results
+from .fetch import fetch_jobs, print_closed, print_results
 from .notify import print_sent
 from .report import show_saved
 
@@ -30,6 +30,7 @@ def watch(app, args) -> int:
     if all(result.error for result in results):
         print_results(app.console, results)
         return 1
+    print_closed(app.console, results)
     # The jobs this fetch saw for the first time get a first_seen after now.
     matches = alerts.pick_alerts(app.store, app.config, profile, now, since=now)
     if not matches:

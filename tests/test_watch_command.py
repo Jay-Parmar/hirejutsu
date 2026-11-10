@@ -199,3 +199,15 @@ def test_watch_log_goes_to_the_days_log(home, monkeypatch):
     assert hj(home, "watch", "--log") == 0
     sys.stdout.close()
     assert "No new jobs." in (home / "logs" / f"run-{date.today().isoformat()}.log").read_text(encoding="utf-8")
+
+
+def test_watch_names_tracked_jobs_that_were_taken_down(home, monkeypatch, capsys):
+    post("Acme", 3)
+    morning(home, capsys)
+    with Store(home / "hirejutsu.db") as store:
+        store.set_status(1, "applied")
+    # Acme's board now lists only another job.
+    monkeypatch.setattr(Lever, "jobs", [])
+    monkeypatch.setattr(Lever, "listings", {"Acme": {"lever:other"}}, raising=False)
+    assert hj(home, "watch") == 0
+    assert "Taken down: Backend Engineer at Acme (applied today)" in capsys.readouterr().out
