@@ -16,6 +16,7 @@ RANKING_DEFAULTS = {
     "weights": {"skills": 0.35, "text": 0.2, "title": 0.2, "seniority": 0.1, "freshness": 0.1, "location": 0.05},
     "half_life_days": 3,
     "seniority_tolerance": 2,
+    "max_years_over": 3,
     "location_mode": "filter",
     "prefer_remote": False,
     "remote_from": [],
@@ -246,6 +247,11 @@ def _checks(job: Job, text: str, run: _Run) -> list[tuple[str, str]]:
     if settings["location_mode"] == "filter" and (run.places or run.wants_remote):
         outside = _place(job, run) == ""
         checks.append(("location", f"{job.location or 'Remote'} is not one of your locations" if outside else ""))
+    years = run.profile.years
+    if years is not None and settings["max_years_over"] is not None:
+        level = _level(_title_words(job.title))
+        low = LEVELS[level][0] if level else 0
+        checks.append(("title_level", f"{level} level means {low}+ years, you have {years:g}" if _too_senior(low, run) else ""))
     return checks
 
 
@@ -458,6 +464,11 @@ def _gap(years: float, band: tuple[int, int | None]) -> float:
     if high is not None and years > high:
         return years - high
     return 0
+
+
+def _too_senior(low: int, run: _Run) -> bool:
+    """True when a job asking for low years wants more than max_years_over above yours."""
+    return low - run.profile.years > run.settings["max_years_over"]
 
 
 def _freshness(job: Job, run: _Run) -> float:

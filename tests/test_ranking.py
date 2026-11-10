@@ -177,7 +177,7 @@ def test_jobs_far_above_your_years_rank_lower():
         job("1", "Staff Engineer", company="A", description="python"),
         job("2", "Engineer", company="B", description="python, 3+ years of experience"),
     ]
-    matches = rank(jobs, Profile(skills=["python"], years=3), settings())
+    matches = rank(jobs, Profile(skills=["python"], years=3), settings(max_years_over=None))
     assert [match.job.external_id for match in matches] == ["2", "1"]
 
 
@@ -435,7 +435,7 @@ def test_breakdown_agrees_with_rank():
     assert list(result.parts) == ["skills", "text", "title", "seniority", "freshness", "location"]
     assert (result.parts["skills"], result.parts["title"], result.parts["freshness"]) == (1.0, 1.0, 1.0)
     assert result.weights == RANKING_DEFAULTS["weights"]
-    assert result.checks == [("relevance", ""), ("shortlist", "")]
+    assert result.checks == [("title_level", ""), ("relevance", ""), ("shortlist", "")]
 
 
 def test_breakdown_shows_failed_filters():

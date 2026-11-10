@@ -1,0 +1,50 @@
+from datetime import datetime, timezone
+
+import pytest
+
+from hirejutsu.models import Job, Profile
+from hirejutsu.ranking import RANKING_DEFAULTS, breakdown, rank
+
+NOW = datetime(2026, 11, 10, 9, 0, tzinfo=timezone.utc)
+YEARS = Profile(skills=["python"], years=3.5)
+
+
+def job(number, title="Python Engineer", description="python", **fields):
+    return Job("demo", str(number), title, f"Company {number}", f"https://x/{number}", description=description,
+               id=number, **fields)
+
+
+def settings(**values):
+    return {**RANKING_DEFAULTS, **values}
+
+
+def picks(jobs, profile=YEARS, **values):
+    return [match.job.id for match in rank(jobs, profile, settings(**values), NOW)]
+
+
+@pytest.mark.parametrize("title, kept", [
+    ("Senior Python Engineer", True),
+    ("Lead Python Engineer", True),
+    ("Staff Python Engineer", False),
+    ("Principal Python Engineer", False),
+    ("Director of Engineering, Python", False),
+])
+def test_titles_far_above_your_years_are_skipped(title, kept):
+    assert bool(picks([job(1, title)])) is kept
+
+
+def test_title_level_shows_in_explain():
+    result = breakdown(job(1, "Staff Python Engineer"), [], YEARS, settings(), NOW)
+    assert ("title_level", "staff level means 8+ years, you have 3.5") in result.checks
+
+
+def test_max_years_over_sets_how_far_above_is_too_far():
+    assert picks([job(1, "Staff Python Engineer")], max_years_over=5) == [1]
+
+
+def test_title_level_is_off_without_your_years():
+    assert picks([job(1, "Principal Python Engineer")], Profile(skills=["python"])) == [1]
+
+
+def test_empty_max_years_over_turns_the_years_filter_off():
+    assert picks([job(1, "Principal Python Engineer")], max_years_over=None) == [1]
