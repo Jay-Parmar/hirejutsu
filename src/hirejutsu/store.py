@@ -1,6 +1,7 @@
 """SQLite storage for jobs, daily picks and fetch history."""
 
 import json
+import re
 import sqlite3
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -109,12 +110,30 @@ def _to_datetime(value: str | None) -> datetime | None:
     return datetime.fromisoformat(value) if value else None
 
 
+def _place(location: str | None) -> str:
+    """A location in lower case letters and digits only, so spacing and punctuation do not matter."""
+    return re.sub(r"[^a-z0-9]+", "", (location or "").lower())
+
+
+# When an earlier copy of a reposted job was first seen: same source, company, title and place, and taken
+# down before this one appeared. Only career pages that list every job close their jobs, as elsewhere a job
+# can drop out of a fetch while it is still open.
+FIRST_COPY = """
+    SELECT MIN(earlier.first_seen) FROM jobs AS earlier
+    WHERE earlier.fingerprint = jobs.fingerprint AND earlier.source = jobs.source
+      AND earlier.closed_at IS NOT NULL AND earlier.last_seen < jobs.first_seen
+      AND place(earlier.location) = place(jobs.location)
+"""
+SELECT_JOBS = f"SELECT *, ({FIRST_COPY}) AS first_copy FROM jobs"
+
+
 class Store:
     def __init__(self, path: Path):
         path.parent.mkdir(parents=True, exist_ok=True)
         self.conn = sqlite3.connect(path)
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA foreign_keys = ON")
+        self.conn.create_function("place", 1, _place, deterministic=True)
         self._migrate()
 
     def __enter__(self):
@@ -190,23 +209,27 @@ class Store:
         values["posted_at"] = _to_datetime(row["posted_at"])
         values["remote"] = None if row["remote"] is None else bool(row["remote"])
         values["tags"] = json.loads(row["tags"])
+        first_seen = _to_datetime(row["first_seen"])
+        # Only jobs loaded with SELECT_JOBS know about earlier copies.
+        first_copy = _to_datetime(row["first_copy"]) if "first_copy" in row.keys() else None
         return Job(
             **values,
             id=row["id"],
             status=row["status"],
             status_at=_to_datetime(row["status_at"]),
             note=row["note"],
-            first_seen=_to_datetime(row["first_seen"]),
+            first_seen=first_seen,
             last_seen=_to_datetime(row["last_seen"]),
             closed_at=_to_datetime(row["closed_at"]),
+            listed_since=first_copy or first_seen,
         )
 
     def get_job(self, job_id: int) -> Job | None:
-        row = self.conn.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone()
+        row = self.conn.execute(f"{SELECT_JOBS} WHERE id = ?", (job_id,)).fetchone()
         return self._row_to_job(row) if row else None
 
     def find_jobs(self, statuses: Iterable[str] | None = None, seen_since: datetime | None = None) -> list[Job]:
-        query = "SELECT * FROM jobs WHERE 1 = 1"
+        query = f"{SELECT_JOBS} WHERE 1 = 1"
         params: list = []
         if statuses is not None:
             statuses = list(statuses)

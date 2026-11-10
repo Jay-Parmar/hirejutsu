@@ -4,6 +4,7 @@ import pytest
 
 from hirejutsu.models import Job, Profile
 from hirejutsu.ranking import RANKING_DEFAULTS, breakdown, rank
+from hirejutsu.store import Store
 
 NOW = datetime(2026, 10, 17, 9, 0, tzinfo=timezone.utc)
 PROFILE = Profile(skills=["python"])
@@ -20,6 +21,28 @@ def job(external_id, title="Engineer", company="Acme", description="python", **f
 
 def settings(**kwargs):
     return {**RANKING_DEFAULTS, **kwargs}
+
+
+def career_job(external_id, title="Backend Engineer", location="Pune, India", source="greenhouse"):
+    return Job(source, external_id, title, "Acme", f"https://acme.test/{external_id}", location=location)
+
+
+@pytest.fixture
+def store(tmp_path):
+    with Store(tmp_path / "test.db") as store:
+        yield store
+
+
+def take_down(store, job, seen, gone):
+    """Save a job first seen on day seen, which its board stopped listing on day gone."""
+    store.upsert_jobs([job], seen)
+    store.record_listings(job.source, {job.company: set()}, gone)
+
+
+def listed_since(store, job):
+    """When a job first seen 2 days ago counts as listed from."""
+    store.upsert_jobs([job], days_ago(2))
+    return next(found.listed_since for found in store.find_jobs() if found.key == job.key)
 
 
 def test_a_refreshed_post_date_does_not_make_a_job_new():
@@ -66,6 +89,45 @@ def test_a_repost_is_as_old_as_its_first_copy():
     assert rank([repost], PROFILE, settings(max_age_days=14), now=NOW) == []
     result = breakdown(repost, [], PROFILE, settings(max_age_days=14), now=NOW)
     assert ("max_age_days", "reposted, first seen 40 days ago") in result.checks
+
+
+def test_a_job_posted_again_after_it_was_taken_down_is_a_repost(store):
+    take_down(store, career_job("1"), days_ago(40), days_ago(3))
+    assert listed_since(store, career_job("2")) == days_ago(40)
+    reposted = next(found for found in store.find_jobs() if found.external_id == "2")
+    assert store.get_job(reposted.id).listed_since == days_ago(40)
+
+
+def test_a_job_counts_from_its_own_first_sighting_without_earlier_copies(store):
+    assert listed_since(store, career_job("1")) == days_ago(2)
+
+
+@pytest.mark.parametrize("earlier", [
+    career_job("1", location="Mumbai, India"),
+    career_job("1", title="Frontend Engineer"),
+    career_job("1", source="lever"),
+])
+def test_other_jobs_taken_down_are_not_earlier_copies(store, earlier):
+    take_down(store, earlier, days_ago(40), days_ago(3))
+    assert listed_since(store, career_job("2")) == days_ago(2)
+
+
+def test_places_are_compared_without_case_or_punctuation(store):
+    take_down(store, career_job("1", location="pune,  INDIA"), days_ago(40), days_ago(3))
+    assert listed_since(store, career_job("2", location="Pune - India")) == days_ago(40)
+
+
+def test_jobs_never_taken_down_are_not_earlier_copies(store):
+    store.upsert_jobs([career_job("1")], days_ago(40))
+    assert listed_since(store, career_job("2")) == days_ago(2)
+
+
+def test_two_openings_listed_at_the_same_time_are_not_copies(store):
+    store.upsert_jobs([career_job("1")], days_ago(40))
+    store.upsert_jobs([career_job("2")], days_ago(2))
+    store.record_listings("greenhouse", {"Acme": {"greenhouse:1", "greenhouse:2"}}, days_ago(2))
+    store.record_listings("greenhouse", {"Acme": {"greenhouse:2"}}, days_ago(1))
+    assert next(found.listed_since for found in store.find_jobs() if found.external_id == "2") == days_ago(2)
 
 
 @pytest.mark.parametrize("title", [
