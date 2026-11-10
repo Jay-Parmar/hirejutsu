@@ -94,6 +94,8 @@ Settings worth checking first:
 - `profile.locations`: where you can work, like `[remote, Bengaluru]`.
 - `ranking.remote_from`: places that include you, like `[India, APAC, Asia]`, so remote jobs open
   only to other countries are skipped.
+- `ranking.languages`: the languages you speak, like `[English, Hindi]`, so jobs that require
+  another one are skipped.
 - `ranking.prefer_remote`: set to `true` to give eligible remote jobs more location points than
   jobs in your preferred cities. Include `remote` in `profile.locations` to use it.
 
