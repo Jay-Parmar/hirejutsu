@@ -223,6 +223,7 @@ def test_markdown_lists_who_you_know_at_each_pick_with_a_message():
     assert ("### Priya Sharma, SDE 2\n"
             "LinkedIn connection | [Profile](https://www.linkedin.com/in/priya-sharma-1a2b3c)\n") in text
     assert "```\nHi Priya,\n\nI hope you are doing well.\n" in text
+    assert 'After asking: `hirejutsu referrals asked 12 "Priya Sharma"`' in text
     assert "Write email" not in text
 
 
@@ -255,6 +256,8 @@ def test_html_page_shows_who_you_know_with_a_message_to_copy():
     text = html.escape(found.asks[0].text)
     assert f'<pre class="draft">{text}</pre>' in page
     assert f'<button type="button" data-copy="{text}">Copy message</button>' in page
+    command = "hirejutsu referrals asked 12 &quot;Priya Sharma&quot;"
+    assert f'<code>{command}</code><button type="button" data-copy="{command}">Copy</button>' in page
     assert "mailto:" not in page
 
 

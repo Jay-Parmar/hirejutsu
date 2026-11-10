@@ -99,3 +99,29 @@ def test_a_mistake_in_people_yaml_is_an_error(home, capsys):
     save_picks(home, DAY, RAZORPAY)
     assert run(home, "--day", "2026-11-10") == 2
     assert "needs a name and company" in capsys.readouterr().out
+
+
+def notes(home, job_id):
+    with Store(home / "hirejutsu.db") as store:
+        return [note for _, _, note in store.history(job_id)]
+
+
+def test_asked_notes_who_you_asked_for_a_referral(home, capsys):
+    save_picks(home, DAY, RAZORPAY)
+    assert run(home, "asked", "1", "Priya Sharma") == 0
+    assert ("Noted that you asked Priya Sharma for a referral for job 1: Backend Engineer at Razorpay Software Private "
+            "Limited") in capsys.readouterr().out
+    assert notes(home, 1) == ["Asked Priya Sharma for a referral"]
+    with Store(home / "hirejutsu.db") as store:
+        assert store.get_job(1).status == "new"
+
+
+def test_asked_takes_todays_pick_numbers_and_a_name_without_quotes(home):
+    save_picks(home, datetime.now().astimezone().date(), INITECH, RAZORPAY)
+    assert run(home, "asked", "-t", "2", "Priya", "Sharma") == 0
+    assert notes(home, 2) == ["Asked Priya Sharma for a referral"]
+
+
+def test_asked_for_an_unknown_job(home, capsys):
+    assert run(home, "asked", "99", "Priya Sharma") == 1
+    assert "No job with id 99" in capsys.readouterr().out

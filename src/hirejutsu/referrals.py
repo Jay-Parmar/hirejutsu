@@ -199,6 +199,14 @@ def subject(job: Job) -> str:
     return f"Referral for the {role(job)} at {job.company}"
 
 
+def asked_note(name: str) -> str:
+    return f"Asked {name} for a referral"
+
+
+def asked_command(job: Job, person: Referrer) -> str:
+    return f'hirejutsu referrals asked {job.id} "{person.name}"'
+
+
 def who(person: Referrer) -> str:
     return f"{person.name}, {person.position}" if person.position else person.name
 
@@ -220,6 +228,7 @@ def markdown(leads: list[Lead], day: date) -> str:
             lines += ["", "```", ask.text, "```", ""]
             if person.email:
                 lines += [f"[Write email]({mailto(person.email, subject(job), ask.text)})", ""]
+            lines += [f"After asking: `{asked_command(job, person)}`", ""]
     return "\n".join(lines)
 
 
@@ -278,8 +287,10 @@ def _ask_html(job: Job, ask: Ask) -> str:
     email = ""
     if person.email:
         email = f'\n<a class="open" href="{escape(mailto(person.email, subject(job), ask.text))}">Write email</a>'
+    command = escape(asked_command(job, person))
     return f"""<div class="person">
 <h3>{name}{position}</h3>{how}
 <pre class="draft">{draft}</pre>
-<p class="actions"><button type="button" data-copy="{draft}">Copy message</button>{email}</p>
+<p class="actions"><button type="button" data-copy="{draft}">Copy message</button>{email}
+<span class="command"><code>{command}</code><button type="button" data-copy="{command}">Copy</button></span></p>
 </div>"""
