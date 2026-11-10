@@ -11,10 +11,12 @@ import yaml
 from .applicant import text
 from .config import Config
 from .errors import ConfigError
+from .models import Match
 
 REFERRALS_DEFAULTS = {
     "connections": "Connections.csv",
     "people": "people.yaml",
+    "boost": 0.1,
 }
 # Words that say what kind of company it is rather than which one, so "Razorpay Software Private
 # Limited" is the same company as "Razorpay".
@@ -98,9 +100,10 @@ def same_company(one: str, other: str) -> bool:
 
 
 class Network:
-    """The people you know, by company."""
+    """The people you know, by company, and how much knowing someone there adds to a job's score."""
 
-    def __init__(self, people: list[Referrer]):
+    def __init__(self, people: list[Referrer], boost: float = 0.0):
+        self.boost = boost
         self.companies: dict[str, list[Referrer]] = {}
         for person in people:
             key = company_key(person.company)
@@ -115,9 +118,28 @@ class Network:
         """The people you know at the company."""
         return self.companies.get(company_key(company), [])
 
+    def rerank(self, matches: list[Match]) -> list[Match]:
+        """The matches best first, after jobs where you know someone get the boost."""
+        return sorted((self._boosted(match) for match in matches), key=lambda match: match.score, reverse=True)
+
+    def _boosted(self, match: Match) -> Match:
+        people = self.at(match.job.company)
+        if not people:
+            return match
+        score = min(1.0, match.score + self.boost)
+        return Match(match.job, round(score, 3), [known_reason(people), *match.reasons])
+
+
+def known_reason(people: list[Referrer]) -> str:
+    """Like "You know Priya Sharma (SDE 2) here", or "You know 3 people here"."""
+    if len(people) > 1:
+        return f"You know {len(people)} people here"
+    person = people[0]
+    return f"You know {person.name} ({person.position}) here" if person.position else f"You know {person.name} here"
+
 
 def load_network(config: Config) -> Network:
     """Everyone in people.yaml, then your connections in Connections.csv. Missing files mean nobody."""
     settings = config.section("referrals", REFERRALS_DEFAULTS)
     people = read_people(config.path(settings["people"]))
-    return Network(people + read_connections(config.path(settings["connections"])))
+    return Network(people + read_connections(config.path(settings["connections"])), settings["boost"])

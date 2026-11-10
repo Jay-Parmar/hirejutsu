@@ -3,10 +3,12 @@ from fakes import FIXTURES, fixture
 
 from hirejutsu.config import Config
 from hirejutsu.errors import ConfigError
+from hirejutsu.models import Job, Match
 from hirejutsu.referrals import Network, Referrer, load_network, read_connections, read_people, same_company
 
 PRIYA = Referrer("Priya Sharma", "Razorpay", "SDE 2", "https://www.linkedin.com/in/priya-sharma-1a2b3c",
                  how="LinkedIn connection")
+SKILLS = "Skills: Python, Django (2 of 9)"
 PEOPLE = """\
 - name: Rahul Verma
   company: Razorpay
@@ -133,3 +135,38 @@ def test_without_the_files_you_know_nobody(tmp_path):
     known = load_network(Config({}, tmp_path))
     assert not known
     assert known.at("Razorpay") == []
+
+
+def match(company, score):
+    return Match(Job("greenhouse", company, "Backend Engineer", company, f"https://x/{company}"), score, [SKILLS])
+
+
+def test_jobs_where_you_know_someone_move_up_and_say_so_first():
+    ranked = Network([PRIYA], boost=0.1).rerank([match("Globex", 0.7), match("Razorpay Software", 0.65)])
+    assert [(found.job.company, found.score) for found in ranked] == [("Razorpay Software", 0.75), ("Globex", 0.7)]
+    assert ranked[0].reasons == ["You know Priya Sharma (SDE 2) here", SKILLS]
+    assert ranked[1].reasons == [SKILLS]
+
+
+def test_the_boost_keeps_scores_at_most_1():
+    assert Network([PRIYA], boost=0.5).rerank([match("Razorpay", 0.8)])[0].score == 1
+
+
+@pytest.mark.parametrize("people, reason", [
+    ([Referrer("Rahul Verma", "Razorpay")], "You know Rahul Verma here"),
+    ([PRIYA, Referrer("Rahul Verma", "Razorpay"), Referrer("Anita Rao", "Razorpay")], "You know 3 people here"),
+])
+def test_the_reason_names_one_person_or_counts_them(people, reason):
+    assert Network(people).rerank([match("Razorpay", 0.5)])[0].reasons[0] == reason
+
+
+def test_without_anyone_you_know_the_matches_stay_as_they_were():
+    matches = [match("Globex", 0.7), match("Initech", 0.6)]
+    assert Network([], boost=0.1).rerank(matches) == matches
+
+
+def test_the_boost_comes_from_the_config(tmp_path):
+    write(tmp_path / "people.yaml", PEOPLE)
+    assert load_network(Config({}, tmp_path)).rerank([match("Razorpay", 0.5)])[0].score == 0.6
+    config = Config({"referrals": {"boost": 0.25}}, tmp_path)
+    assert load_network(config).rerank([match("Razorpay", 0.5)])[0].score == 0.75
