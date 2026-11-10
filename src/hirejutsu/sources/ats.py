@@ -52,14 +52,15 @@ def tags(*values) -> list[str]:
 
 
 def board_listings(boards: list[Company], results: list) -> dict[str, set[str]]:
-    """The keys of every job listed under each board name, leaving out names shared with a board that failed."""
-    listings, failed = {}, set()
+    """The keys of every job listed under each board name, leaving out names of boards that failed or were empty."""
+    listings, unsure = {}, set()
     for board, result in zip(boards, results):
-        if isinstance(result, Exception):
-            failed.add(board.name)
+        # An empty list can be a hiccup, and a wrong "Posting closed" is worse than a missed one.
+        if isinstance(result, Exception) or not result:
+            unsure.add(board.name)
         else:
             listings.setdefault(board.name, set()).update(job.key for job in result)
-    return {name: keys for name, keys in listings.items() if name and name not in failed}
+    return {name: keys for name, keys in listings.items() if name and name not in unsure}
 
 
 class AtsSource(Source):

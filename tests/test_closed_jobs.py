@@ -69,13 +69,13 @@ class Listed:
         return self.jobs
 
 
-class Emptied(Source):
-    """A source whose one board, Acme's, loaded and lists no jobs."""
+class Replaced(Source):
+    """A source whose one board, Acme's, now lists only job 9, which is not wanted."""
 
     name = "boards"
 
     def fetch(self):
-        self.listings = {"Acme": set()}
+        self.listings = {"Acme": {"boards:9"}}
         return []
 
 
@@ -95,6 +95,18 @@ def test_boards_that_failed_are_left_out_with_their_name(tmp_path):
         ACME: [posting(1)],
         Company("boards", "beta", "Beta"): requests.ConnectionError("no network"),
         Company("boards", "beta-eu", "Beta"): [posting(2, company="Beta")],
+    }
+    source = Boards(tmp_path, pages)
+    source.fetch()
+    assert source.listings == {"Acme": {"boards:1"}}
+
+
+def test_boards_that_list_no_jobs_are_left_out_with_their_name(tmp_path):
+    pages = {
+        ACME: [posting(1)],
+        Company("boards", "beta", "Beta"): [],
+        Company("boards", "beta-eu", "Beta"): [posting(2, company="Beta")],
+        Company("boards", "gamma", "Gamma"): [],
     }
     source = Boards(tmp_path, pages)
     source.fetch()
@@ -201,9 +213,9 @@ def test_closed_jobs_are_never_picked(store):
 
 
 @pytest.fixture
-def emptied(tmp_path, monkeypatch):
-    """A data folder with a job applied to 12 days ago and a new one, whose board now lists nothing."""
-    monkeypatch.setattr(sources, "SOURCES", {"boards": Emptied})
+def replaced(tmp_path, monkeypatch):
+    """A data folder with a job applied to 12 days ago and a new one, both gone from their board."""
+    monkeypatch.setattr(sources, "SOURCES", {"boards": Replaced})
     monkeypatch.setattr(sources.pkgutil, "iter_modules", lambda path: [])
     now = datetime.now(timezone.utc)
     with Store(tmp_path / "hirejutsu.db") as store:
@@ -212,17 +224,17 @@ def emptied(tmp_path, monkeypatch):
     return tmp_path
 
 
-def test_fetch_names_tracked_jobs_that_were_taken_down(emptied, capsys):
-    assert main(["--home", str(emptied), "fetch"]) == 0
+def test_fetch_names_tracked_jobs_that_were_taken_down(replaced, capsys):
+    assert main(["--home", str(replaced), "fetch"]) == 0
     out = capsys.readouterr().out
     assert "Taken down: Backend Engineer at Acme (applied 12 days ago)" in out
     assert "Data Engineer" not in out
 
 
-def test_show_gives_the_date_a_posting_was_taken_down(emptied, capsys):
-    main(["--home", str(emptied), "fetch"])
+def test_show_gives_the_date_a_posting_was_taken_down(replaced, capsys):
+    main(["--home", str(replaced), "fetch"])
     capsys.readouterr()
-    assert main(["--home", str(emptied), "show", "1"]) == 0
+    assert main(["--home", str(replaced), "show", "1"]) == 0
     out = capsys.readouterr().out
     closed = next(line for line in out.splitlines() if line.startswith("Closed"))
     assert datetime.now().astimezone().strftime("%Y-%m-%d") in closed
