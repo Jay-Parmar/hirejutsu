@@ -48,7 +48,7 @@ CHOICE = re.compile(r"\bor\b|/", re.IGNORECASE)
 NOTICE = re.compile(
     r"notice period|(?<!privacy )notice\s*:|\bnp\s*:|joining\s*(?:time|date)?\s*:|joiners?\b|"
     r"\bjoin(?:ing)?\s+(?:with)?in\b|\bjoin\w*\s+immediately|immediate(?:ly)?\s+join|"
-    r"\b(?:days?|weeks?|months?)'?\s+(?:of\s+)?notice"
+    r"\b(?:days?|weeks?|months?)'?\s+(?:of\s+|or\s+less(?:er)?\s+)?notice"
 )
 # Words that make a notice period a wish rather than a limit, as in "immediate joiners preferred".
 WISH = re.compile(

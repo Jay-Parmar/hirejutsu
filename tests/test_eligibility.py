@@ -108,6 +108,7 @@ def test_jobs_without_languages_are_fine():
     ("Candidates who can join within 15 days", 15),
     ("Max 30 days notice", 30),
     ("Notice period: 15 days or less", 15),
+    ("Candidates with 15 days or less notice", 15),
     ("Notice Period: Immediate to 30 days", 30),
     ("Immediate joiners or 15 days notice", 15),
     ("Can join within a month.", 30),
