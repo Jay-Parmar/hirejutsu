@@ -770,6 +770,7 @@ ai:
 | `sources`, `fetch`, `companies` | list sources, download jobs, manage company career pages |
 | `run`, `today`, `top` | pick today's jobs, show them again, rank without recording |
 | `explain <id>` | show how one job scored |
+| `fit <id>` | show which of a job's skills your resume shows and which version of it fits best |
 | `report` | rebuild a day's report files |
 | `review`, `applied`, `skip`, `save`, `status`, `note` | record what you did with a job |
 | `show`, `open`, `list`, `stats`, `export` | look back at tracked jobs |
