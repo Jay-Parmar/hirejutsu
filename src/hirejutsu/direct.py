@@ -3,7 +3,7 @@
 from datetime import datetime
 from urllib.parse import quote
 
-from .companies import ATSES, Company, load_companies, same_company, workday_url
+from .companies import ATSES, Company, detect, find_boards, load_companies, same_company, workday_url
 from .config import Config
 from .models import Job, Match, Profile
 from .ranking import rank
@@ -43,7 +43,7 @@ def _pointed(match: Match, copies: dict[str, Job], companies: list[Company]) -> 
     if job.fingerprint in copies:
         # The copy keeps the score and reasons that got the job picked.
         return Match(copies[job.fingerprint], match.score, match.reasons)
-    board = listed_board(job, companies)
+    board = listed_board(job, companies) or named_board(job)
     if not board:
         return match
     return Match(job, match.score, [f"Apply on {job.company}'s careers page: {careers_page(board)}", *match.reasons])
@@ -64,6 +64,13 @@ def career_copies(matches: list[Match], jobs: list[Job], profile: Profile, setti
 def listed_board(job: Job, companies: list[Company]) -> Company | None:
     """The board of the job's company in the companies list, ignoring case and endings like Inc."""
     return next((company for company in companies if same_company(job.company, company.name)), None)
+
+
+def named_board(job: Job) -> Company | None:
+    """The board the job's link is on, or else the only one its description links to."""
+    found = detect(job.url)
+    boards = {found} if found else find_boards(job.description)
+    return Company(*boards.pop()) if len(boards) == 1 else None
 
 
 def careers_page(company: Company) -> str:

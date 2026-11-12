@@ -92,3 +92,19 @@ def test_a_board_you_removed_is_not_linked(tmp_path):
     (tmp_path / "companies.yaml").write_text("removed:\n  - greenhouse:stripe\n", encoding="utf-8")
     pick = Match(job("remoteok", company="Stripe"), 0.8)
     assert pointed(tmp_path, [pick]) == [pick]
+
+
+def test_a_pick_whose_link_is_on_a_careers_page_leads_with_that_page(tmp_path):
+    pick = Match(job("himalayas", url="https://jobs.lever.co/acme/0b5a6c1e"), 0.8)
+    assert pointed(tmp_path, [pick])[0].reasons == ["Apply on Acme's careers page: https://jobs.lever.co/acme"]
+
+
+def test_a_careers_page_named_in_the_description_is_linked(tmp_path):
+    pick = Match(job("linkedin", description="Python. Apply at https://acme.recruitee.com/o/python-engineer."), 0.8)
+    assert pointed(tmp_path, [pick])[0].reasons == ["Apply on Acme's careers page: https://acme.recruitee.com"]
+
+
+def test_a_description_that_names_two_boards_is_not_linked(tmp_path):
+    text = "Python. See https://jobs.lever.co/acme and https://job-boards.greenhouse.io/globex"
+    pick = Match(job("linkedin", description=text), 0.8)
+    assert pointed(tmp_path, [pick]) == [pick]
