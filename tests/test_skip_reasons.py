@@ -181,3 +181,16 @@ def test_companies_left_out_already_are_not_suggested_again():
     settings = {**RANKING_DEFAULTS, "exclude_companies": ["initech"]}
     assert suggestion("bad company", jobs, settings) == "try ranking.exclude_companies: [Acme]"
     assert suggestion("initech", skipped(company="Initech"), settings) == ""
+
+
+@pytest.mark.parametrize("reason", ["php", "react", ".net", "manual testing"])
+def test_a_skill_suggests_exclude_keywords(reason):
+    assert suggestion(reason, skipped(), RANKING_DEFAULTS) == f"try ranking.exclude_keywords: [{reason}]"
+
+
+def test_a_skill_left_out_already_is_not_suggested_again():
+    assert suggestion("php", skipped(), {**RANKING_DEFAULTS, "exclude_keywords": ["PHP"]}) == ""
+
+
+def test_an_unclear_reason_gets_no_suggestion():
+    assert suggestion("boring", skipped(), RANKING_DEFAULTS) == ""

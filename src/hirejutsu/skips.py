@@ -8,6 +8,7 @@ import yaml
 from .models import Job
 from .ranking import RANKING_DEFAULTS, has_term
 from .referrals import same_company
+from .resume import skill_terms
 from .store import Store
 
 # The note that says why you skipped a job, as skipped_note writes it.
@@ -58,6 +59,10 @@ def suggestion(reason: str, jobs: list[Job], ranking: dict) -> str:
     if COMPANY.search(reason) or all(same_company(reason, job.company) for job in jobs):
         names = dict.fromkeys(job.company for job in jobs if not excluded(job.company, ranking["exclude_companies"]))
         return f"try ranking.exclude_companies: {flow(names)}" if names else ""
+    # A reason that is a skill, like "php", names a technology.
+    skill = any(term.lower() == reason for term, _, _ in skill_terms())
+    if skill and not excluded(reason, ranking["exclude_keywords"]):
+        return f"try ranking.exclude_keywords: {flow([reason])}"
     return ""
 
 
