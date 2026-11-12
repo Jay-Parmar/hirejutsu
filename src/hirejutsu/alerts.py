@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from . import fit, referrals
+from . import fit, learning, referrals
 from .companies import ATSES, read_starred, same_company
 from .config import Config
 from .daily import candidates, pick_more, rank_all, ranking_settings
@@ -39,7 +39,8 @@ def pick_alerts(store: Store, config: Config, profile: Profile, now: datetime, s
     alerts = load_settings(config)
     # Jobs where you know someone move up here too, as they do in the daily picks.
     network = referrals.load_network(config, strict=False)
-    ranked = network.rerank(rank_all(candidates(store, now), profile, settings, now))
+    lessons = learning.load_lessons(store, config, now)
+    ranked = lessons.rerank(network.rerank(rank_all(candidates(store, now), profile, settings, now)))
     needed = score_needed(ranked, settings, alerts)
     starred = read_starred(config.home)
     alerted = store.alerted_job_ids()

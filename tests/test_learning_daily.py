@@ -2,6 +2,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from hirejutsu.alerts import pick_alerts
 from hirejutsu.config import Config
 from hirejutsu.daily import candidates, pick_today, ranking_settings
 from hirejutsu.models import Job, Profile
@@ -72,3 +73,13 @@ def test_the_picks_stay_the_same_until_there_is_enough_to_learn_from(store, tmp_
     expected = rank(candidates(store, NOW), PROFILE, ranking_settings(config), NOW)
     assert len(expected) == 4
     assert pick_today(store, config, PROFILE, NOW) == expected
+
+
+@pytest.mark.parametrize("enabled, alerted", [(True, []), (False, ["new"])])
+def test_alerts_learn_from_your_applications_like_the_daily_picks(store, tmp_path, enabled, alerted):
+    apply(store, "Globex", 3)
+    store.upsert_jobs([job("old1", "Initech", "python django"), job("old2", "Hooli", "python django")],
+                      NOW - timedelta(hours=3))
+    store.upsert_jobs([job("new", "Globex", "python django")], NOW)
+    config = Config({"ranking": {"top": 2}, "learning": {"enabled": enabled}}, tmp_path)
+    assert picked(pick_alerts(store, config, PROFILE, NOW, since=NOW)) == alerted
