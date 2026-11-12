@@ -1,5 +1,6 @@
 """The bullet bank: your resume as true lines to pick from, kept in resume.yaml in the data folder."""
 
+import json
 import re
 from dataclasses import dataclass, field, fields
 from pathlib import Path
@@ -331,3 +332,68 @@ def _is_title(part: str) -> bool:
     """True for a short, capitalized part with a job title word, like "Senior Engineer"."""
     word = TITLE_WORDS.search(part)
     return bool(word) and word.group()[0].isupper() and part[0].isupper() and len(part.split()) <= 6
+
+
+def starter_text(bank: Bank, left: list[str]) -> str:
+    """The bank as a resume.yaml that explains itself, with the lines that fit nowhere as comments at the end."""
+    lines = [
+        '# Your resume as a bank of true lines to pick from. For each job, "hirejutsu tailor <id>" puts',
+        "# the ones that fit it best on one page. It never changes your words or adds any. Your name and",
+        "# contact details come from applicant.yaml.",
+        "",
+        "# Lines to open the resume with. Each resume gets the one that names most of the job's skills.",
+        "summaries:" + ("" if bank.summaries else " []"),
+        *(f"  - {_quoted(line)}" for line in bank.summaries),
+        "",
+        "# Your skills by group. The skills the job names go first in each group.",
+        *_skill_lines(bank.skills),
+        "",
+        "# Your jobs, newest first. Leave end empty for your current job. A bullet can have tags, words",
+        "# that count when matching a job but are never printed:",
+        '#   - text: "Cut query times by 40%."',
+        "#     tags: [PostgreSQL, performance]",
+        *_section_lines("work", bank.work, ROLE_FIELDS),
+        "",
+        "# A project goes on a resume when it shows skills of the job that your jobs don't, like",
+        '#   - name: "Streamer"',
+        '#     link: "https://github.com/you/streamer"',
+        '#     bullets: ["Streams card payments through Kafka."]',
+        *_section_lines("projects", bank.projects, PROJECT_FIELDS),
+        "",
+        "# Your schools, written as in applicant.yaml.",
+        *_section_lines("education", bank.education, SCHOOL_FIELDS),
+    ]
+    if left:
+        lines += ["", "# Lines from your resume that fit none of the sections above. Move any you want into them."]
+        lines += [f"# {line}" for line in left]
+    return "\n".join(lines) + "\n"
+
+
+def _skill_lines(skills: dict[str, list[str]]) -> list[str]:
+    if not skills:
+        return ["skills: {}"]
+    if list(skills) == [""]:
+        return [f"skills: {_quoted(skills[''])}"]
+    return ["skills:", *(f"  {_quoted(group)}: {_quoted(names)}" for group, names in skills.items())]
+
+
+def _section_lines(key: str, entries: list, names: tuple) -> list[str]:
+    """A list section with each setting of each entry, empty ones too, so you see what you can fill in."""
+    if not entries:
+        return [f"{key}: []"]
+    lines = [f"{key}:"]
+    for entry in entries:
+        for number, name in enumerate(names):
+            start = "  - " if number == 0 else "    "
+            value = getattr(entry, name)
+            if name == "bullets":
+                lines.append(f"{start}bullets:" + ("" if value else " []"))
+                lines += [f"      - {_quoted(bullet.text)}" for bullet in value]
+            else:
+                lines.append(f"{start}{name}: {_quoted(value)}" if value else f"{start}{name}:")
+    return lines
+
+
+def _quoted(value) -> str:
+    """A value written so that YAML reads back exactly the same text, colons and all."""
+    return json.dumps(value, ensure_ascii=False)

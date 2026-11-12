@@ -1,7 +1,7 @@
 from fakes import fixture
 
 from hirejutsu.applicant import School
-from hirejutsu.bank import Bullet, Project, Role, from_resume
+from hirejutsu.bank import Bank, Bullet, Project, Role, from_resume, load_bank, starter_text
 
 
 def test_the_summary_and_skills_of_a_resume_go_to_the_bank():
@@ -121,3 +121,27 @@ def test_a_school_with_a_grade_and_one_year():
 def test_lines_under_headings_the_bank_has_no_place_for_are_left_over():
     _, left = from_resume("Asha Rao\nasha@example.com\nCERTIFICATIONS\nAWS Certified Developer, 2023\nAwards:\n- Hackathon winner")
     assert left == ["AWS Certified Developer, 2023", "- Hackathon winner"]
+
+
+def write_starter(tmp_path, bank, left=()):
+    path = tmp_path / "resume.yaml"
+    path.write_text(starter_text(bank, list(left)), encoding="utf-8")
+    return path
+
+
+def test_the_starter_file_reads_back_as_the_same_bank(tmp_path):
+    bank, left = from_resume(fixture("resume_sample.txt"))
+    assert load_bank(write_starter(tmp_path, bank, left)) == bank
+
+
+def test_the_starter_file_explains_itself_and_keeps_what_fits_nowhere_as_comments(tmp_path):
+    bank, left = from_resume("Projects\nStreamer | github.com/asha/streamer\n- Streams events: fast.\nAwards\n- Hackathon")
+    path = write_starter(tmp_path, bank, left)
+    text = path.read_text(encoding="utf-8")
+    assert text.startswith("# Your resume as a bank of true lines to pick from.")
+    assert text.endswith("\n# - Hackathon\n")
+    assert load_bank(path) == bank
+
+
+def test_a_starter_file_without_anything_found_is_an_empty_bank(tmp_path):
+    assert load_bank(write_starter(tmp_path, Bank())) == Bank()
