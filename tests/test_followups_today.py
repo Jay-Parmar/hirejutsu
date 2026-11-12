@@ -1,8 +1,9 @@
 from datetime import date
 
+from hirejutsu.config import Config
 from hirejutsu.models import Job, Match
 from hirejutsu.notify import picks_message
-from hirejutsu.report import html_page, markdown
+from hirejutsu.report import html_page, markdown, write_reports
 
 DAY = date(2026, 11, 12)
 PICK = Match(Job("greenhouse", "1", "Backend Engineer", "Acme", "https://acme.com/jobs/1", id=12), 0.5)
@@ -68,3 +69,10 @@ def test_the_message_has_no_today_part_with_nothing_to_do():
     message = picks_message([PICK], DAY, [], todo=[])
     assert message.text.startswith("1. Backend Engineer at Acme")
     assert "Today" not in message.html
+
+
+def test_the_saved_report_files_start_with_what_to_do_today(tmp_path):
+    md, page = write_reports([PICK], Config({}, tmp_path), DAY, TODO)
+    assert md.read_text(encoding="utf-8").startswith(
+        "# Job picks for 2026-11-12\n\n## Today\n\n- Apply to 1 pick: #1\n")
+    assert '<section class="today">' in page.read_text(encoding="utf-8")

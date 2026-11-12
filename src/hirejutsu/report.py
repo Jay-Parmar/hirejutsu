@@ -215,22 +215,23 @@ def json_text(matches: list[Match]) -> str:
     return json.dumps(rows, indent=2, ensure_ascii=False) + "\n"
 
 
-def render(fmt: str, matches: list[Match], day: date) -> str:
+def render(fmt: str, matches: list[Match], day: date, todo: list[str] | None = None) -> str:
     if fmt == "html":
-        return html_page(matches, day)
+        return html_page(matches, day, todo)
     if fmt == "csv":
         return csv_text(matches)
     if fmt == "json":
         return json_text(matches)
-    return markdown(matches, day)
+    return markdown(matches, day, todo)
 
 
-def write_reports(matches: list[Match], config: Config, day: date) -> list[Path]:
+def write_reports(matches: list[Match], config: Config, day: date, todo: list[str] | None = None) -> list[Path]:
     """Save the day's picks in each configured format. Returns the files written."""
-    return save_reports(matches, config, day, report_settings(config)["formats"])
+    return save_reports(matches, config, day, report_settings(config)["formats"], todo)
 
 
-def save_reports(matches: list[Match], config: Config, day: date, formats: list[str]) -> list[Path]:
+def save_reports(matches: list[Match], config: Config, day: date, formats: list[str],
+                 todo: list[str] | None = None) -> list[Path]:
     """Save the day's picks in the given formats and delete old reports. Returns the files written."""
     folder = config.reports_dir
     folder.mkdir(parents=True, exist_ok=True)
@@ -238,7 +239,7 @@ def save_reports(matches: list[Match], config: Config, day: date, formats: list[
     for fmt in formats:
         path = folder / f"{day.isoformat()}.{fmt}"
         # Excel only reads a CSV file as UTF-8 when it starts with a byte order mark.
-        path.write_text(render(fmt, matches, day), encoding="utf-8-sig" if fmt == "csv" else "utf-8")
+        path.write_text(render(fmt, matches, day, todo), encoding="utf-8-sig" if fmt == "csv" else "utf-8")
         paths.append(path)
     prune_reports(folder, day, report_settings(config)["keep_days"])
     return paths
