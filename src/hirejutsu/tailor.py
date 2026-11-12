@@ -8,14 +8,17 @@ from collections import Counter
 from dataclasses import dataclass
 from functools import cache
 
+from .applicant import Applicant, School
 from .bank import Bank, Bullet, Project, Role
 from .models import Job
 from .ranking import STOPWORDS, WORD, has_term
-from .resume import UNTIL_NOW, find_skills, skill_terms, spellings, term_pattern
+from .resume import MONTHS, UNTIL_NOW, find_skills, skill_terms, spellings, term_pattern
 
 # Most bullets the newest job keeps, then the next ones. Every older job keeps the last number.
 KEEP = (6, 4, 3, 2)
 PROJECT_KEEP = 2
+# How each kind of paragraph starts in the Markdown copy.
+MARKS = {"name": "# ", "heading": "## ", "entry": "### ", "bullet": "- "}
 
 
 @dataclass
@@ -41,20 +44,32 @@ class Resume:
 
     job: Job
     wanted: Wanted
+    applicant: Applicant
     summary: str
     skills: dict[str, list[str]]
     roles: list[Role]
     projects: list[Project]
     picks: list[Pick]
+    education: list[School]
 
 
-def resume_for(job: Job, bank: Bank) -> Resume:
+@dataclass
+class Block:
+    """A paragraph of the resume. head is its bold start, if it has one."""
+
+    kind: str
+    text: str
+    head: str = ""
+
+
+def resume_for(job: Job, bank: Bank, applicant: Applicant) -> Resume:
     """A resume for the job from your bank: the bullets and summary that fit it best, and its skills first."""
     want = wanted(job, bank)
     roles = by_date(bank.work)
     picks = role_picks(roles, want)
     picks += project_picks(bank.projects, len(roles), picks, want)
-    return Resume(job, want, summary(bank, want), skill_groups(bank, want), roles, bank.projects, picks)
+    return Resume(job, want, applicant, summary(bank, want), skill_groups(bank, want), roles, bank.projects, picks,
+                  bank.education)
 
 
 def wanted(job: Job, bank: Bank) -> Wanted:
@@ -179,3 +194,93 @@ def _main_names() -> dict[str, str]:
 def _key(skill: str) -> str:
     """The same text for every spelling of a skill, like "postgresql" for Postgres."""
     return _main_names().get(skill.lower(), skill).lower()
+
+
+def blocks(resume: Resume) -> list[Block]:
+    """The resume as paragraphs: name, contact, summary, skills, experience, projects and education."""
+    found = [Block("name", resume.applicant.name)] if resume.applicant.name else []
+    details = contact(resume.applicant)
+    if details:
+        found.append(Block("contact", details))
+    if resume.summary:
+        found += [Block("heading", "Summary"), Block("text", resume.summary)]
+    if resume.skills:
+        found.append(Block("heading", "Skills"))
+        found += [_skills_block(group, skills) for group, skills in resume.skills.items()]
+    if resume.roles:
+        found.append(Block("heading", "Experience"))
+        for entry, role in enumerate(resume.roles):
+            found += [_role_block(role), *_bullet_blocks(resume, entry)]
+    projects = [(entry, project) for entry, project in enumerate(resume.projects, start=len(resume.roles))
+                if any(pick.entry == entry for pick in resume.picks)]
+    if projects:
+        found.append(Block("heading", "Projects"))
+        for entry, project in projects:
+            found += [Block("entry", " | ".join(_filled(project.name, project.link)), project.name),
+                      *_bullet_blocks(resume, entry)]
+    if resume.education:
+        found.append(Block("heading", "Education"))
+        found += [_school_block(school) for school in resume.education]
+    return found
+
+
+def contact(applicant: Applicant) -> str:
+    """Your city, email, phone and links on one line."""
+    place = ", ".join(_filled(applicant.address.get("city", ""), applicant.address.get("country", "")))
+    phone = " ".join(_filled(applicant.phone_code, applicant.phone)) if applicant.phone else ""
+    return " | ".join(_filled(place, applicant.email, phone, *applicant.links.values()))
+
+
+def _skills_block(group: str, skills: list[str]) -> Block:
+    """A line of skills, after the group name when the group has one."""
+    if not group:
+        return Block("text", ", ".join(skills))
+    return Block("text", f"{group}: {', '.join(skills)}", f"{group}:")
+
+
+def _role_block(role: Role) -> Block:
+    """The title, company, place and dates of a job. A job without an end date is one you have now."""
+    dates = _span(role.start, role.end or ("Present" if role.start else ""))
+    return Block("entry", " | ".join(_filled(role.title, role.company, role.location, dates)), role.title)
+
+
+def _bullet_blocks(resume: Resume, entry: int) -> list[Block]:
+    """The bullets picked for one job or project."""
+    return [Block("bullet", pick.bullet.text) for pick in resume.picks if pick.entry == entry]
+
+
+def _school_block(school: School) -> Block:
+    """The degree, school, years and grade of one school on a line."""
+    degree = ", ".join(_filled(school.degree, school.field_of_study))
+    parts = _filled(degree, school.school, _span(school.start, school.end), school.grade)
+    return Block("text", " | ".join(parts), parts[0])
+
+
+def _span(start: str, end: str) -> str:
+    """Dates as "start - end", or the one that is given."""
+    return " - ".join(_filled(_month_year(start), _month_year(end)))
+
+
+def _month_year(value: str) -> str:
+    """A date like 2021-04 as Apr 2021. Other dates stay as written."""
+    found = re.fullmatch(r"((?:19|20)\d\d)-(0?[1-9]|1[0-2])", value)
+    return f"{MONTHS[int(found.group(2)) - 1].title()} {found.group(1)}" if found else value
+
+
+def _filled(*parts: str) -> list[str]:
+    """The parts that are not empty."""
+    return [part for part in parts if part]
+
+
+def markdown(blocks: list[Block]) -> str:
+    """The resume as Markdown, with the same text."""
+    lines = []
+    for number, block in enumerate(blocks):
+        # The bullets of a job stay together. Everything else gets a blank line before it.
+        if number and (blocks[number - 1].kind, block.kind) != ("bullet", "bullet"):
+            lines.append("")
+        text = block.text
+        if block.head and block.kind == "text":
+            text = f"**{block.head}**{text[len(block.head):]}"
+        lines.append(MARKS.get(block.kind, "") + text)
+    return "\n".join(lines) + "\n"

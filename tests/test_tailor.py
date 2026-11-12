@@ -1,8 +1,13 @@
 from hirejutsu import tailor
+from hirejutsu.applicant import Applicant, School
 from hirejutsu.bank import Bank, Bullet, Project, Role
 from hirejutsu.models import Job
 
 PAYMENTS = "Build payment APIs in Python and Django on PostgreSQL. Payment reliability matters, and Kafka is a plus."
+ASHA = Applicant(
+    first_name="Asha", last_name="Rao", email="asha@example.com", phone="9876543210", phone_code="+91",
+    address={"city": "Pune", "country": "India"}, links={"linkedin": "https://www.linkedin.com/in/asha"},
+)
 
 
 def job(description="", title="Backend Engineer", company="Acme"):
@@ -93,7 +98,7 @@ def test_the_newest_job_keeps_the_most_bullets_wherever_the_bank_lists_it():
     bullets = [Bullet(f"Wrote Python service {m}.") for m in range(8)]
     bank = Bank(work=[Role("Engineer", start="2015", end="2018", bullets=bullets),
                       Role("Senior Engineer", start="2018", bullets=bullets)])
-    resume = tailor.resume_for(job(PAYMENTS), bank)
+    resume = tailor.resume_for(job(PAYMENTS), bank, Applicant())
     assert [role.title for role in resume.roles] == ["Senior Engineer", "Engineer"]
     assert [pick.entry for pick in resume.picks] == [0] * 6 + [1] * 4
 
@@ -109,9 +114,62 @@ def test_projects_are_added_only_for_skills_the_jobs_do_not_show():
             Project("Cache", bullets=[Bullet("Caches Kafka offsets.")]),
         ],
     )
-    resume = tailor.resume_for(job(PAYMENTS), bank)
+    resume = tailor.resume_for(job(PAYMENTS), bank, Applicant())
     assert [(pick.entry, pick.bullet.text) for pick in resume.picks] == [
         (0, "Built payment APIs in Python and Django."),
         (2, "Streams events through Kafka."),
         (2, "Keeps them in Postgres."),
     ]
+
+
+def test_the_resume_reads_top_to_bottom():
+    bank = Bank(
+        summaries=["Backend engineer who builds payment APIs in Python."],
+        skills={"Languages": ["Go", "Python"], "": ["Docker"]},
+        work=[
+            Role("Developer", "Globex", "", "2018", "2021", [Bullet("Wrote Django views.")]),
+            Role("Senior Engineer", "Acme Payments", "Pune", "2021-04", "", [Bullet("Built payment APIs in Python.")]),
+        ],
+        projects=[Project("Streamer", "https://github.com/asha/streamer", [Bullet("Streams events through Kafka.")])],
+        education=[School("University of Mumbai", "B.E.", "Computer Engineering", "2014", "2018")],
+    )
+    assert tailor.markdown(tailor.blocks(tailor.resume_for(job(PAYMENTS), bank, ASHA))) == """# Asha Rao
+
+Pune, India | asha@example.com | +91 9876543210 | https://www.linkedin.com/in/asha
+
+## Summary
+
+Backend engineer who builds payment APIs in Python.
+
+## Skills
+
+**Languages:** Python, Go
+
+Docker
+
+## Experience
+
+### Senior Engineer | Acme Payments | Pune | Apr 2021 - Present
+
+- Built payment APIs in Python.
+
+### Developer | Globex | 2018 - 2021
+
+- Wrote Django views.
+
+## Projects
+
+### Streamer | https://github.com/asha/streamer
+
+- Streams events through Kafka.
+
+## Education
+
+**B.E., Computer Engineering** | University of Mumbai | 2014 - 2018
+"""
+
+
+def test_a_job_without_bullets_is_listed_and_empty_sections_are_left_out():
+    bank = Bank(work=[Role("Engineer", "Acme")], projects=[Project("Blog", bullets=[Bullet("A blog.")])])
+    blocks = tailor.blocks(tailor.resume_for(job(PAYMENTS), bank, Applicant()))
+    assert [(block.kind, block.text) for block in blocks] == [("heading", "Experience"), ("entry", "Engineer | Acme")]
