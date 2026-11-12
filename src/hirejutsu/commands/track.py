@@ -15,6 +15,7 @@ from ..desktop import open_url
 from ..errors import HirejutsuError
 from ..learning import FEW, Application, Group, answer_days, by_channel, by_score, by_timing, load_applications
 from ..models import Job, Match
+from ..skips import skipped_note
 from ..store import STATUSES, Store
 
 DESCRIPTION_LINES = 40
@@ -36,6 +37,8 @@ def register(sub) -> None:
         parser = sub.add_parser(name, help=summary)
         add_ids(parser)
         parser.add_argument("--note", metavar="TEXT", help="a note to keep with the change")
+        if status == "skipped":
+            parser.add_argument("--reason", metavar="TEXT", help='why you skip them, like "too senior"')
         parser.set_defaults(func=mark, status=status)
 
     parser = sub.add_parser("status", help="set any status, like interview, offer or rejected")
@@ -129,8 +132,16 @@ def mark(app, args) -> int:
     jobs = named_jobs(app, args)
     for job in jobs:
         app.store.set_status(job.id, args.status, args.note)
+        # Only skip takes a reason.
+        note_reason(app.store, job.id, getattr(args, "reason", None))
         app.console.print(Text(f"Marked job {job.id} as {args.status}: {job.title} at {job.company}"))
     return 0 if len(jobs) == len(args.ids) else 1
+
+
+def note_reason(store: Store, job_id: int, reason: str | None) -> None:
+    """Keep why you skipped a job as a note, for stats to count. No reason, no note."""
+    if reason and reason.strip():
+        store.add_note(job_id, skipped_note(reason.strip()))
 
 
 def note(app, args) -> int:
