@@ -13,6 +13,7 @@ LEARNING_DEFAULTS = {
     "min_ignored": 3,
     "wait_days": 30,
     "penalty": 0.1,
+    "boost": 0.05,
 }
 # Statuses that mean you applied, and the ones among them that mean the company answered.
 APPLIED = ("applied", "interview", "offer", "rejected")
@@ -22,6 +23,8 @@ ANSWERS = ("interview", "offer", "rejected")
 NOTE_DAYS = 3
 # Fewer applications than this are too few to tell anything from their answer rate.
 FEW = 5
+# Career pages and job boards each need this many applications before their answer rates move the picks.
+CHANNEL_MIN = 10
 CAREER_PAGE = "career page"
 JOB_BOARD = "job board"
 # How soon after a job was posted you applied: the most days of each band, and its name.
@@ -172,13 +175,15 @@ def answer_days(applications: list[Application]) -> list[int]:
 class Lessons:
     """What your applications so far say about the picks, and the score changes that come with it."""
 
-    def __init__(self, settings: dict, ignored: dict[str, int] | None = None):
+    def __init__(self, settings: dict, ignored: dict[str, int] | None = None, better: tuple[str, str] | None = None):
         self.settings = settings
         # How many applications went unanswered, by company key, at companies that answered none.
         self.ignored = ignored or {}
+        # The channel that answers you more often and the reason to show for it, or None.
+        self.better = better
 
     def __bool__(self) -> bool:
-        return bool(self.ignored)
+        return bool(self.ignored or self.better)
 
     def rerank(self, matches: list[Match]) -> list[Match]:
         """The matches best first, after the changes learned. Unchanged when nothing was learned."""
@@ -187,11 +192,18 @@ class Lessons:
         return sorted((self._moved(match) for match in matches), key=lambda match: match.score, reverse=True)
 
     def _moved(self, match: Match) -> Match:
+        change, reasons = 0.0, []
         ignored = self.ignored.get(company_key(match.job.company))
-        if not ignored:
+        if ignored:
+            change -= self.settings["penalty"]
+            reasons.append(f"No answer to {ignored} applications here")
+        if self.better and channel(match.job.source) == self.better[0]:
+            change += self.settings["boost"]
+            reasons.append(self.better[1])
+        if not reasons:
             return match
-        score = max(0.0, match.score - self.settings["penalty"])
-        return Match(match.job, round(score, 3), [f"No answer to {ignored} applications here", *match.reasons])
+        score = min(1.0, max(0.0, match.score + change))
+        return Match(match.job, round(score, 3), [*reasons, *match.reasons])
 
 
 def ignored_companies(applications: list[Application], settings: dict, now: datetime) -> dict[str, int]:
@@ -208,3 +220,14 @@ def ignored_companies(applications: list[Application], settings: dict, now: date
         if len(waited) >= settings["min_ignored"] and not any(application.answered for application in found):
             ignored[key] = len(waited)
     return ignored
+
+
+def better_channel(applications: list[Application]) -> tuple[str, str] | None:
+    """The channel that answers you at least twice as often as the other, and why, once both have CHANNEL_MIN."""
+    groups = channels(applications)
+    for name, other in ((CAREER_PAGE, JOB_BOARD), (JOB_BOARD, CAREER_PAGE)):
+        best, rest = groups[name], groups[other]
+        enough = min(len(best.applications), len(rest.applications)) >= CHANNEL_MIN
+        if enough and best.answers and best.rate >= 2 * rest.rate:
+            return name, f"{name.capitalize()}s answered {best.rate:.0%} of your applications, {other}s {rest.rate:.0%}"
+    return None

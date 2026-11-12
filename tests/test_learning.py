@@ -8,6 +8,7 @@ from hirejutsu.learning import (
     Application,
     Lessons,
     answer_days,
+    better_channel,
     by_channel,
     by_score,
     by_timing,
@@ -228,3 +229,29 @@ def test_jobs_at_a_company_that_ignores_you_lose_the_penalty():
 def test_the_matches_stay_as_they_are_when_nothing_was_learned():
     matches = [Match(job("a"), 0.5), Match(job("b"), 0.6)]
     assert Lessons(LEARNING_DEFAULTS).rerank(matches) is matches
+
+
+def several(source, count, answers):
+    """count applications to jobs from source, of which the first answers got an answer."""
+    return [applied_to(f"{source}{n}", source, answer_after=3 if n < answers else None) for n in range(count)]
+
+
+def test_the_channel_that_answers_twice_as_often_is_better():
+    assert better_channel(several("greenhouse", 10, 4) + several("remoteok", 12, 2)) == (
+        "career page", "Career pages answered 40% of your applications, job boards 17%")
+    assert better_channel(several("greenhouse", 10, 1) + several("remoteok", 10, 3))[0] == "job board"
+
+
+@pytest.mark.parametrize("pages, page_answers, boards, board_answers",
+                         [(9, 4, 10, 1), (10, 4, 9, 1), (10, 3, 10, 2), (10, 0, 10, 0)])
+def test_no_channel_is_better_with_too_few_applications_or_close_rates(pages, page_answers, boards, board_answers):
+    applications = several("greenhouse", pages, page_answers) + several("remoteok", boards, board_answers)
+    assert better_channel(applications) is None
+
+
+def test_jobs_from_the_better_channel_gain_the_boost():
+    reason = "Job boards answered 30% of your applications, career pages 10%"
+    matches = [Match(job("a", "greenhouse"), 0.6), Match(job("b", "remoteok"), 0.58, ["Remote"])]
+    moved = Lessons(LEARNING_DEFAULTS, better=("job board", reason)).rerank(matches)
+    assert [(match.job.external_id, match.score) for match in moved] == [("b", 0.63), ("a", 0.6)]
+    assert moved[0].reasons == [reason, "Remote"]
