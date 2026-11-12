@@ -1,14 +1,19 @@
-"""Learning from your own applications: which ways of applying get answers."""
+"""Learning from your own applications: which ways of applying get answers, and moving the picks by it."""
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from .companies import ATSES
-from .models import Job
+from .models import Job, Match
 from .outreach import EMAILED
-from .referrals import ASKED
+from .referrals import ASKED, company_key
 from .store import Store
 
+LEARNING_DEFAULTS = {
+    "min_ignored": 3,
+    "wait_days": 30,
+    "penalty": 0.1,
+}
 # Statuses that mean you applied, and the ones among them that mean the company answered.
 APPLIED = ("applied", "interview", "offer", "rejected")
 ANSWERS = ("interview", "offer", "rejected")
@@ -162,3 +167,44 @@ def by_score(applications: list[Application]) -> list[Group]:
 def answer_days(applications: list[Application]) -> list[int]:
     """Days until the first answer, for each application that got one."""
     return [application.days_to_answer for application in applications if application.days_to_answer is not None]
+
+
+class Lessons:
+    """What your applications so far say about the picks, and the score changes that come with it."""
+
+    def __init__(self, settings: dict, ignored: dict[str, int] | None = None):
+        self.settings = settings
+        # How many applications went unanswered, by company key, at companies that answered none.
+        self.ignored = ignored or {}
+
+    def __bool__(self) -> bool:
+        return bool(self.ignored)
+
+    def rerank(self, matches: list[Match]) -> list[Match]:
+        """The matches best first, after the changes learned. Unchanged when nothing was learned."""
+        if not self:
+            return matches
+        return sorted((self._moved(match) for match in matches), key=lambda match: match.score, reverse=True)
+
+    def _moved(self, match: Match) -> Match:
+        ignored = self.ignored.get(company_key(match.job.company))
+        if not ignored:
+            return match
+        score = max(0.0, match.score - self.settings["penalty"])
+        return Match(match.job, round(score, 3), [f"No answer to {ignored} applications here", *match.reasons])
+
+
+def ignored_companies(applications: list[Application], settings: dict, now: datetime) -> dict[str, int]:
+    """Companies that answered none of your applications when at least min_ignored are wait_days old, by key."""
+    cutoff = now - timedelta(days=settings["wait_days"])
+    companies: dict[str, list[Application]] = {}
+    for application in applications:
+        key = company_key(application.job.company)
+        if key:
+            companies.setdefault(key, []).append(application)
+    ignored = {}
+    for key, found in companies.items():
+        waited = [application for application in found if application.applied <= cutoff]
+        if len(waited) >= settings["min_ignored"] and not any(application.answered for application in found):
+            ignored[key] = len(waited)
+    return ignored

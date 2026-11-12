@@ -4,12 +4,15 @@ import pytest
 
 from hirejutsu.companies import ATSES
 from hirejutsu.learning import (
+    LEARNING_DEFAULTS,
     Application,
+    Lessons,
     answer_days,
     by_channel,
     by_score,
     by_timing,
     channel,
+    ignored_companies,
     load_applications,
 )
 from hirejutsu.models import Job, Match
@@ -196,3 +199,32 @@ def test_a_job_counts_from_when_it_was_first_seen_when_that_was_before_its_post_
     store.set_status(ids(store)["a"], "applied", at=days_ago(1))
     [application] = load_applications(store)
     assert application.days_after_posting == 8
+
+
+def applied_at(company, days=40, answer_after=None, source="lever"):
+    """An application to a job at company made days ago."""
+    answered = None if answer_after is None else days_ago(days - answer_after)
+    return Application(job(f"{company}{days}", source, company=company), days_ago(days), answered)
+
+
+def test_a_company_that_answered_none_of_three_old_applications_is_ignoring_you():
+    applications = [applied_at("Globex Pvt Ltd", days) for days in (40, 50, 60)] + [applied_at("Initech")]
+    assert ignored_companies(applications, LEARNING_DEFAULTS, NOW) == {"globex": 3}
+
+
+def test_one_answer_or_too_little_waiting_means_a_company_is_not_ignoring_you():
+    answered = [applied_at("Acme", 40), applied_at("Acme", 50), applied_at("Acme", 60, answer_after=20)]
+    recent = [applied_at("Hooli", 40), applied_at("Hooli", 50), applied_at("Hooli", 10)]
+    assert ignored_companies(answered + recent, LEARNING_DEFAULTS, NOW) == {}
+
+
+def test_jobs_at_a_company_that_ignores_you_lose_the_penalty():
+    matches = [Match(job("a", company="Globex"), 0.7, ["Skills: Python (1 of 2)"]), Match(job("b"), 0.65)]
+    moved = Lessons(LEARNING_DEFAULTS, ignored={"globex": 4}).rerank(matches)
+    assert [(match.job.external_id, match.score) for match in moved] == [("b", 0.65), ("a", 0.6)]
+    assert moved[1].reasons == ["No answer to 4 applications here", "Skills: Python (1 of 2)"]
+
+
+def test_the_matches_stay_as_they_are_when_nothing_was_learned():
+    matches = [Match(job("a"), 0.5), Match(job("b"), 0.6)]
+    assert Lessons(LEARNING_DEFAULTS).rerank(matches) is matches
