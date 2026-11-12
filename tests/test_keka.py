@@ -6,14 +6,13 @@ from fakes import FakeClient, board_config, fixture
 from hirejutsu.companies import Company
 from hirejutsu.sources.keka import Keka
 
-CAREERS = "https://jupiter.keka.com/careers/"
-JOBS = "https://jupiter.keka.com/careers/api/embedjobs/default/active/b5279857-cf81-4dde-a215-fc48957ee2b5"
+JOBS = "https://jupiter.keka.com/careers/api/jobs/default/active"
 JUPITER = Company("keka", "jupiter", "Jupiter")
 
 
-def source(tmp_path, jobs, page=None):
+def source(tmp_path, jobs):
     config = board_config(tmp_path, "keka", {"jupiter": "Jupiter"}, search={"max_age_days": 100000})
-    return Keka(config, FakeClient({CAREERS: page or fixture("keka_careers.html"), JOBS: jobs}))
+    return Keka(config, FakeClient({JOBS: jobs}))
 
 
 def test_jobs_are_mapped(tmp_path):
@@ -57,11 +56,6 @@ def test_remote_jobs(tmp_path):
     job = source(tmp_path, jobs).board_jobs(JUPITER)[0]
     assert job.remote is True
     assert job.location == "India"
-
-
-def test_a_page_without_the_job_list_is_not_a_board(tmp_path):
-    with pytest.raises(ValueError):
-        source(tmp_path, fixture("keka.json"), page="<html><body>Not found</body></html>").board_jobs(JUPITER)
 
 
 def test_keka_boards_list_every_job():

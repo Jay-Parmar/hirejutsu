@@ -1,15 +1,11 @@
 """Keka career pages, read through the API their own pages use."""
 
-import re
-
 from ..companies import Company
 from ..models import Job
 from ..text import clean, html_to_text, parse_date
 from . import register
 from .ats import AtsSource, remote_from, tags
 
-# The job list is asked for with the company's id, which only its careers page gives.
-COMPANY_ID = re.compile(r"/ats/documents/([0-9a-f-]{36})/")
 JOB_TYPES = {1: "Part time", 2: "Full time"}
 # salaryPeriod 0 is "Not Available" and 2 is every two weeks.
 PERIODS = {1: "hour", 3: "month", 4: "year"}
@@ -22,12 +18,8 @@ class Keka(AtsSource):
     complete = True
 
     def board_jobs(self, board: Company) -> list[Job]:
-        careers = f"https://{board.slug}.keka.com/careers/"
-        found = COMPANY_ID.search(self.client.get_text(careers))
-        if not found:
-            # Unknown companies are sent to a "not found" page.
-            raise ValueError(f"no job list on {careers}")
-        items = self.client.get_json(f"{careers}api/embedjobs/default/active/{found[1]}")
+        # Unknown companies are sent to a "not found" page, which is not JSON.
+        items = self.client.get_json(f"https://{board.slug}.keka.com/careers/api/jobs/default/active")
         return [self.to_job(board, item) for item in items]
 
     def to_job(self, board: Company, item: dict) -> Job:
