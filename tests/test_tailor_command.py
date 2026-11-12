@@ -74,6 +74,15 @@ def test_tailor_says_what_it_chose(home, capsys):
     ]
 
 
+def test_tailor_says_when_the_job_names_no_skills(home, capsys):
+    with Store(home / "hirejutsu.db") as store:
+        store.upsert_jobs([Job("linkedin", "3", "Engineer", "Hooli", "https://hooli.com/jobs/3")],
+                          datetime.now(timezone.utc))
+    assert run(home, "3") == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[1] == "The job names none of the skills hirejutsu knows or your bank lists."
+
+
 def test_a_job_with_one_bullet_says_so_in_the_singular(home, capsys):
     (home / "resume.yaml").write_text("work:\n  - {title: Engineer, bullets: [Wrote Python.]}\n", encoding="utf-8")
     assert run(home, "1") == 0

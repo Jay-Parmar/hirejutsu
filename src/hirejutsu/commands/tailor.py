@@ -78,7 +78,11 @@ def print_choice(console, resume: tailor.Resume, max_lines: int, path: Path) -> 
     console.print(Text(f"{job.title} at {job.company} (id {job.id})", style="bold"))
     asked = list(resume.wanted.skills)
     matched = tailor.matched(resume)
-    console.print(Text(f"Skills matched: {', '.join(matched) or 'none'} ({len(matched)} of the job's {len(asked)})"))
+    if asked:
+        shown = ", ".join(matched) or "none"
+        console.print(Text(f"Skills matched: {shown} ({len(matched)} of the job's {len(asked)})"))
+    else:
+        console.print("The job names none of the skills hirejutsu knows or your bank lists.")
     missing = [skill for skill in asked if skill not in matched]
     if missing:
         console.print(Text(f"Not on the resume: {', '.join(missing)}"))
