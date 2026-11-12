@@ -2,9 +2,12 @@
 
 import logging
 from datetime import datetime
+from html import escape
 from urllib.parse import quote
 
-from .companies import ATSES, Company, detect, find_boards, load_companies, same_company, workday_url
+from .companies import (
+    ATSES, URL_IN_TEXT, Company, detect, find_boards, load_companies, same_company, workday_url,
+)
 from .config import Config
 from .errors import HirejutsuError
 from .models import Job, Match, Profile
@@ -92,3 +95,16 @@ def careers_page(company: Company) -> str:
     if company.ats == "workday":
         return workday_url(company.slug)
     return CAREERS_PAGES[company.ats].format(quote(company.slug))
+
+
+def reason_html(reason: str) -> str:
+    """A reason escaped for HTML, with the web addresses in it as links."""
+    html, end = "", 0
+    for found in URL_IN_TEXT.finditer(reason):
+        html += escape(reason[end:found.start()]) + _link_html(found[0])
+        end = found.end()
+    return html + escape(reason[end:])
+
+
+def _link_html(url: str) -> str:
+    return f'<a href="{escape(url)}" target="_blank" rel="noopener noreferrer">{escape(url)}</a>'

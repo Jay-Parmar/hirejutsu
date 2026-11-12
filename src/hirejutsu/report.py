@@ -14,6 +14,7 @@ from rich.table import Table
 from rich.text import Text
 
 from .config import Config
+from .direct import reason_html
 from .errors import HirejutsuError
 from .models import Job, Match
 from .sources import available
@@ -136,7 +137,7 @@ def html_page(matches: list[Match], day: date) -> str:
 def _pick_html(number: int, match: Match, day: date) -> str:
     job = match.job
     link = escape(web_link(job.url))
-    reasons = "".join(f"<li>{escape(reason)}</li>" for reason in match.reasons)
+    reasons = "".join(f"<li>{reason_html(reason)}</li>" for reason in match.reasons)
     command = f"hirejutsu applied {job.id}"
     return f"""<li class="pick">
 <div class="rank">{number}</div>
