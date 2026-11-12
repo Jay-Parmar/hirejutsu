@@ -286,6 +286,13 @@ class Store:
         ).fetchall()
         return [(row["status"], _to_datetime(row["at"]), row["note"]) for row in rows]
 
+    def histories(self) -> dict[int, list[tuple[str | None, datetime, str]]]:
+        """The history of every job that has one, by job id."""
+        found: dict[int, list] = {}
+        for row in self.conn.execute("SELECT job_id, status, at, note FROM events ORDER BY at, id"):
+            found.setdefault(row["job_id"], []).append((row["status"], _to_datetime(row["at"]), row["note"]))
+        return found
+
     def status_counts(self) -> dict[str, int]:
         return dict(self.conn.execute("SELECT status, COUNT(*) FROM jobs GROUP BY status").fetchall())
 

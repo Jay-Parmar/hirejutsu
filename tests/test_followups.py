@@ -3,6 +3,8 @@ from datetime import date, datetime, timezone
 import pytest
 
 from hirejutsu.followups import Followup, due_date, open_followups, working_days_after
+from hirejutsu.models import Job
+from hirejutsu.store import Store
 
 
 def at(day, hour=10):
@@ -12,6 +14,16 @@ def at(day, hour=10):
 
 def followups_in(*history):
     return open_followups(list(history), 6)
+
+
+def job(external_id, company="Acme"):
+    return Job("greenhouse", external_id, f"Engineer {external_id}", company, f"https://x/{external_id}")
+
+
+@pytest.fixture
+def store(tmp_path):
+    with Store(tmp_path / "test.db") as store:
+        yield store
 
 
 @pytest.mark.parametrize("day, count, expected", [
@@ -82,3 +94,11 @@ def test_following_up_early_counts_for_everything_waiting():
 def test_a_follow_up_counts_only_for_what_came_before_it():
     found = followups_in(("applied", at(2), ""), (None, at(4), "Followed up"), (None, at(5), "Emailed jobs@acme.com"))
     assert [item.done for item in found] == [at(4), None]
+
+
+def test_the_store_gives_the_history_of_every_job_that_has_one(store):
+    store.upsert_jobs([job("1"), job("2"), job("3")], at(1))
+    store.set_status(1, "applied", at=at(2))
+    store.add_note(3, "Emailed jobs@acme.com", at=at(3))
+    store.add_note(1, "Followed up", at=at(10))
+    assert store.histories() == {1: store.history(1), 3: store.history(3)}
