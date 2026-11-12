@@ -1,7 +1,9 @@
 from datetime import datetime, timezone
 
 import pytest
+from fakes import fixture
 
+from hirejutsu.bank import load_bank
 from hirejutsu.cli import main
 from hirejutsu.models import Job, Match
 from hirejutsu.store import Store
@@ -92,10 +94,28 @@ def test_tailor_needs_a_job(home, capsys):
     assert "hirejutsu tailor 42" in capsys.readouterr().out
 
 
-def test_tailor_without_a_bank_says_where_it_goes(home, capsys):
+def test_tailor_without_a_bank_says_how_to_start_it(home, capsys):
     (home / "resume.yaml").unlink()
     assert run(home, "1") == 1
-    assert f"No bullets at {home / 'resume.yaml'}" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert f"No bullets at {home / 'resume.yaml'} yet. Run 'hirejutsu tailor --init'" in out
+
+
+def test_init_starts_the_bank_from_your_resume(home, capsys):
+    (home / "resume.yaml").unlink()
+    (home / "resume.txt").write_text(fixture("resume_sample.txt") + "AWARDS\nHackathon winner\n", encoding="utf-8")
+    assert run(home, "--init") == 0
+    out = capsys.readouterr().out
+    assert f"Created {home / 'resume.yaml'} from your resume: 4 jobs, 6 bullets, 0 projects and 1 school." in out
+    assert "It ends with 1 line from your resume that fit no section, as comments." in out
+    assert "check the file" in out
+    assert load_bank(home / "resume.yaml").work[1].company == "Globex Corp"
+
+
+def test_init_never_writes_over_the_bank(home, capsys):
+    assert run(home, "--init") == 1
+    assert "left as it is" in capsys.readouterr().out
+    assert (home / "resume.yaml").read_text(encoding="utf-8") == BANK
 
 
 def test_an_unknown_job_is_reported(home, capsys):
