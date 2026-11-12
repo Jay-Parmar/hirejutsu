@@ -60,7 +60,8 @@ def open_followups(history: list, after_days: int) -> list[Followup]:
 
 
 def follow_up(found: list[Followup], at: datetime, after_days: int) -> None:
-    """Mark the follow-ups that were due by then as done."""
-    for item in found:
-        if not item.done and due_date(item, after_days) <= at.astimezone().date():
-            item.done = at
+    """Mark the follow-ups that were due by then as done, or all that wait when none was due yet."""
+    waiting = [item for item in found if not item.done]
+    due = [item for item in waiting if due_date(item, after_days) <= at.astimezone().date()]
+    for item in due or waiting:
+        item.done = at

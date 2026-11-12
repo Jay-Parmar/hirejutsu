@@ -72,3 +72,13 @@ def test_following_up_marks_what_was_due_as_done():
     assert followups_in(
         ("applied", at(2), ""), (None, at(5), "Asked Priya Sharma for a referral"), (None, at(10), "Followed up"),
     ) == [Followup("applied", at(2), done=at(10)), Followup("asked", at(5), "Priya Sharma")]
+
+
+def test_following_up_early_counts_for_everything_waiting():
+    found = followups_in(("applied", at(2), ""), (None, at(3), "Emailed jobs@acme.com"), (None, at(4), "Followed up"))
+    assert [item.done for item in found] == [at(4), at(4)]
+
+
+def test_a_follow_up_counts_only_for_what_came_before_it():
+    found = followups_in(("applied", at(2), ""), (None, at(4), "Followed up"), (None, at(5), "Emailed jobs@acme.com"))
+    assert [item.done for item in found] == [at(4), None]
