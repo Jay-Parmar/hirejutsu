@@ -3,7 +3,7 @@
 from collections import Counter
 from datetime import datetime, timedelta
 
-from . import ai, referrals
+from . import ai, direct, referrals
 from .config import Config
 from .eligibility import applicant_notice, notice_days
 from .http import Client
@@ -50,6 +50,8 @@ def pick_today(store: Store, config: Config, profile: Profile, now: datetime, cl
         # Any job ranked in full can move up when you know someone there.
         shortlist = network.rerank(rank_all(jobs, profile, settings, now))
         matches = pick_more(shortlist, earlier, settings["top"], settings["per_company"])
+    # Picks from job boards point you to the company's own site, where applications get read.
+    matches = direct.point(matches, jobs, profile, settings, now, config)
     store.record_picks(now.date(), matches)
     return matches
 
