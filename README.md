@@ -129,6 +129,36 @@ Skills are matched against a built-in list of common skills, technical and non-t
 Anything you set under `profile` in the config wins: `skills` are added to the ones found,
 while `titles` and `years` replace the ones detected.
 
+### Resume versions and fit
+
+To see how your resume fits a saved job:
+
+```
+hirejutsu fit 42      # the job id, as shown by run, today and top
+hirejutsu fit -t 3    # today's pick #3
+```
+
+It lists the job's skills your resume shows, each with the line that shows it, and the ones the job
+asks for that your resume doesn't show. Skills under a heading like Requirements or Must have come
+first, and those under Nice to have, Bonus or Preferred are marked. Skills come from the built-in
+list and `profile.skills`. It also gives the years the job asks against yours, and whether the
+title is close to the titles you want.
+
+If you keep more than one resume, like one for backend jobs and one for data jobs, put the others in
+the data folder and list them under `resumes`:
+
+```yaml
+resume: resume.pdf
+resumes: [backend.pdf, data.pdf]
+```
+
+Each pick in the report then gets a line like "Best resume: backend.pdf; missing: Go, Kubernetes",
+with the version that fits the job best and up to 3 skills the job asks for that it doesn't show,
+leaving out nice to have ones. A version fits better the more of the job's skills it shows, those
+under a required heading counting double and nice to have ones half, and the closer its words are
+to the job's. Without `resumes` the line only names what your resume doesn't show. `fit` gives the
+score of each version, and `doctor` checks that each one can be read.
+
 ## Applicant details
 
 ```
