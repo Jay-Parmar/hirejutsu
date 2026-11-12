@@ -1,5 +1,9 @@
-from hirejutsu.fit import job_skills
+from pathlib import Path
+
+from hirejutsu.fit import job_skills, resume_fit
 from hirejutsu.models import Job
+
+RESUME = "Asha Rao\nSkills: Python, Django\n- Built APIs in python with Postgres on AWS\n"
 
 
 def job(description, title="Software Engineer"):
@@ -44,3 +48,10 @@ def test_a_skill_in_two_parts_counts_in_the_one_that_matters_more():
 def test_a_line_can_say_its_skills_are_nice_to_have():
     description = "Requirements:\n- Go\n- Kubernetes is a plus\n- SQL"
     assert job_skills(job(description), []) == [("Go", "required"), ("SQL", "required"), ("Kubernetes", "nice to have")]
+
+
+def test_a_resume_shows_a_skill_on_the_first_line_that_names_it():
+    asked = [("Python", "required"), ("Kubernetes", "required"), ("PostgreSQL", "other"), ("Rust", "nice to have")]
+    fit = resume_fit(Path("cv.txt"), RESUME, asked)
+    assert fit.shown == [("Python", "Skills: Python, Django"), ("PostgreSQL", "Built APIs in python with Postgres on AWS")]
+    assert fit.missing == [("Kubernetes", "required"), ("Rust", "nice to have")]

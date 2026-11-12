@@ -1,6 +1,8 @@
 """How well a resume fits a job: the job's skills it shows, the ones it doesn't and which version fits best."""
 
 import re
+from dataclasses import dataclass, field
+from pathlib import Path
 
 from .models import Job
 from .resume import find_skills, spellings, term_pattern
@@ -21,6 +23,40 @@ OPTIONAL_WORDS = re.compile(
     r"|an advantage|ideally)\b",
     re.IGNORECASE,
 )
+# The mark at the start of a list item, left out when a resume line is shown.
+BULLET = re.compile(r"^[-*\N{BULLET}\N{WHITE BULLET}]\s*")
+
+
+@dataclass
+class Fit:
+    """How one resume fits a job."""
+
+    path: Path
+    # The job's skills the resume shows, each with the line of the resume that shows it.
+    shown: list[tuple[str, str]] = field(default_factory=list)
+    # The job's skills the resume doesn't show, each with the part of the post it is in.
+    missing: list[tuple[str, str]] = field(default_factory=list)
+
+
+def resume_fit(path: Path, text: str, asked: list[tuple[str, str]]) -> Fit:
+    """How a resume fits a job, given the skills the job names with the part of the post each is in."""
+    lines = [BULLET.sub("", line.strip()) for line in text.splitlines()]
+    fit = Fit(path)
+    for skill, part in asked:
+        line = _proof(lines, spellings(skill))
+        if line:
+            fit.shown.append((skill, line))
+        else:
+            fit.missing.append((skill, part))
+    return fit
+
+
+def _proof(lines: list[str], terms: list[tuple[str, bool]]) -> str:
+    """The first line that names a skill in any of its spellings, or "" when none does."""
+    for line in lines:
+        if any(term_pattern(term, exact).search(line) for term, exact in terms):
+            return line
+    return ""
 
 
 def job_skills(job: Job, skills: list[str]) -> list[tuple[str, str]]:
