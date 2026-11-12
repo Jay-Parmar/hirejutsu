@@ -527,6 +527,40 @@ Teamtailor list every open job, so hirejutsu notices when one is taken down and 
 If you saved it, applied or have an interview, `fetch` names it and `show` gives the date it closed,
 but its status stays as it is.
 
+## Follow-ups
+
+An email or referral ask that got no answer often gets one after a polite nudge. `followups`, or
+`todo` for short, lists what to do today and drafts a short nudge for each follow-up that is due.
+It never sends anything.
+
+```
+hirejutsu followups            # today's to-do list
+hirejutsu followups --open     # open the page when it is done
+hirejutsu followups done 42    # after you followed up
+```
+
+The list has, in this order:
+
+- today's picks you have not marked yet, to apply to
+- people you know at today's picks that you have not asked for a referral yet
+- follow-ups that are due, each with a short message
+- applications that just went to no reply
+
+A follow-up is due `followups.after_days` (6) working days after you mark a job applied, record an
+email with `outreach sent` or ask someone with `referrals asked`. Saturday and Sunday don't count.
+The message goes to the address you emailed or the person you asked. For an application it says to
+check the status on the site where you applied and, when `outreach` found a hiring address for the
+job, adds an email to it. Messages are signed with the name in `applicant.yaml`.
+
+Each of these gets one follow-up. Once you have sent it, record it with
+`hirejutsu followups done <id>` and it waits for an answer. Jobs at interview, offer, rejected or
+skipped need no follow-up. An application with no answer `followups.no_reply_days` (21) days after
+you applied, and `after_days` working days after its follow-up was done or due, gets "No reply after
+21 days" in its history and leaves the list. Its status stays applied.
+
+The list is saved in `reports/todo-YYYY-MM-DD.md` and `.html` in the data folder. The daily report
+and notification start with a short Today part: the counts and the first few of each.
+
 ## Recruiter emails
 
 Applying through a job site often gets no answer. `outreach` finds who to write to at the
