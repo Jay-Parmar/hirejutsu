@@ -6,7 +6,8 @@ from html import escape
 from urllib.parse import quote
 
 from .companies import (
-    ATSES, URL_IN_TEXT, Company, detect, find_boards, load_companies, same_company, workday_url,
+    ATSES, URL_IN_TEXT, Company, detect, find_boards, load_companies, read_user, same_company, save_companies,
+    workday_url,
 )
 from .config import Config
 from .errors import HirejutsuError
@@ -55,7 +56,7 @@ def _pointed(match: Match, copies: dict[str, Job], companies: list[Company]) -> 
     if job.fingerprint in copies:
         # The copy keeps the score and reasons that got the job picked.
         return Match(copies[job.fingerprint], match.score, match.reasons)
-    board = listed_board(job, companies) or named_board(job)
+    board = careers_board(job, companies)
     if not board:
         return match
     return Match(job, match.score, [careers_reason(job, board), *match.reasons])
@@ -64,6 +65,21 @@ def _pointed(match: Match, copies: dict[str, Job], companies: list[Company]) -> 
 def careers_reason(job: Job, board: Company) -> str:
     """Like "Apply on Acme's careers page: https://jobs.lever.co/acme"."""
     return f"Apply on {job.company or 'the company'}'s careers page: {careers_page(board)}"
+
+
+def add_companies(config: Config, matches: list[Match]) -> list[tuple[Company, Job]]:
+    """Add the boards that job board picks name to companies.yaml, so later fetches read them. Returns them."""
+    companies = load_companies(config)
+    known = {company.key for company in companies} | set(read_user(config.home)[1])
+    added: dict[str, tuple[Company, Job]] = {}
+    for match in matches:
+        job = match.job
+        board = careers_board(job, companies) if job.source in JOB_BOARDS else None
+        if board and board.key not in known:
+            added.setdefault(board.key, (Company(board.ats, board.slug, job.company or board.slug), job))
+    if added:
+        save_companies(config.home, [company for company, _ in added.values()])
+    return list(added.values())
 
 
 def career_copies(matches: list[Match], jobs: list[Job], profile: Profile, settings: dict,
@@ -76,6 +92,11 @@ def career_copies(matches: list[Match], jobs: list[Job], profile: Profile, setti
     size = len(copies)
     ranked = rank(copies, profile, {**settings, "top": size, "per_company": size, "min_score": 0}, now)
     return {match.job.fingerprint: match.job for match in ranked}
+
+
+def careers_board(job: Job, companies: list[Company]) -> Company | None:
+    """The board of the job's company in the companies list, or else the one the job names."""
+    return listed_board(job, companies) or named_board(job)
 
 
 def listed_board(job: Job, companies: list[Company]) -> Company | None:

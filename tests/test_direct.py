@@ -2,10 +2,10 @@ from datetime import datetime, timezone
 
 import pytest
 
-from hirejutsu.companies import ATSES, Company, detect
+from hirejutsu.companies import ATSES, Company, detect, read_user
 from hirejutsu.config import Config
 from hirejutsu.daily import ranking_settings
-from hirejutsu.direct import CAREERS_PAGES, JOB_BOARDS, careers_page, point
+from hirejutsu.direct import CAREERS_PAGES, JOB_BOARDS, add_companies, careers_page, point
 from hirejutsu.models import Job, Match, Profile
 from hirejutsu.sources import available
 
@@ -113,3 +113,28 @@ def test_a_description_that_names_two_boards_is_not_linked(tmp_path):
     text = "Python. See https://jobs.lever.co/acme and https://job-boards.greenhouse.io/globex"
     pick = Match(job("linkedin", description=text), 0.8)
     assert pointed(tmp_path, [pick]) == [pick]
+
+
+def test_a_board_a_job_board_pick_names_is_added_to_your_companies(tmp_path):
+    pick = Match(job("linkedin", description="Python. Apply at https://jobs.lever.co/acme/1"), 0.8)
+    assert add_companies(Config({}, tmp_path), [pick]) == [(Company("lever", "acme", "Acme"), pick.job)]
+    assert read_user(tmp_path) == ([Company("lever", "acme", "Acme")], [])
+
+
+def test_a_board_from_a_pick_without_a_company_name_is_named_after_the_board(tmp_path):
+    pick = Match(job("indeed", company="", url="https://jobs.lever.co/acme/1"), 0.8)
+    assert add_companies(Config({}, tmp_path), [pick]) == [(Company("lever", "acme", "acme"), pick.job)]
+
+
+def test_boards_listed_removed_or_named_twice_are_added_once_at_most(tmp_path):
+    (tmp_path / "companies.yaml").write_text("removed:\n  - lever:gone\n", encoding="utf-8")
+    picks = [
+        Match(job("linkedin", "1", company="Stripe Payments", url="https://job-boards.greenhouse.io/stripe/jobs/1"), 0.9),
+        Match(job("indeed", "2", company="Gone", url="https://jobs.lever.co/gone/2"), 0.8),
+        Match(job("naukri", "3", company="Zoox", url="https://jobs.lever.co/zoox/3"), 0.7),
+        Match(job("glassdoor", "4", company="Zoox Inc", url="https://jobs.lever.co/zoox/4"), 0.6),
+        Match(job("hackernews", "5", company="Initech", description="https://jobs.lever.co/initech"), 0.5),
+    ]
+    added = add_companies(Config({}, tmp_path), picks)
+    assert [(board.key, found.external_id) for board, found in added] == [("lever:zoox", "3")]
+    assert read_user(tmp_path) == ([Company("lever", "zoox", "Zoox")], ["lever:gone"])
