@@ -303,8 +303,9 @@ A source that fails is reported and skipped, the others still run.
 ## Company career pages
 
 hirejutsu reads jobs straight from company career pages on Greenhouse, Lever, Ashby,
-SmartRecruiters, Recruitee, Workable, Workday, Personio, Breezy HR, BambooHR and Teamtailor.
-Each of these is a source of its own, and 448 companies come built in.
+SmartRecruiters, Recruitee, Workable, Workday, Personio, Breezy HR, BambooHR, Teamtailor,
+Darwinbox, Keka and Zoho Recruit. Each of these is a source of its own, and 595 companies come
+built in, among them Indian product companies and the India tech centres of many global firms.
 
 ```
 hirejutsu companies                                 # companies per ATS, and the list
@@ -320,6 +321,9 @@ hirejutsu companies unstar Stripe
 
 Your changes go to `companies.yaml` in the data folder. Set `builtin: false` under `companies`
 in the config to read only your own companies.
+
+Zoho Recruit boards are read from the careers page's RSS feed. Some companies turn it off, and it
+can leave out some of the jobs the page shows.
 
 To keep the daily fetch to about two minutes, these sources keep only jobs posted within
 `search.max_age_days` and, when you have keywords or target titles, jobs whose title shares a
