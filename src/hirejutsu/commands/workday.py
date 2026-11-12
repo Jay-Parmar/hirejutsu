@@ -79,14 +79,15 @@ def from_resume(app, max_skills: int, link: str, chosen: Path | None) -> tuple[l
 
 
 def best_resume(app, profile: Profile, link: str) -> Path:
-    """The version of your resume that fits the saved job at link best. Without versions, your resume."""
+    """The version of your resume that fits the saved job at link best, else your resume."""
     resumes = resume_texts(app.config, profile, strict=False)
     if len(resumes) == 1:
         return resume_path(app.config)
     job = saved_job(app, link)
     if job is None:
-        app.console.print(f"No saved job has this link, so hirejutsu uploads {escape(resume_path(app.config).name)}.")
-        return resume_path(app.config)
+        main = resume_path(app.config)
+        app.console.print(f"No saved job has this link, so hirejutsu uploads {escape(main.name)}.")
+        return main
     best = fits(job, resumes, profile.skills)[0]
     app.console.print(
         f"Uploading {escape(best.path.name)}, the resume that fits {escape(job.title)} at {escape(job.company)} best."
