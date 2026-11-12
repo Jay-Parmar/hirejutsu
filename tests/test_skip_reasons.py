@@ -6,6 +6,8 @@ from hirejutsu.app import App
 from hirejutsu.cli import main
 from hirejutsu.commands import track
 from hirejutsu.models import Job, Match
+from hirejutsu.ranking import RANKING_DEFAULTS
+from hirejutsu.skips import suggestion
 from hirejutsu.store import Store
 
 NOW = datetime.now(timezone.utc)
@@ -122,3 +124,30 @@ def test_stats_counts_only_jobs_still_skipped_and_skipped_lately(home, capsys):
 def test_stats_says_nothing_about_skips_without_reasons(home, capsys):
     assert hj(home, "skip", "1") == 0
     assert "Skip reasons" not in stats(home, capsys)
+
+
+def test_stats_suggests_a_setting_for_a_clear_reason(home, capsys):
+    skip(home, "too senior", 1, 2, 3)
+    skip(home, "boring", 4, 5, 6)
+    out = stats(home, capsys)
+    assert "3 skips said too senior: try ranking.max_years_over: 2" in out
+    assert "skips said boring" not in out
+
+
+def skipped(count=3, **fields):
+    return [job(str(number), **fields) for number in range(count)]
+
+
+@pytest.mark.parametrize("over, tip", [
+    (3, "try ranking.max_years_over: 2"),
+    (5, "try ranking.max_years_over: 4"),
+    (None, "try ranking.max_years_over: 3"),
+    (0, "check profile.years"),
+])
+def test_too_senior_suggests_a_lower_max_years_over(over, tip):
+    assert suggestion("too senior", skipped(), {**RANKING_DEFAULTS, "max_years_over": over}) == tip
+    assert suggestion("asks 10 years", skipped(), {**RANKING_DEFAULTS, "max_years_over": over}) == tip
+
+
+def test_a_reason_needs_three_skips_for_a_suggestion():
+    assert suggestion("too senior", skipped(2), RANKING_DEFAULTS) == ""

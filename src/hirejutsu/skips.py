@@ -4,12 +4,16 @@ import re
 from datetime import datetime, timedelta
 
 from .models import Job
+from .ranking import RANKING_DEFAULTS
 from .store import Store
 
 # The note that says why you skipped a job, as skipped_note writes it.
 SKIPPED = re.compile(r"Skipped: (.+)")
 # Only jobs skipped in the last this many days count, so a setting you changed soon shows in stats.
 RECENT_DAYS = 30
+# A reason needs this many skips before stats suggests a setting for it.
+SUGGEST_AFTER = 3
+SENIORITY = re.compile(r"\b(senior|seniority|years|experience)\b")
 
 
 def skipped_note(reason: str) -> str:
@@ -31,3 +35,21 @@ def last_reason(history: list) -> str:
     """The reason in the latest skip note of a job, in lower case without a full stop, or ""."""
     given = [found.group(1) for found in (SKIPPED.fullmatch(note) for _, _, note in history) if found]
     return " ".join(given[-1].lower().split()).rstrip(".!") if given else ""
+
+
+def suggestion(reason: str, jobs: list[Job], ranking: dict) -> str:
+    """A setting to try so jobs skipped for this reason are left out, or "" when the reason is unclear or rare."""
+    if len(jobs) < SUGGEST_AFTER:
+        return ""
+    if SENIORITY.search(reason):
+        return years_tip(ranking["max_years_over"])
+    return ""
+
+
+def years_tip(over: float | None) -> str:
+    """max_years_over one lower, or on when it is off. At 0 already, profile.years may be too high."""
+    if over is None:
+        return f"try ranking.max_years_over: {RANKING_DEFAULTS['max_years_over']}"
+    if over >= 1:
+        return f"try ranking.max_years_over: {over - 1:g}"
+    return "check profile.years"

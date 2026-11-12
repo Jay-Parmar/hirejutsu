@@ -15,7 +15,8 @@ from ..desktop import open_url
 from ..errors import HirejutsuError
 from ..learning import FEW, Application, Group, answer_days, by_channel, by_score, by_timing, load_applications
 from ..models import Job, Match
-from ..skips import RECENT_DAYS, skip_reasons, skipped_note
+from ..ranking import RANKING_DEFAULTS
+from ..skips import RECENT_DAYS, skip_reasons, skipped_note, suggestion
 from ..store import STATUSES, Store
 
 DESCRIPTION_LINES = 40
@@ -295,7 +296,8 @@ def stats(app, args) -> int:
     if top:
         console.print(Text("Top companies: " + ", ".join(f"{company} ({count})" for company, count in top)))
     print_answers(console, load_applications(app.store))
-    print_skips(console, skip_reasons(app.store, datetime.now(timezone.utc)))
+    reasons = skip_reasons(app.store, datetime.now(timezone.utc))
+    print_skips(console, reasons, app.config.section("ranking", RANKING_DEFAULTS))
     return 0
 
 
@@ -324,11 +326,16 @@ def answer_rate(group: Group) -> Text:
     return Text("too few to tell", style="dim") if group.too_few else Text(f"{group.rate:.0%}")
 
 
-def print_skips(console, reasons: dict[str, list[Job]]) -> None:
-    """The reasons you gave most often for skipping jobs lately."""
-    if reasons:
-        common = ", ".join(f"{reason} ({len(jobs)})" for reason, jobs in list(reasons.items())[:5])
-        console.print(Text(f"Skip reasons in the last {RECENT_DAYS} days: {common}"))
+def print_skips(console, reasons: dict[str, list[Job]], ranking: dict) -> None:
+    """The reasons you gave most often for skipping jobs lately, and a setting to try for the clear ones."""
+    if not reasons:
+        return
+    common = ", ".join(f"{reason} ({len(jobs)})" for reason, jobs in list(reasons.items())[:5])
+    console.print(Text(f"Skip reasons in the last {RECENT_DAYS} days: {common}"))
+    for reason, jobs in reasons.items():
+        tip = suggestion(reason, jobs, ranking)
+        if tip:
+            console.print(Text(f"{len(jobs)} skips said {reason}: {tip}"))
 
 
 def export_row(job: Job, history: list) -> list:
