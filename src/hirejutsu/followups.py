@@ -1,7 +1,7 @@
 """Following up on what you sent about a job, and the day's to-do list. Nothing here sends anything."""
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -34,11 +34,24 @@ class Followup:
 
 
 @dataclass
+class Step:
+    """What to do for one follow-up, and the message to send for it, if any."""
+
+    note: str
+    to: str = ""
+    subject: str = ""
+    text: str = ""
+
+
+@dataclass
 class Due:
-    """A job with follow-ups due."""
+    """A job with follow-ups due, and the steps for them once they are drafted."""
 
     job: Job
     followups: list[Followup]
+    # True when you applied and neither emailed nor asked anyone about the job.
+    plain: bool
+    steps: list[Step] = field(default_factory=list)
 
 
 @dataclass
@@ -106,7 +119,7 @@ def make_todo(store: Store, picks: list[Match], network: Network, settings: dict
         found = open_followups(history, settings["after_days"])
         waiting = [item for item in found if not item.done and due_date(item, settings["after_days"]) <= today]
         if waiting:
-            due.append(Due(store.get_job(job_id), waiting))
+            due.append(Due(store.get_job(job_id), waiting, all(item.kind == "applied" for item in found)))
         if any(NO_REPLY.fullmatch(note) and at.astimezone().date() == today for _, at, note in history):
             quiet.append(store.get_job(job_id))
     unmarked = [(number, match) for number, match in enumerate(picks, start=1) if match.job.status == "new"]
@@ -149,6 +162,15 @@ def day_text(at: datetime) -> str:
     return f"{day.day} {day:%B}"
 
 
+def what_you_did(followup: Followup) -> str:
+    """Like "Emailed jobs@acme.com on 3 November"."""
+    if followup.kind == "emailed":
+        return f"Emailed {followup.who} on {day_text(followup.at)}"
+    if followup.kind == "asked":
+        return f"Asked {followup.who} for a referral on {day_text(followup.at)}"
+    return f"Applied on {day_text(followup.at)}"
+
+
 def message(job: Job, followup: Followup, name: str) -> str:
     """A short, friendly nudge about what you sent, signed with your name."""
     day = day_text(followup.at)
@@ -181,3 +203,24 @@ def found_addresses(folder: Path) -> dict[int, str]:
         for job_id, address in SAVED_CONTACT.findall(path.read_text(encoding="utf-8")):
             found[int(job_id)] = address
     return found
+
+
+def draft(todo: Todo, name: str, found: dict[int, str]) -> None:
+    """Write the steps for each job due, signed with name. found has the hiring addresses outreach found."""
+    for due in todo.due:
+        due.steps = [step(due, item, name, found.get(due.job.id, "")) for item in due.followups]
+
+
+def step(due: Due, followup: Followup, name: str, address: str) -> Step:
+    """The note and message for one follow-up. A plain application gets an email when there is an address."""
+    job = due.job
+    did = what_you_did(followup)
+    if followup.kind == "emailed":
+        return Step(f"{did}.", followup.who.replace(" ", ""), f"Re: {role(job)} at {job.company}",
+                    message(job, followup, name))
+    if followup.kind == "asked":
+        return Step(f"{did}.", text=message(job, followup, name))
+    if due.plain and address:
+        return Step(f"{did}. Check the status on the site where you applied, or write to {address}.", address,
+                    f"My application for the {role(job)} at {job.company}", message(job, followup, name))
+    return Step(f"{did}. Check the status on the site where you applied.")

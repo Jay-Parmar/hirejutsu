@@ -7,7 +7,8 @@ from hirejutsu.applicant import Applicant
 from hirejutsu.config import Config
 from hirejutsu.contacts import Contact
 from hirejutsu.followups import (
-    FOLLOWUPS_DEFAULTS, Followup, due_date, found_addresses, make_todo, message, open_followups, working_days_after,
+    FOLLOWUPS_DEFAULTS, Due, Followup, Step, Todo, draft, due_date, found_addresses, make_todo, message, open_followups,
+    working_days_after,
 )
 from hirejutsu.models import Job, Match, Profile
 from hirejutsu.referrals import Network, Referrer
@@ -267,3 +268,41 @@ def test_the_hiring_address_outreach_found_is_read_from_its_saved_page(tmp_path)
     ], config, date(2026, 11, 3))
     assert found_addresses(config.reports_dir) == {12: "jobs@acme.com", 13: "careers@acme.com"}
     assert found_addresses(tmp_path / "elsewhere") == {}
+
+
+def test_an_application_is_plain_when_you_neither_emailed_nor_asked_anyone(store):
+    store.upsert_jobs([job("1"), job("2")], at(1))
+    store.set_status(1, "applied", at=at(2))
+    store.set_status(2, "applied", at=at(2))
+    store.add_note(2, "Asked Priya Sharma for a referral", at=at(9))
+    assert [due.plain for due in todo(store, at(12)).due] == [True, False]
+
+
+def drafted(*followups, plain=False, found=None):
+    due = Due(ACME, list(followups), plain)
+    draft(Todo([], [], [due], []), "Asha Rao", found or {})
+    return due.steps
+
+
+def test_each_follow_up_gets_a_note_and_a_message():
+    emailed, asked = Followup("emailed", at(3), "jobs@acme.com"), Followup("asked", at(4), "Priya Sharma")
+    assert drafted(Followup("applied", at(2)), emailed, asked, found={12: "jobs@acme.com"}) == [
+        Step("Applied on 2 November. Check the status on the site where you applied."),
+        Step("Emailed jobs@acme.com on 3 November.", "jobs@acme.com", "Re: Backend Engineer role at Acme",
+             message(ACME, emailed, "Asha Rao")),
+        Step("Asked Priya Sharma for a referral on 4 November.", text=message(ACME, asked, "Asha Rao")),
+    ]
+
+
+def test_a_plain_application_gets_an_email_to_the_address_outreach_found():
+    applied = Followup("applied", at(2))
+    assert drafted(applied, plain=True, found={12: "jobs@acme.com"}) == [
+        Step("Applied on 2 November. Check the status on the site where you applied, or write to jobs@acme.com.",
+             "jobs@acme.com", "My application for the Backend Engineer role at Acme",
+             message(ACME, applied, "Asha Rao")),
+    ]
+
+
+def test_a_follow_up_goes_to_every_address_you_emailed():
+    [step] = drafted(Followup("emailed", at(3), "jane@acme.com, jobs@acme.com"))
+    assert step.to == "jane@acme.com,jobs@acme.com"
