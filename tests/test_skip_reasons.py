@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -90,3 +90,35 @@ def test_review_asks_why_you_skip_a_pick(home):
 def test_review_skips_without_a_reason_at_the_end_of_input(home):
     assert review(home, Replies("s"), 1, 2) == 0
     assert (status(home, 1), notes(home, 1), status(home, 2)) == ("skipped", [], "new")
+
+
+def skip(home, reason, *job_ids):
+    assert hj(home, "skip", *map(str, job_ids), "--reason", reason) == 0
+
+
+def stats(home, capsys) -> str:
+    capsys.readouterr()
+    assert hj(home, "stats") == 0
+    return capsys.readouterr().out
+
+
+def test_stats_lists_the_common_skip_reasons(home, capsys):
+    skip(home, "Too senior.", 1)
+    skip(home, "too  senior", 2, 3)
+    skip(home, "onsite", 4, 5)
+    skip(home, "boring", 6)
+    assert "Skip reasons in the last 30 days: too senior (3), onsite (2), boring (1)" in stats(home, capsys)
+
+
+def test_stats_counts_only_jobs_still_skipped_and_skipped_lately(home, capsys):
+    skip(home, "onsite", 1, 2)
+    assert hj(home, "applied", "2") == 0
+    with Store(home / "hirejutsu.db") as store:
+        store.set_status(3, "skipped", at=NOW - timedelta(days=31))
+        store.add_note(3, "Skipped: onsite", at=NOW - timedelta(days=31))
+    assert "Skip reasons in the last 30 days: onsite (1)" in stats(home, capsys)
+
+
+def test_stats_says_nothing_about_skips_without_reasons(home, capsys):
+    assert hj(home, "skip", "1") == 0
+    assert "Skip reasons" not in stats(home, capsys)

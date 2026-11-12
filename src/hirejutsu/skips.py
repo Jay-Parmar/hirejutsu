@@ -1,5 +1,33 @@
 """Why you skipped jobs, and settings that would leave such jobs out of the picks."""
 
+import re
+from datetime import datetime, timedelta
+
+from .models import Job
+from .store import Store
+
+# The note that says why you skipped a job, as skipped_note writes it.
+SKIPPED = re.compile(r"Skipped: (.+)")
+# Only jobs skipped in the last this many days count, so a setting you changed soon shows in stats.
+RECENT_DAYS = 30
+
 
 def skipped_note(reason: str) -> str:
     return f"Skipped: {reason}"
+
+
+def skip_reasons(store: Store, now: datetime) -> dict[str, list[Job]]:
+    """The reasons for the jobs you skipped lately, each with its jobs, most common first."""
+    since = now - timedelta(days=RECENT_DAYS)
+    reasons: dict[str, list[Job]] = {}
+    for job in store.find_jobs(statuses=["skipped"]):
+        reason = last_reason(store.history(job.id)) if job.status_at >= since else ""
+        if reason:
+            reasons.setdefault(reason, []).append(job)
+    return dict(sorted(reasons.items(), key=lambda item: len(item[1]), reverse=True))
+
+
+def last_reason(history: list) -> str:
+    """The reason in the latest skip note of a job, in lower case without a full stop, or ""."""
+    given = [found.group(1) for found in (SKIPPED.fullmatch(note) for _, _, note in history) if found]
+    return " ".join(given[-1].lower().split()).rstrip(".!") if given else ""

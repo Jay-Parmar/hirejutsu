@@ -15,7 +15,7 @@ from ..desktop import open_url
 from ..errors import HirejutsuError
 from ..learning import FEW, Application, Group, answer_days, by_channel, by_score, by_timing, load_applications
 from ..models import Job, Match
-from ..skips import skipped_note
+from ..skips import RECENT_DAYS, skip_reasons, skipped_note
 from ..store import STATUSES, Store
 
 DESCRIPTION_LINES = 40
@@ -295,6 +295,7 @@ def stats(app, args) -> int:
     if top:
         console.print(Text("Top companies: " + ", ".join(f"{company} ({count})" for company, count in top)))
     print_answers(console, load_applications(app.store))
+    print_skips(console, skip_reasons(app.store, datetime.now(timezone.utc)))
     return 0
 
 
@@ -321,6 +322,13 @@ def print_answers(console, applications: list[Application]) -> None:
 def answer_rate(group: Group) -> Text:
     """The share of a group's applications that got an answer, unless the group is too small to tell."""
     return Text("too few to tell", style="dim") if group.too_few else Text(f"{group.rate:.0%}")
+
+
+def print_skips(console, reasons: dict[str, list[Job]]) -> None:
+    """The reasons you gave most often for skipping jobs lately."""
+    if reasons:
+        common = ", ".join(f"{reason} ({len(jobs)})" for reason, jobs in list(reasons.items())[:5])
+        console.print(Text(f"Skip reasons in the last {RECENT_DAYS} days: {common}"))
 
 
 def export_row(job: Job, history: list) -> list:
