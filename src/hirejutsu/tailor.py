@@ -3,20 +3,34 @@
 Everything here picks and orders what you wrote. Nothing is rewritten or added.
 """
 
+from collections import Counter
 from dataclasses import dataclass
 from functools import cache
 
-from .bank import Bank
+from .bank import Bank, Bullet, Role
 from .models import Job
-from .ranking import has_term
+from .ranking import STOPWORDS, WORD, has_term
 from .resume import find_skills, skill_terms, spellings, term_pattern
+
+# Most bullets the newest job keeps, then the next ones. Every older job keeps the last number.
+KEEP = (6, 4, 3, 2)
 
 
 @dataclass
 class Wanted:
-    """What a job asks for: the skills it names, each with all its spellings."""
+    """What a job asks for: the skills it names, each with all its spellings, and the words it uses most."""
 
     skills: dict[str, list[tuple[str, bool]]]
+    words: set[str]
+
+
+@dataclass
+class Pick:
+    """A bullet for the resume, the job it is under counted from the newest, and how well it fits."""
+
+    entry: int
+    bullet: Bullet
+    fit: tuple[int, int]
 
 
 def wanted(job: Job, bank: Bank) -> Wanted:
@@ -28,12 +42,50 @@ def wanted(job: Job, bank: Bank) -> Wanted:
         if _key(skill) not in seen and shows(text, spellings(skill)):
             names.append(skill)
             seen.add(_key(skill))
-    return Wanted({name: spellings(name) for name in names})
+    return Wanted({name: spellings(name) for name in names}, job_words(job))
 
 
 def bank_skills(bank: Bank) -> list[str]:
-    """The skills in your skill groups."""
-    return [skill for skills in bank.skills.values() for skill in skills]
+    """The skills in your skill groups and the tags of your bullets."""
+    tags = [tag for role in bank.work for bullet in role.bullets for tag in bullet.tags]
+    return [skill for skills in bank.skills.values() for skill in skills] + tags
+
+
+def job_words(job: Job) -> set[str]:
+    """The words of the job's title, and the words its description uses more than once."""
+    counts = Counter(words(job.description))
+    return set(words(job.title)) | {word for word, times in counts.items() if times > 1}
+
+
+def words(text: str) -> list[str]:
+    """The words of text worth matching, made singular, without stopwords and the names of known skills."""
+    names = _main_names()
+    found = []
+    for word in WORD.findall(text.lower()):
+        if len(word) > 2 and word[0].isalpha() and word not in STOPWORDS and word not in names:
+            found.append(word[:-1] if word.endswith("s") and not word.endswith("ss") else word)
+    return found
+
+
+def role_picks(roles: list[Role], want: Wanted) -> list[Pick]:
+    """The bullets that fit the job best under each job, the newest job keeping the most."""
+    picks = []
+    for entry, role in enumerate(roles):
+        candidates = [Pick(entry, bullet, fit(bullet, want)) for bullet in role.bullets]
+        picks += best(candidates, KEEP[min(entry, len(KEEP) - 1)])
+    return picks
+
+
+def best(picks: list[Pick], keep: int) -> list[Pick]:
+    """The keep picks that fit best, in the order given. Earlier ones win ties."""
+    ranked = sorted(range(len(picks)), key=lambda place: picks[place].fit, reverse=True)
+    return [picks[place] for place in sorted(ranked[:keep])]
+
+
+def fit(bullet: Bullet, want: Wanted) -> tuple[int, int]:
+    """How many of the job's skills a bullet shows, then how many of its words. Its tags count too."""
+    text = " ".join([bullet.text, *bullet.tags])
+    return len(shown(text, want)), len(want.words & set(words(text)))
 
 
 def summary(bank: Bank, want: Wanted) -> str:
