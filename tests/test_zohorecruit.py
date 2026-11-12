@@ -1,8 +1,11 @@
 from datetime import datetime, timezone
 
+import pytest
 from fakes import FakeClient, board_config, fixture
 
-from hirejutsu.companies import Company
+from hirejutsu.app import App
+from hirejutsu.cli import main
+from hirejutsu.companies import Company, detect
 from hirejutsu.sources.zohorecruit import ZohoRecruit
 
 FEED = "https://careers.zohorecruit.in/jobs/Careers/rss"
@@ -46,3 +49,23 @@ def test_fetch_reads_the_boards_in_the_company_list(tmp_path):
 
 def test_the_feed_may_leave_jobs_out():
     assert not ZohoRecruit.complete
+
+
+@pytest.mark.parametrize("url, board", [
+    ("https://careers.zohorecruit.in/jobs/Careers", "careers.zohorecruit.in"),
+    ("https://stage.zohorecruit.in/jobs/Careers/91403000009379002/Director-HRBP", "stage.zohorecruit.in"),
+    ("https://acme.zohorecruit.com.au/jobs/Careers", "acme.zohorecruit.com.au"),
+])
+def test_careers_links_name_the_board_by_its_host(url, board):
+    assert detect(url) == ("zohorecruit", board)
+
+
+def test_the_zoho_recruit_home_page_is_not_a_board():
+    assert detect("https://www.zohorecruit.com/") is None
+
+
+def test_a_board_is_added_from_its_careers_page(tmp_path, monkeypatch, capsys):
+    client = FakeClient({FEED: fixture("zohorecruit.xml")})
+    monkeypatch.setattr(App, "client", property(lambda app: client))
+    assert main(["--home", str(tmp_path), "companies", "add", "https://careers.zohorecruit.in/jobs/Careers"]) == 0
+    assert "Added Zoho Corporation (zohorecruit:careers.zohorecruit.in) with 2 open jobs" in capsys.readouterr().out
