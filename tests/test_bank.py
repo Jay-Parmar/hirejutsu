@@ -1,6 +1,7 @@
 import pytest
 
-from hirejutsu.bank import Bank, Bullet, Role, load_bank
+from hirejutsu.applicant import School
+from hirejutsu.bank import Bank, Bullet, Project, Role, load_bank
 from hirejutsu.errors import ConfigError
 
 BANK = """
@@ -108,3 +109,33 @@ def test_a_bullet_with_a_colon_needs_quotes(tmp_path):
 def test_a_bullet_with_tags_needs_text(tmp_path):
     with pytest.raises(ConfigError, match="A bullet in 'work' entry 1 in .*resume.yaml has no text"):
         load_bank(write(tmp_path, "work:\n  - title: Engineer\n    bullets:\n      - tags: [SQL]\n"))
+
+
+def test_the_bank_holds_projects_and_education(tmp_path):
+    bank = load_bank(write(tmp_path, """
+projects:
+  - name: hirejutsu
+    link: https://github.com/asha/hirejutsu
+    bullets:
+      - Picks the best daily job openings for a resume.
+education:
+  - school: University of Mumbai
+    degree: B.E.
+    field_of_study: Computer Engineering
+    start: 2014
+    end: 2018
+"""))
+    assert bank.projects == [
+        Project("hirejutsu", "https://github.com/asha/hirejutsu", [Bullet("Picks the best daily job openings for a resume.")]),
+    ]
+    assert bank.education == [School("University of Mumbai", "B.E.", "Computer Engineering", "2014", "2018")]
+
+
+def test_a_project_needs_a_name(tmp_path):
+    with pytest.raises(ConfigError, match="'projects' entry 1 in .*resume.yaml needs a name"):
+        load_bank(write(tmp_path, "projects:\n  - {link: https://asha.dev, bullets: [Built it.]}\n"))
+
+
+def test_schools_have_no_bullets(tmp_path):
+    with pytest.raises(ConfigError, match="Unknown setting 'bullets' in 'education' entry 1"):
+        load_bank(write(tmp_path, "education:\n  - {school: Pune University, bullets: [Topped the class.]}\n"))

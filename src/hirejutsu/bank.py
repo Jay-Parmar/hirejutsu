@@ -1,15 +1,18 @@
 """The bullet bank: your resume as true lines to pick from, kept in resume.yaml in the data folder."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from pathlib import Path
 
 import yaml
 
-from .applicant import text
+from .applicant import School, text
 from .errors import ConfigError
 
-SECTIONS = ("summaries", "skills", "work")
+SECTIONS = ("summaries", "skills", "work", "projects", "education")
 ROLE_FIELDS = ("title", "company", "location", "start", "end", "bullets")
+PROJECT_FIELDS = ("name", "link", "bullets")
+# Schools are written as in applicant.yaml.
+SCHOOL_FIELDS = tuple(item.name for item in fields(School))
 
 
 @dataclass
@@ -30,14 +33,23 @@ class Role:
 
 
 @dataclass
+class Project:
+    name: str
+    link: str = ""
+    bullets: list[Bullet] = field(default_factory=list)
+
+
+@dataclass
 class Bank:
     summaries: list[str] = field(default_factory=list)
     skills: dict[str, list[str]] = field(default_factory=dict)
     work: list[Role] = field(default_factory=list)
+    projects: list[Project] = field(default_factory=list)
+    education: list[School] = field(default_factory=list)
 
 
 def load_bank(path: Path) -> Bank:
-    """The summaries, skills and jobs in the bank file. A mistake is reported with the entry it is in."""
+    """Everything in the bank file. A mistake is reported with the entry it is in."""
     try:
         data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     except yaml.YAMLError as exc:
@@ -51,6 +63,8 @@ def load_bank(path: Path) -> Bank:
         summaries=[text(line) for line in data.get("summaries") or []],
         skills={text(group): [text(skill) for skill in skills] for group, skills in (data.get("skills") or {}).items()},
         work=[Role(**entry) for entry in _entries(data, "work", ROLE_FIELDS, "title", path)],
+        projects=[Project(**entry) for entry in _entries(data, "projects", PROJECT_FIELDS, "name", path)],
+        education=[School(**entry) for entry in _entries(data, "education", SCHOOL_FIELDS, "school", path)],
     )
 
 
@@ -68,7 +82,8 @@ def _entries(data: dict, key: str, names: tuple, required: str, path: Path) -> l
         if unknown:
             raise ConfigError(f"Unknown setting '{unknown[0]}' in {where}")
         entry = {name: text(value) for name, value in item.items() if name != "bullets"}
-        entry["bullets"] = _bullets(item.get("bullets"), where)
+        if "bullets" in names:
+            entry["bullets"] = _bullets(item.get("bullets"), where)
         if not any(entry.values()):
             continue
         if not entry.get(required):
