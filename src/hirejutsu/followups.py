@@ -6,6 +6,9 @@ from datetime import date, datetime, timedelta
 from .outreach import EMAILED
 from .referrals import ASKED
 
+# A job that moved to one of these needs no follow-up.
+MOVED_ON = ("interview", "offer", "rejected", "skipped")
+
 
 @dataclass
 class Followup:
@@ -32,7 +35,9 @@ def open_followups(history: list) -> list[Followup]:
     found = []
     for status, at, note in history:
         ask = ASKED.fullmatch(note)
-        if status == "applied":
+        if status in MOVED_ON:
+            found = []
+        elif status == "applied":
             found.append(Followup("applied", at))
         elif note.startswith(EMAILED):
             found.append(Followup("emailed", at, note[len(EMAILED):]))

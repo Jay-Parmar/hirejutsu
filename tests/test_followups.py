@@ -39,3 +39,14 @@ def test_applying_emailing_and_asking_each_need_a_follow_up():
 
 def test_a_job_you_only_saved_needs_no_follow_up():
     assert followups_in(("saved", at(2), ""), (None, at(3), "Posting closed")) == []
+
+
+@pytest.mark.parametrize("status", ["interview", "offer", "rejected", "skipped"])
+def test_a_job_that_moved_on_needs_no_follow_up(status):
+    assert followups_in(("applied", at(2), ""), (None, at(3), "Emailed jobs@acme.com"), (status, at(4), "")) == []
+
+
+def test_applying_again_after_a_rejection_needs_a_follow_up():
+    assert followups_in(("applied", at(2), ""), ("rejected", at(3), ""), ("applied", at(4), "")) == [
+        Followup("applied", at(4)),
+    ]
