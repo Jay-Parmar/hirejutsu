@@ -7,8 +7,12 @@ from rich.markup import escape
 from .. import browser
 from ..applicant import applicant_path, load_applicant
 from ..errors import HirejutsuError
+from ..fit import fits, resume_texts
+from ..models import Job, Profile
 from ..resume import load_profile, resume_path
-from ..workday import PAUSE, STEPS, UPLOADS, Report, WindowClosed, fill_step, load_settings, save_fields, steps
+from ..workday import (
+    PAUSE, STEPS, UPLOADS, Report, WindowClosed, fill_step, job_page, load_settings, save_fields, steps,
+)
 
 # Longest value shown when telling what was filled.
 SHOWN = 60
@@ -30,8 +34,8 @@ def workday(app, args) -> int:
         return 1
     details = load_applicant(app.config)
     settings = load_settings(app.config)
-    skills, resume = from_resume(app, settings["max_skills"])
     link = args.link if "://" in args.link else f"https://{args.link}"
+    skills, resume = from_resume(app, settings["max_skills"], link)
     app.console.print(f"Opening {escape(link)} in {browser.NAMES[settings['browser']]}.")
     with browser.open_window(settings) as page:
         page.goto(link)
@@ -54,16 +58,39 @@ def workday(app, args) -> int:
     return 0
 
 
-def from_resume(app, max_skills: int) -> tuple[list[str], Path | None]:
+def from_resume(app, max_skills: int, link: str) -> tuple[list[str], Path | None]:
     """The skills to add and the resume to upload. Without a resume both are left for you."""
     try:
-        skills, resume = load_profile(app.config).skills[:max_skills], resume_path(app.config)
+        profile = load_profile(app.config)
     except HirejutsuError as exc:
         app.console.print(f"{escape(str(exc))} Skills and the resume upload are left for you.")
         return [], None
+    resume = best_resume(app, profile, link)
     if resume.suffix.lower() not in UPLOADS:
         app.console.print(f"Workday takes a PDF or DOCX resume, so {resume.name} is left for you to upload.")
-    return skills, resume
+    return profile.skills[:max_skills], resume
+
+
+def best_resume(app, profile: Profile, link: str) -> Path:
+    """The version of your resume that fits the saved job at link best. Without versions, your resume."""
+    resumes = resume_texts(app.config, profile, strict=False)
+    if len(resumes) == 1:
+        return resume_path(app.config)
+    job = saved_job(app, link)
+    if job is None:
+        app.console.print(f"No saved job has this link, so hirejutsu uploads {escape(resume_path(app.config).name)}.")
+        return resume_path(app.config)
+    best = fits(job, resumes, profile.skills)[0]
+    app.console.print(
+        f"Uploading {escape(best.path.name)}, the resume that fits {escape(job.title)} at {escape(job.company)} best."
+    )
+    return best.path
+
+
+def saved_job(app, link: str) -> Job | None:
+    """The saved job at link, if there is one."""
+    page = job_page(link)
+    return next((job for job in app.store.find_jobs() if job_page(job.url) == page), None)
 
 
 def show(app, report: Report) -> None:
