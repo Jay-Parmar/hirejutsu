@@ -151,3 +151,14 @@ def test_too_senior_suggests_a_lower_max_years_over(over, tip):
 
 def test_a_reason_needs_three_skips_for_a_suggestion():
     assert suggestion("too senior", skipped(2), RANKING_DEFAULTS) == ""
+
+
+@pytest.mark.parametrize("reason", ["onsite", "on-site only", "hybrid", "not remote", "needs relocation"])
+def test_onsite_reasons_suggest_the_location_settings(reason):
+    assert suggestion(reason, skipped(), RANKING_DEFAULTS) == "check profile.locations and ranking.remote_from"
+
+
+def test_the_city_the_skipped_jobs_are_in_suggests_the_location_settings():
+    tip = "check profile.locations and ranking.remote_from"
+    assert suggestion("mumbai", skipped(location="Mumbai, India"), RANKING_DEFAULTS) == tip
+    assert suggestion("mumbai", skipped(location="Pune, India"), RANKING_DEFAULTS) == ""

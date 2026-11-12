@@ -4,7 +4,7 @@ import re
 from datetime import datetime, timedelta
 
 from .models import Job
-from .ranking import RANKING_DEFAULTS
+from .ranking import RANKING_DEFAULTS, has_term
 from .store import Store
 
 # The note that says why you skipped a job, as skipped_note writes it.
@@ -14,6 +14,7 @@ RECENT_DAYS = 30
 # A reason needs this many skips before stats suggests a setting for it.
 SUGGEST_AFTER = 3
 SENIORITY = re.compile(r"\b(senior|seniority|years|experience)\b")
+PLACE = re.compile(r"\b(onsite|on-site|on site|office|hybrid|relocation|relocate|location|commute|remote)\b")
 
 
 def skipped_note(reason: str) -> str:
@@ -43,6 +44,9 @@ def suggestion(reason: str, jobs: list[Job], ranking: dict) -> str:
         return ""
     if SENIORITY.search(reason):
         return years_tip(ranking["max_years_over"])
+    # A reason like "mumbai" names the place the jobs are in.
+    if PLACE.search(reason) or all(has_term(job.location.lower(), reason) for job in jobs):
+        return "check profile.locations and ranking.remote_from"
     return ""
 
 
