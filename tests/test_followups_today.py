@@ -132,3 +132,11 @@ def test_a_mistake_in_people_yaml_does_not_stop_the_run(home, posts):
     (home / "people.yaml").write_text("- {name: Anita Rao}\n", encoding="utf-8")
     assert main(["--home", str(home), "run"]) == 0
     assert "Apply to 1 pick: #1" in posts[0]["content"]
+
+
+def test_rebuilding_todays_report_keeps_the_today_part(home, posts):
+    assert main(["--home", str(home), "run", "--no-notify"]) == 0
+    assert main(["--home", str(home), "report"]) == 0
+    today = datetime.now().astimezone().date()
+    report = (home / "reports" / f"{today.isoformat()}.md").read_text(encoding="utf-8")
+    assert "## Today\n\n- Apply to 1 pick: #1\n" in report

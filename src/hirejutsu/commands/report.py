@@ -1,6 +1,6 @@
 """report command."""
 
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 from ..desktop import open_url
@@ -25,8 +25,17 @@ def report(app, args) -> int:
         app.console.print(f"No picks for {day}. Run 'hirejutsu run' first.")
         return 1
     formats = args.formats or report_settings(app.config)["formats"]
-    show_saved(app, save_reports(matches, app.config, day, formats), args.open)
+    show_saved(app, save_reports(matches, app.config, day, formats, todays_part(app, day)), args.open)
     return 0
+
+
+def todays_part(app, day: date) -> list[str] | None:
+    """The Today part for today's report. An older day's report has none."""
+    if day != date.today():
+        return None
+    # Imported here, as the followups command imports this module for show_saved.
+    from .followups import today_part
+    return today_part(app, datetime.now().astimezone())
 
 
 def show_saved(app, paths: list[Path], open_html: bool) -> None:
