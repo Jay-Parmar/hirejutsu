@@ -103,3 +103,31 @@ def test_a_missing_name_for_the_sign_off_is_pointed_out(home, capsys):
 def test_open_shows_the_html_page(home, opened):
     assert run(home, "--open") == 0
     assert opened == [(home / "reports" / f"todo-{today().isoformat()}.html").as_uri()]
+
+
+def test_done_notes_that_you_followed_up(home, capsys):
+    assert run(home, "done", "1") == 0
+    assert "Noted that you followed up on job 1: Backend Engineer at Acme" in capsys.readouterr().out
+    assert notes(home, 1) == ["Followed up"]
+    with Store(home / "hirejutsu.db") as store:
+        assert store.get_job(1).status == "new"
+
+
+def test_done_takes_todays_pick_numbers(home):
+    with Store(home / "hirejutsu.db") as store:
+        store.record_picks(today(), [Match(store.get_job(3), 0.5), Match(store.get_job(1), 0.5)])
+    assert run(home, "done", "-t", "2") == 0
+    assert notes(home, 1) == ["Followed up"]
+
+
+def test_done_for_an_unknown_job(home, capsys):
+    assert run(home, "done", "99") == 1
+    assert "No job with id 99" in capsys.readouterr().out
+
+
+def test_a_follow_up_once_done_leaves_the_list(home, capsys):
+    with Store(home / "hirejutsu.db") as store:
+        store.set_status(1, "applied", at=days_ago(15))
+    assert run(home, "done", "1") == 0
+    assert run(home) == 0
+    assert "Nothing to do today." in capsys.readouterr().out

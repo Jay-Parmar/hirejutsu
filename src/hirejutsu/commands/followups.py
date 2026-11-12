@@ -2,16 +2,23 @@
 
 from datetime import datetime
 
+from rich.text import Text
+
 from .. import followups, referrals
 from ..applicant import load_applicant
 from .report import show_saved
-from .track import print_section
+from .track import add_ids, named_jobs, print_section
 
 
 def register(sub) -> None:
     parser = sub.add_parser("followups", help="show the day's to-do list and draft the follow-ups due")
     parser.add_argument("--open", action="store_true", help="open the HTML page in your browser")
     parser.set_defaults(func=show_todo)
+    actions = parser.add_subparsers(dest="action", metavar="action")
+
+    action = actions.add_parser("done", help="note that you followed up on a job")
+    add_ids(action)
+    action.set_defaults(func=record_done)
 
 
 def show_todo(app, args) -> int:
@@ -47,3 +54,11 @@ def print_todo(console, todo: followups.Todo) -> None:
         for due in todo.due
     ])
     print_section(console, "No reply", [f"{job.title} at {job.company} (id {job.id})" for job in todo.quiet])
+
+
+def record_done(app, args) -> int:
+    jobs = named_jobs(app, args)
+    for job in jobs:
+        app.store.add_note(job.id, followups.FOLLOWED_UP)
+        app.console.print(Text(f"Noted that you followed up on job {job.id}: {job.title} at {job.company}"))
+    return 0 if len(jobs) == len(args.ids) else 1
