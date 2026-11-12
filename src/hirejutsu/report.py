@@ -107,8 +107,10 @@ def print_picks(console, matches: list[Match], title: str | None = None) -> None
         console.print(Text(f"{number}. {match.job.url} via {source_label(match.job.source)}"))
 
 
-def markdown(matches: list[Match], day: date) -> str:
+def markdown(matches: list[Match], day: date, todo: list[str] | None = None) -> str:
     lines = [f"# Job picks for {day.isoformat()}", ""]
+    if todo:
+        lines += ["## Today", "", *(f"- {line}" for line in todo), ""]
     for number, match in enumerate(matches, start=1):
         job = match.job
         since = age(job, day)
