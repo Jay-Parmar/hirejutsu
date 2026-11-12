@@ -1,7 +1,12 @@
+import logging
 from pathlib import Path
 
-from hirejutsu.fit import SHOWN, fits, job_skills, resume_fit
-from hirejutsu.models import Job
+import pytest
+
+from hirejutsu.config import Config
+from hirejutsu.errors import HirejutsuError
+from hirejutsu.fit import SHOWN, fits, job_skills, resume_fit, resume_texts
+from hirejutsu.models import Job, Profile
 
 RESUME = "Asha Rao\nSkills: Python, Django\n- Built APIs in python with Postgres on AWS\n"
 
@@ -92,3 +97,20 @@ def test_resumes_are_ranked_best_first_and_a_tie_keeps_their_order():
     resumes = {Path("resume.txt"): "Python", Path("backend.txt"): "Python and Kubernetes", Path("copy.txt"): "Python"}
     ranked = fits(job("Requirements:\n- Python\n- Kubernetes"), resumes, [])
     assert [fit.path.name for fit in ranked] == ["backend.txt", "resume.txt", "copy.txt"]
+
+
+def test_your_resume_comes_with_the_text_of_each_version(tmp_path):
+    (tmp_path / "backend.txt").write_text("Go and Kubernetes", encoding="utf-8")
+    config = Config({"resume": "resume.txt", "resumes": ["backend.txt"]}, tmp_path)
+    assert resume_texts(config, Profile(text="Python")) == {
+        tmp_path / "resume.txt": "Python", tmp_path / "backend.txt": "Go and Kubernetes",
+    }
+
+
+def test_a_version_that_cant_be_read_is_left_out_unless_strict(tmp_path, caplog):
+    config = Config({"resume": "resume.txt", "resumes": ["gone.pdf"]}, tmp_path)
+    with pytest.raises(HirejutsuError, match="gone.pdf"):
+        resume_texts(config, Profile(text="Python"))
+    with caplog.at_level(logging.WARNING, logger="hirejutsu.fit"):
+        assert resume_texts(config, Profile(text="Python"), strict=False) == {tmp_path / "resume.txt": "Python"}
+    assert "Choosing the best resume without gone.pdf" in caplog.text

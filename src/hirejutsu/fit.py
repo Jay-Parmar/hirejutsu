@@ -1,12 +1,17 @@
 """How well a resume fits a job: the job's skills it shows, the ones it doesn't and which version fits best."""
 
+import logging
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .models import Job
+from .config import Config
+from .errors import HirejutsuError
+from .models import Job, Profile
 from .ranking import NEUTRAL, RANKING_DEFAULTS, _similarity, _terms, _vector
-from .resume import find_skills, spellings, term_pattern
+from .resume import find_skills, read_version, resume_paths, spellings, term_pattern
+
+log = logging.getLogger(__name__)
 
 # The parts of a job post, the one that matters most first. A skill named in more than one counts in the first.
 PARTS = ("required", "other", "nice to have")
@@ -43,6 +48,23 @@ class Fit:
     shown: list[tuple[str, str]] = field(default_factory=list)
     # The job's skills the resume doesn't show, each with the part of the post it is in.
     missing: list[tuple[str, str]] = field(default_factory=list)
+
+
+def resume_texts(config: Config, profile: Profile, strict: bool = True) -> dict[Path, str]:
+    """The text of your resume, read for the profile, and of each version under resumes, by path.
+
+    Unless strict, a version that can't be read is left out with a warning.
+    """
+    main, *versions = resume_paths(config)
+    texts = {main: profile.text}
+    for path in versions:
+        try:
+            texts[path] = read_version(path)
+        except HirejutsuError as exc:
+            if strict:
+                raise
+            log.warning("Choosing the best resume without %s: %s", path.name, exc)
+    return texts
 
 
 def fits(job: Job, resumes: dict[Path, str], skills: list[str]) -> list[Fit]:
