@@ -2,10 +2,14 @@ from datetime import date, datetime, timezone
 
 import pytest
 
+from hirejutsu import outreach
+from hirejutsu.applicant import Applicant
+from hirejutsu.config import Config
+from hirejutsu.contacts import Contact
 from hirejutsu.followups import (
-    FOLLOWUPS_DEFAULTS, Followup, due_date, make_todo, message, open_followups, working_days_after,
+    FOLLOWUPS_DEFAULTS, Followup, due_date, found_addresses, make_todo, message, open_followups, working_days_after,
 )
-from hirejutsu.models import Job, Match
+from hirejutsu.models import Job, Match, Profile
 from hirejutsu.referrals import Network, Referrer
 from hirejutsu.store import Store
 
@@ -246,3 +250,20 @@ def test_follow_ups_are_three_short_lines_without_dashes(kind, who):
     assert len(text.split("\n\n")[1].splitlines()) == 3
     assert "-" not in text
     assert text.isascii()
+
+
+def test_the_hiring_address_outreach_found_is_read_from_its_saved_page(tmp_path):
+    config = Config({}, tmp_path)
+
+    def outreach_draft(job_id, *contacts):
+        match = Match(Job("greenhouse", str(job_id), "Engineer", "Acme", "https://acme.com/jobs/1", id=job_id), 0.5)
+        return outreach.draft(match, list(contacts), [], Profile(), Applicant(), outreach.load_settings(config))
+
+    outreach.save_drafts([
+        outreach_draft(12, Contact("jobs@acme.com", "job post", "stated"), Contact("hr@acme.com", "job post", "stated")),
+        outreach_draft(13, Contact("careers@acme.com", "https://acme.com/careers", "site")),
+        outreach_draft(14, Contact("jane.doe@acme.com", "Jane Doe, Recruiter", "guess")),
+        outreach_draft(15),
+    ], config, date(2026, 11, 3))
+    assert found_addresses(config.reports_dir) == {12: "jobs@acme.com", 13: "careers@acme.com"}
+    assert found_addresses(tmp_path / "elsewhere") == {}

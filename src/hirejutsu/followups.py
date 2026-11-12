@@ -3,6 +3,7 @@
 import re
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
+from pathlib import Path
 
 from .models import Job, Match
 from .outreach import EMAILED, role
@@ -14,6 +15,9 @@ FOLLOWUPS_DEFAULTS = {"after_days": 6, "no_reply_days": 21}
 MOVED_ON = ("interview", "offer", "rejected", "skipped")
 FOLLOWED_UP = "Followed up"
 NO_REPLY = re.compile(r"No reply after \d+ days")
+# The id line of a job on a saved outreach page and its surest contact, as outreach.markdown writes them.
+# Guessed addresses can bounce, so only those from the job post or the company's site count.
+SAVED_CONTACT = re.compile(r"\| id (\d+)\n\nWho to write to:\n- ([^\s,]+)[^\n]* \((?:stated|site)\):")
 
 
 @dataclass
@@ -168,3 +172,12 @@ def message(job: Job, followup: Followup, name: str) -> str:
         ]
     sign_off = f"Thanks,\n{name}" if name else "Thanks,"
     return f"{greeting}\n\n" + "\n".join(lines) + f"\n\n{sign_off}"
+
+
+def found_addresses(folder: Path) -> dict[int, str]:
+    """The hiring address each outreach page saved in folder found for a job, by job id."""
+    found = {}
+    for path in sorted(folder.glob("outreach-*.md")):
+        for job_id, address in SAVED_CONTACT.findall(path.read_text(encoding="utf-8")):
+            found[int(job_id)] = address
+    return found
