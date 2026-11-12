@@ -33,6 +33,9 @@ def tailor_jobs(app, args) -> int:
         app.console.print(f"No bullets at {path} yet. Run 'hirejutsu tailor --init' to start them from your resume.")
         return 1
     bank = load_bank(path)
+    if not any(entry.bullets for entry in [*bank.work, *bank.projects]):
+        app.console.print(f"No bullets in {path} yet. Add yours under work.")
+        return 1
     applicant = load_applicant(app.config)
     if not applicant.name:
         app.console.print("Your name is missing from the resume. Run 'hirejutsu applicant --edit' to add it.")

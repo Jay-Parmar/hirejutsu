@@ -137,6 +137,14 @@ def test_a_missing_name_is_pointed_out(home, capsys):
     assert (home / "tailored" / f"Resume_Acme_{today()}.docx").exists()
 
 
+def test_tailor_needs_bullets_in_the_bank(home, capsys):
+    (home / "resume.yaml").write_text("summaries: [Backend engineer.]\nwork:\n  - {title: Engineer}\n",
+                                      encoding="utf-8")
+    assert run(home, "1") == 1
+    assert f"No bullets in {home / 'resume.yaml'} yet. Add yours under work." in capsys.readouterr().out
+    assert not (home / "tailored").exists()
+
+
 def test_a_mistake_in_the_bank_is_an_error(home, capsys):
     (home / "resume.yaml").write_text("work: Acme\n", encoding="utf-8")
     assert run(home, "1") == 2
