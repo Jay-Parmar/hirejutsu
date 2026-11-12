@@ -4,6 +4,10 @@
 # Your resume: pdf, docx, txt or md. Run "hirejutsu resume" to see what is read from it.
 resume: resume.pdf
 
+# Other versions of your resume, like [backend.pdf, data.pdf]. Each pick names the one that fits it
+# best, and "hirejutsu workday" uploads that one. "hirejutsu fit <id>" shows how they fit a job.
+resumes: []
+
 # Your details for forms and emails. Run "hirejutsu applicant --edit" to start them from your resume.
 applicant: applicant.yaml
 
