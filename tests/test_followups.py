@@ -2,7 +2,7 @@ from datetime import date, datetime, timezone
 
 import pytest
 
-from hirejutsu.followups import Followup, due_date, open_followups, working_days_after
+from hirejutsu.followups import FOLLOWUPS_DEFAULTS, Followup, due_date, make_todo, open_followups, working_days_after
 from hirejutsu.models import Job
 from hirejutsu.store import Store
 
@@ -24,6 +24,10 @@ def job(external_id, company="Acme"):
 def store(tmp_path):
     with Store(tmp_path / "test.db") as store:
         yield store
+
+
+def todo(store, now):
+    return make_todo(store, FOLLOWUPS_DEFAULTS, now)
 
 
 @pytest.mark.parametrize("day, count, expected", [
@@ -102,3 +106,22 @@ def test_the_store_gives_the_history_of_every_job_that_has_one(store):
     store.add_note(3, "Emailed jobs@acme.com", at=at(3))
     store.add_note(1, "Followed up", at=at(10))
     assert store.histories() == {1: store.history(1), 3: store.history(3)}
+
+
+def test_the_to_do_list_has_the_follow_ups_due(store):
+    store.upsert_jobs([job("1"), job("2"), job("3")], at(1))
+    store.set_status(1, "applied", at=at(2))
+    store.add_note(2, "Emailed jobs@acme.com", at=at(5))
+    store.set_status(3, "applied", at=at(3))
+    store.add_note(3, "Followed up", at=at(11))
+    [due] = todo(store, at(12)).due
+    assert due.job.id == 1
+    assert due.followups == [Followup("applied", at(2))]
+
+
+def test_the_follow_up_waiting_longest_comes_first(store):
+    store.upsert_jobs([job("1"), job("2")], at(1))
+    store.set_status(1, "saved", at=at(2))
+    store.add_note(1, "Emailed jobs@acme.com", at=at(5))
+    store.set_status(2, "applied", at=at(3))
+    assert [due.job.id for due in todo(store, at(16)).due] == [2, 1]

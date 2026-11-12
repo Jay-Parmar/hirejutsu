@@ -3,9 +3,12 @@
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
+from .models import Job
 from .outreach import EMAILED
 from .referrals import ASKED
+from .store import Store
 
+FOLLOWUPS_DEFAULTS = {"after_days": 6, "no_reply_days": 21}
 # A job that moved to one of these needs no follow-up.
 MOVED_ON = ("interview", "offer", "rejected", "skipped")
 FOLLOWED_UP = "Followed up"
@@ -22,6 +25,21 @@ class Followup:
     who: str = ""
     # When you followed up.
     done: datetime | None = None
+
+
+@dataclass
+class Due:
+    """A job with follow-ups due."""
+
+    job: Job
+    followups: list[Followup]
+
+
+@dataclass
+class Todo:
+    """The day's to-do list, in the order to work through it."""
+
+    due: list[Due]
 
 
 def working_days_after(day: date, count: int) -> date:
@@ -65,3 +83,15 @@ def follow_up(found: list[Followup], at: datetime, after_days: int) -> None:
     due = [item for item in waiting if due_date(item, after_days) <= at.astimezone().date()]
     for item in due or waiting:
         item.done = at
+
+
+def make_todo(store: Store, settings: dict, now: datetime) -> Todo:
+    """The to-do list for the day of now."""
+    today = now.astimezone().date()
+    due = []
+    for job_id, history in store.histories().items():
+        found = open_followups(history, settings["after_days"])
+        waiting = [item for item in found if not item.done and due_date(item, settings["after_days"]) <= today]
+        if waiting:
+            due.append(Due(store.get_job(job_id), waiting))
+    return Todo(sorted(due, key=lambda item: item.followups[0].at))
