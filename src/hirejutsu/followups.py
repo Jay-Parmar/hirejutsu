@@ -5,7 +5,7 @@ from datetime import date, datetime, timedelta
 
 from .models import Job, Match
 from .outreach import EMAILED
-from .referrals import ASKED
+from .referrals import ASKED, Network, Referrer, asked
 from .store import Store
 
 FOLLOWUPS_DEFAULTS = {"after_days": 6, "no_reply_days": 21}
@@ -41,6 +41,8 @@ class Todo:
 
     # Today's picks you have not marked yet, with their pick numbers.
     picks: list[tuple[int, Match]]
+    # People you know at today's picks that you have not asked for a referral for them.
+    asks: list[tuple[Match, Referrer]]
     due: list[Due]
 
 
@@ -87,7 +89,7 @@ def follow_up(found: list[Followup], at: datetime, after_days: int) -> None:
         item.done = at
 
 
-def make_todo(store: Store, picks: list[Match], settings: dict, now: datetime) -> Todo:
+def make_todo(store: Store, picks: list[Match], network: Network, settings: dict, now: datetime) -> Todo:
     """The to-do list for the day of now, which picked the jobs in picks."""
     today = now.astimezone().date()
     due = []
@@ -97,4 +99,14 @@ def make_todo(store: Store, picks: list[Match], settings: dict, now: datetime) -
         if waiting:
             due.append(Due(store.get_job(job_id), waiting))
     unmarked = [(number, match) for number, match in enumerate(picks, start=1) if match.job.status == "new"]
-    return Todo(unmarked, sorted(due, key=lambda item: item.followups[0].at))
+    return Todo(unmarked, referral_asks(store, picks, network), sorted(due, key=lambda item: item.followups[0].at))
+
+
+def referral_asks(store: Store, picks: list[Match], network: Network) -> list[tuple[Match, Referrer]]:
+    """Everyone you know at the picks that you have not asked about them, leaving out jobs that moved on."""
+    asks = []
+    for match in picks:
+        if match.job.status not in MOVED_ON:
+            done = asked(store, match.job.id)
+            asks += [(match, person) for person in network.at(match.job.company) if person.name.lower() not in done]
+    return asks

@@ -4,7 +4,11 @@ import pytest
 
 from hirejutsu.followups import FOLLOWUPS_DEFAULTS, Followup, due_date, make_todo, open_followups, working_days_after
 from hirejutsu.models import Job, Match
+from hirejutsu.referrals import Network, Referrer
 from hirejutsu.store import Store
+
+PRIYA = Referrer("Priya Sharma", "Razorpay", "SDE 2", "https://www.linkedin.com/in/priya")
+RAHUL = Referrer("Rahul Verma", "Razorpay")
 
 
 def at(day, hour=10):
@@ -26,8 +30,8 @@ def store(tmp_path):
         yield store
 
 
-def todo(store, now, picks=()):
-    return make_todo(store, list(picks), FOLLOWUPS_DEFAULTS, now)
+def todo(store, now, picks=(), network=None):
+    return make_todo(store, list(picks), network or Network([]), FOLLOWUPS_DEFAULTS, now)
 
 
 @pytest.mark.parametrize("day, count, expected", [
@@ -133,3 +137,12 @@ def test_the_to_do_list_starts_with_todays_picks_not_marked_yet(store):
     store.set_status(3, "saved", at=at(12, 9))
     picks = [Match(stored, 0.5) for stored in store.find_jobs()]
     assert [(number, match.job.id) for number, match in todo(store, at(12), picks).picks] == [(2, 2)]
+
+
+def test_the_to_do_list_has_referral_asks_to_send_for_todays_picks(store):
+    store.upsert_jobs([job("1", "Razorpay Software Private Limited"), job("2", "Globex"), job("3", "Razorpay")], at(1))
+    store.add_note(1, "Asked Priya Sharma for a referral", at=at(12, 9))
+    store.set_status(3, "skipped", at=at(12, 9))
+    picks = [Match(stored, 0.5) for stored in store.find_jobs()]
+    asks = todo(store, at(12), picks, Network([PRIYA, RAHUL])).asks
+    assert [(match.job.id, person.name) for match, person in asks] == [(1, "Rahul Verma")]
