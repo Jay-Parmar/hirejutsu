@@ -228,6 +228,12 @@ def resume_path(config: Config) -> Path:
     return path
 
 
+def resume_paths(config: Config) -> list[Path]:
+    """Your resume and then the other versions of it listed under resumes, as full paths."""
+    names = config.get("resumes", [])
+    return [config.path(name) for name in [config.get("resume", "resume.pdf"), *names]]
+
+
 def load_profile(config: Config) -> Profile:
     """The profile from the resume, where anything set in the config wins."""
     settings = config.section("profile", PROFILE_DEFAULTS)
