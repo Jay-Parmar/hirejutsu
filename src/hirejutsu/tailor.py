@@ -4,6 +4,7 @@ Everything here picks and orders what you wrote. Nothing is rewritten or added.
 """
 
 import re
+import textwrap
 from collections import Counter
 from dataclasses import dataclass
 from functools import cache
@@ -17,6 +18,11 @@ from .resume import MONTHS, UNTIL_NOW, find_skills, skill_terms, spellings, term
 # Most bullets the newest job keeps, then the next ones. Every older job keeps the last number.
 KEEP = (6, 4, 3, 2)
 PROJECT_KEEP = 2
+# Characters on a line of 10.5pt Calibri across an A4 page, a little under what fits, as Word wraps whole words.
+LINE = 100
+BULLET_LINE = 95
+# The name and the headings are bigger and have space around them, about two lines each.
+TALL = ("name", "heading")
 # How each kind of paragraph starts in the Markdown copy.
 MARKS = {"name": "# ", "heading": "## ", "entry": "### ", "bullet": "- "}
 
@@ -62,14 +68,36 @@ class Block:
     head: str = ""
 
 
-def resume_for(job: Job, bank: Bank, applicant: Applicant) -> Resume:
+def resume_for(job: Job, bank: Bank, applicant: Applicant, max_lines: int) -> Resume:
     """A resume for the job from your bank: the bullets and summary that fit it best, and its skills first."""
     want = wanted(job, bank)
     roles = by_date(bank.work)
     picks = role_picks(roles, want)
     picks += project_picks(bank.projects, len(roles), picks, want)
-    return Resume(job, want, applicant, summary(bank, want), skill_groups(bank, want), roles, bank.projects, picks,
-                  bank.education)
+    resume = Resume(job, want, applicant, summary(bank, want), skill_groups(bank, want), roles, bank.projects, picks,
+                    bank.education)
+    fit_page(resume, max_lines)
+    return resume
+
+
+def fit_page(resume: Resume, max_lines: int) -> None:
+    """Drop the bullets that fit the job least until the resume takes at most max_lines lines."""
+    while lines(blocks(resume)) > max_lines:
+        counts = Counter(pick.entry for pick in resume.picks)
+        roles = len(resume.roles)
+        places = [place for place, pick in enumerate(resume.picks) if _can_drop(pick.entry, counts, roles)]
+        if not places:
+            return
+        # Of the bullets that fit as little, the one lowest on the page goes first.
+        del resume.picks[min(places, key=lambda place: (resume.picks[place].fit, -place))]
+
+
+def _can_drop(entry: int, counts: Counter, roles: int) -> bool:
+    """True if a bullet under this entry may go: never a job's last, and the current job keeps the most."""
+    if entry >= roles:
+        return True
+    older = max((counts[other] for other in range(1, roles)), default=0)
+    return counts[entry] > 1 and (entry > 0 or counts[entry] - 1 > older)
 
 
 def wanted(job: Job, bank: Bank) -> Wanted:
@@ -270,6 +298,16 @@ def _month_year(value: str) -> str:
 def _filled(*parts: str) -> list[str]:
     """The parts that are not empty."""
     return [part for part in parts if part]
+
+
+def lines(blocks: list[Block]) -> int:
+    """About how many lines the blocks take on the page."""
+    return sum(2 if block.kind in TALL else _wrapped(block) for block in blocks)
+
+
+def _wrapped(block: Block) -> int:
+    width = BULLET_LINE if block.kind == "bullet" else LINE
+    return len(textwrap.wrap(block.text, width)) or 1
 
 
 def markdown(blocks: list[Block]) -> str:

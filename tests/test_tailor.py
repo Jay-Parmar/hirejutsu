@@ -2,6 +2,7 @@ from hirejutsu import tailor
 from hirejutsu.applicant import Applicant, School
 from hirejutsu.bank import Bank, Bullet, Project, Role
 from hirejutsu.models import Job
+from hirejutsu.tailor import Block
 
 PAYMENTS = "Build payment APIs in Python and Django on PostgreSQL. Payment reliability matters, and Kafka is a plus."
 ASHA = Applicant(
@@ -91,14 +92,15 @@ def test_jobs_go_newest_first_with_current_ones_on_top():
         Role("Engineer", start="2017-07", end="Dec 2020"), Role("Senior Engineer", start="Jan 2021"),
         Role("Developer", start="2017", end="2020"),
     ]
-    assert [role.title for role in tailor.by_date(roles)] == ["Senior Engineer", "Lead", "Engineer", "Developer", "Intern"]
+    titles = [role.title for role in tailor.by_date(roles)]
+    assert titles == ["Senior Engineer", "Lead", "Engineer", "Developer", "Intern"]
 
 
 def test_the_newest_job_keeps_the_most_bullets_wherever_the_bank_lists_it():
     bullets = [Bullet(f"Wrote Python service {m}.") for m in range(8)]
     bank = Bank(work=[Role("Engineer", start="2015", end="2018", bullets=bullets),
                       Role("Senior Engineer", start="2018", bullets=bullets)])
-    resume = tailor.resume_for(job(PAYMENTS), bank, Applicant())
+    resume = tailor.resume_for(job(PAYMENTS), bank, Applicant(), 100)
     assert [role.title for role in resume.roles] == ["Senior Engineer", "Engineer"]
     assert [pick.entry for pick in resume.picks] == [0] * 6 + [1] * 4
 
@@ -114,7 +116,7 @@ def test_projects_are_added_only_for_skills_the_jobs_do_not_show():
             Project("Cache", bullets=[Bullet("Caches Kafka offsets.")]),
         ],
     )
-    resume = tailor.resume_for(job(PAYMENTS), bank, Applicant())
+    resume = tailor.resume_for(job(PAYMENTS), bank, Applicant(), 100)
     assert [(pick.entry, pick.bullet.text) for pick in resume.picks] == [
         (0, "Built payment APIs in Python and Django."),
         (2, "Streams events through Kafka."),
@@ -133,7 +135,7 @@ def test_the_resume_reads_top_to_bottom():
         projects=[Project("Streamer", "https://github.com/asha/streamer", [Bullet("Streams events through Kafka.")])],
         education=[School("University of Mumbai", "B.E.", "Computer Engineering", "2014", "2018")],
     )
-    assert tailor.markdown(tailor.blocks(tailor.resume_for(job(PAYMENTS), bank, ASHA))) == """# Asha Rao
+    assert tailor.markdown(tailor.blocks(tailor.resume_for(job(PAYMENTS), bank, ASHA, 100))) == """# Asha Rao
 
 Pune, India | asha@example.com | +91 9876543210 | https://www.linkedin.com/in/asha
 
@@ -171,5 +173,41 @@ Docker
 
 def test_a_job_without_bullets_is_listed_and_empty_sections_are_left_out():
     bank = Bank(work=[Role("Engineer", "Acme")], projects=[Project("Blog", bullets=[Bullet("A blog.")])])
-    blocks = tailor.blocks(tailor.resume_for(job(PAYMENTS), bank, Applicant()))
+    blocks = tailor.blocks(tailor.resume_for(job(PAYMENTS), bank, Applicant(), 100))
     assert [(block.kind, block.text) for block in blocks] == [("heading", "Experience"), ("entry", "Engineer | Acme")]
+
+
+def two_jobs(current, older):
+    return Bank(work=[Role("Senior Engineer", start="2021", bullets=current),
+                      Role("Engineer", start="2018", end="2021", bullets=older)])
+
+
+def test_the_resume_keeps_to_the_line_budget_dropping_what_fits_least():
+    current = [Bullet(f"Built Python service {n}.") for n in range(3)]
+    current += [Bullet(f"Planned offsite {n}.") for n in range(3)]
+    older = [Bullet("Wrote Django views."), Bullet("Ran the book club."), Bullet("Hosted the hackathon.")]
+    resume = tailor.resume_for(job(PAYMENTS), two_jobs(current, older), Applicant(), 9)
+    assert tailor.lines(tailor.blocks(resume)) == 9
+    assert texts(resume.picks) == [
+        "Built Python service 0.", "Built Python service 1.", "Built Python service 2.", "Planned offsite 0.",
+        "Wrote Django views.",
+    ]
+
+
+def test_the_current_job_keeps_more_bullets_than_older_ones():
+    current = [Bullet(f"Planned offsite {n}.") for n in range(6)]
+    older = [Bullet(f"Wrote Django view {n}.") for n in range(4)]
+    resume = tailor.resume_for(job(PAYMENTS), two_jobs(current, older), Applicant(), 10)
+    assert [pick.entry for pick in resume.picks] == [0, 0, 0, 0, 1, 1]
+
+
+def test_every_job_keeps_a_bullet_even_over_the_budget():
+    current = [Bullet(f"Built Python service {n}.") for n in range(3)]
+    older = [Bullet(f"Wrote Django view {n}.") for n in range(3)]
+    resume = tailor.resume_for(job(PAYMENTS), two_jobs(current, older), Applicant(), 3)
+    assert [pick.entry for pick in resume.picks] == [0, 0, 1]
+
+
+def test_long_bullets_take_more_lines():
+    long = Block("bullet", "Built " + "and ran many Python services " * 6)
+    assert tailor.lines([Block("heading", "Experience"), Block("entry", "Engineer"), long]) == 2 + 1 + 2
