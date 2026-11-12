@@ -69,3 +69,18 @@ def test_a_link_no_saved_job_has_gets_your_resume(tmp_path, capsys, monkeypatch)
     assert main(["--home", make_home(tmp_path), "workday", LINK.replace("R1", "R2")]) == 0
     assert Path(page.value(1)).name == "resume.docx"
     assert "No saved job has this link, so hirejutsu uploads resume.docx." in capsys.readouterr().out
+
+
+def test_resume_chooses_the_resume_to_upload(tmp_path, monkeypatch):
+    page = experience(monkeypatch)
+    home = make_home(tmp_path)
+    write_docx(tmp_path / "other.docx", "Asha Rao")
+    assert main(["--home", home, "workday", LINK, "--resume", "other.docx"]) == 0
+    assert Path(page.value(1)).name == "other.docx"
+
+
+def test_a_chosen_resume_that_is_not_there_stops_before_the_window_opens(tmp_path, capsys, monkeypatch):
+    page = experience(monkeypatch)
+    assert main(["--home", make_home(tmp_path), "workday", LINK, "--resume", "gone.pdf"]) == 2
+    assert "Resume not found at" in capsys.readouterr().out
+    assert page.url == ""

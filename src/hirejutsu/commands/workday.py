@@ -24,6 +24,7 @@ def register(sub) -> None:
     parser.add_argument(
         "--dump", action="store_true", help="also save the fields of each step, never their values, to the logs folder"
     )
+    parser.add_argument("--resume", metavar="FILE", help="upload this resume, a file in the data folder or a full path")
     parser.set_defaults(func=workday)
 
 
@@ -35,7 +36,8 @@ def workday(app, args) -> int:
     details = load_applicant(app.config)
     settings = load_settings(app.config)
     link = args.link if "://" in args.link else f"https://{args.link}"
-    skills, resume = from_resume(app, settings["max_skills"], link)
+    chosen = app.config.path(args.resume) if args.resume else None
+    skills, resume = from_resume(app, settings["max_skills"], link, chosen)
     app.console.print(f"Opening {escape(link)} in {browser.NAMES[settings['browser']]}.")
     with browser.open_window(settings) as page:
         page.goto(link)
@@ -58,14 +60,19 @@ def workday(app, args) -> int:
     return 0
 
 
-def from_resume(app, max_skills: int, link: str) -> tuple[list[str], Path | None]:
-    """The skills to add and the resume to upload. Without a resume both are left for you."""
+def from_resume(app, max_skills: int, link: str, chosen: Path | None) -> tuple[list[str], Path | None]:
+    """The skills to add and the resume to upload, the one you chose or else the best one.
+
+    Without a resume both are left for you.
+    """
+    if chosen and not chosen.exists():
+        raise HirejutsuError(f"Resume not found at {chosen}")
     try:
         profile = load_profile(app.config)
     except HirejutsuError as exc:
         app.console.print(f"{escape(str(exc))} Skills and the resume upload are left for you.")
         return [], None
-    resume = best_resume(app, profile, link)
+    resume = chosen or best_resume(app, profile, link)
     if resume.suffix.lower() not in UPLOADS:
         app.console.print(f"Workday takes a PDF or DOCX resume, so {resume.name} is left for you to upload.")
     return profile.skills[:max_skills], resume
