@@ -11,6 +11,7 @@ browser window you control, and you sign in and submit.
   systems, plus any company you add
 - 9 remote job boards and Hacker News "Who is hiring?"
 - Optional: LinkedIn, Indeed, Naukri, Glassdoor and ZipRecruiter
+- Points picks from job boards to the company's own careers page, where applications get read
 - Reads PDF, DOCX, TXT and MD resumes for skills, titles and years of experience
 - Skips jobs you can't get: far more years than you have, a language you don't speak, a shorter
   notice period than yours or a work permit you don't have
