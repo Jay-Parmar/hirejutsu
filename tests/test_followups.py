@@ -1,8 +1,17 @@
-from datetime import date
+from datetime import date, datetime
 
 import pytest
 
-from hirejutsu.followups import working_days_after
+from hirejutsu.followups import Followup, open_followups, working_days_after
+
+
+def at(day, hour=10):
+    """A local time on a day of November 2026. The 2nd is a Monday."""
+    return datetime(2026, 11, day, hour).astimezone()
+
+
+def followups_in(*history):
+    return open_followups(list(history))
 
 
 @pytest.mark.parametrize("day, count, expected", [
@@ -13,3 +22,20 @@ from hirejutsu.followups import working_days_after
 ])
 def test_saturday_and_sunday_are_not_working_days(day, count, expected):
     assert working_days_after(day, count) == expected
+
+
+def test_applying_emailing_and_asking_each_need_a_follow_up():
+    assert followups_in(
+        ("applied", at(2), ""),
+        (None, at(3), "Emailed jane@acme.com, jobs@acme.com"),
+        (None, at(4), "Asked Priya Sharma for a referral"),
+        (None, at(5), "recruiter called back"),
+    ) == [
+        Followup("applied", at(2)),
+        Followup("emailed", at(3), "jane@acme.com, jobs@acme.com"),
+        Followup("asked", at(4), "Priya Sharma"),
+    ]
+
+
+def test_a_job_you_only_saved_needs_no_follow_up():
+    assert followups_in(("saved", at(2), ""), (None, at(3), "Posting closed")) == []

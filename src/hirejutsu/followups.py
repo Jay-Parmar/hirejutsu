@@ -1,6 +1,21 @@
 """Following up on what you sent about a job, and the day's to-do list. Nothing here sends anything."""
 
-from datetime import date, timedelta
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
+
+from .outreach import EMAILED
+from .referrals import ASKED
+
+
+@dataclass
+class Followup:
+    """Something you did about a job that is worth one follow-up: applying, an email or a referral ask."""
+
+    # applied, emailed or asked
+    kind: str
+    at: datetime
+    # The addresses you emailed, or the person you asked.
+    who: str = ""
 
 
 def working_days_after(day: date, count: int) -> date:
@@ -10,3 +25,17 @@ def working_days_after(day: date, count: int) -> date:
         if day.weekday() < 5:
             count -= 1
     return day
+
+
+def open_followups(history: list) -> list[Followup]:
+    """What a job's history, as Store.history gives it, asks you to follow up on, oldest first."""
+    found = []
+    for status, at, note in history:
+        ask = ASKED.fullmatch(note)
+        if status == "applied":
+            found.append(Followup("applied", at))
+        elif note.startswith(EMAILED):
+            found.append(Followup("emailed", at, note[len(EMAILED):]))
+        elif ask:
+            found.append(Followup("asked", at, ask.group(1)))
+    return found
