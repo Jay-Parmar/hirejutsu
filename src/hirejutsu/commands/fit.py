@@ -3,6 +3,8 @@
 from rich.text import Text
 
 from ..fit import OTHER, fits, resume_texts
+from ..models import Job
+from ..ranking import _years_asked
 from ..resume import load_profile
 from .track import add_ids, find_job, todays_picks
 
@@ -31,4 +33,17 @@ def fit(app, args) -> int:
         console.print("Your resume shows every skill the job names.")
     else:
         console.print("No skills found in the job.")
+    console.print(years_line(job, profile.years))
     return 0
+
+
+def years_line(job: Job, years: float | None) -> str:
+    """Like "Years: the job asks 5+, you have 6"."""
+    asked = _years_asked(f"{job.title}\n{job.description}".lower())
+    if asked is None:
+        wanted = "the job doesn't say"
+    else:
+        low, high = asked
+        wanted = f"the job asks {low}+" if high is None else f"the job asks {low}-{high}"
+    have = "your resume doesn't say" if years is None else f"you have {years:g}"
+    return f"Years: {wanted}, {have}"

@@ -44,6 +44,14 @@ def test_fit_lists_what_the_job_asks_for_that_your_resume_doesnt_show(home, caps
     assert "The job asks for these and your resume doesn't show them\n  Kubernetes (required)\n  Rust (nice to have)\n" in out
 
 
+def test_fit_gives_the_years_the_job_asks_and_yours(home, capsys):
+    fit(home, "1")
+    fit(home, "2")
+    out = capsys.readouterr().out
+    assert "Years: the job asks 5+, you have 6\n" in out
+    assert "Years: the job doesn't say, you have 6\n" in out
+
+
 def test_fit_says_when_the_job_names_no_skills(home, capsys):
     assert fit(home, "2") == 0
     assert "No skills found in the job." in capsys.readouterr().out
