@@ -4,6 +4,7 @@ import pytest
 
 from hirejutsu.learning import load_applications
 from hirejutsu.models import Job
+from hirejutsu.referrals import asked_note
 from hirejutsu.store import Store
 
 NOW = datetime(2026, 11, 12, 9, 0, tzinfo=timezone.utc)
@@ -49,3 +50,16 @@ def test_a_rejection_is_an_answer(store):
     store.set_status(ids(store)["a"], "rejected", at=days_ago(2))
     [application] = load_applications(store)
     assert application.answered == days_ago(2)
+
+
+def test_a_referral_ask_counts_when_made_before_or_soon_after_applying(store):
+    store.upsert_jobs([job("before"), job("soon"), job("late"), job("none")], days_ago(30))
+    found = ids(store)
+    for job_id in found.values():
+        store.set_status(job_id, "applied", at=days_ago(20))
+    store.add_note(found["before"], asked_note("Priya Sharma"), at=days_ago(22))
+    store.add_note(found["soon"], asked_note("Priya Sharma"), at=days_ago(17))
+    store.add_note(found["late"], asked_note("Priya Sharma"), at=days_ago(10))
+    store.add_note(found["none"], "recruiter called", at=days_ago(19))
+    asked = {application.job.external_id: application.asked for application in load_applications(store)}
+    assert asked == {"before": True, "soon": True, "late": False, "none": False}
