@@ -8,13 +8,14 @@ from collections import Counter
 from dataclasses import dataclass
 from functools import cache
 
-from .bank import Bank, Bullet, Role
+from .bank import Bank, Bullet, Project, Role
 from .models import Job
 from .ranking import STOPWORDS, WORD, has_term
 from .resume import UNTIL_NOW, find_skills, skill_terms, spellings, term_pattern
 
 # Most bullets the newest job keeps, then the next ones. Every older job keeps the last number.
 KEEP = (6, 4, 3, 2)
+PROJECT_KEEP = 2
 
 
 @dataclass
@@ -27,7 +28,7 @@ class Wanted:
 
 @dataclass
 class Pick:
-    """A bullet for the resume, the job it is under counted from the newest, and how well it fits."""
+    """A bullet for the resume, how well it fits, and its entry: jobs count from the newest, then projects."""
 
     entry: int
     bullet: Bullet
@@ -43,6 +44,7 @@ class Resume:
     summary: str
     skills: dict[str, list[str]]
     roles: list[Role]
+    projects: list[Project]
     picks: list[Pick]
 
 
@@ -50,7 +52,9 @@ def resume_for(job: Job, bank: Bank) -> Resume:
     """A resume for the job from your bank: the bullets and summary that fit it best, and its skills first."""
     want = wanted(job, bank)
     roles = by_date(bank.work)
-    return Resume(job, want, summary(bank, want), skill_groups(bank, want), roles, role_picks(roles, want))
+    picks = role_picks(roles, want)
+    picks += project_picks(bank.projects, len(roles), picks, want)
+    return Resume(job, want, summary(bank, want), skill_groups(bank, want), roles, bank.projects, picks)
 
 
 def wanted(job: Job, bank: Bank) -> Wanted:
@@ -67,7 +71,7 @@ def wanted(job: Job, bank: Bank) -> Wanted:
 
 def bank_skills(bank: Bank) -> list[str]:
     """The skills in your skill groups and the tags of your bullets."""
-    tags = [tag for role in bank.work for bullet in role.bullets for tag in bullet.tags]
+    tags = [tag for entry in [*bank.work, *bank.projects] for bullet in entry.bullets for tag in bullet.tags]
     return [skill for skills in bank.skills.values() for skill in skills] + tags
 
 
@@ -111,6 +115,19 @@ def role_picks(roles: list[Role], want: Wanted) -> list[Pick]:
     return picks
 
 
+def project_picks(projects: list[Project], first: int, picks: list[Pick], want: Wanted) -> list[Pick]:
+    """Bullets of projects that show skills of the job that the bullets picked before them don't."""
+    seen = {skill for pick in picks for skill in shown(_text(pick.bullet), want)}
+    added = []
+    for entry, project in enumerate(projects, start=first):
+        new = [Pick(entry, bullet, fit(bullet, want)) for bullet in project.bullets
+               if set(shown(_text(bullet), want)) - seen]
+        kept = best(new, PROJECT_KEEP)
+        seen.update(skill for pick in kept for skill in shown(_text(pick.bullet), want))
+        added += kept
+    return added
+
+
 def best(picks: list[Pick], keep: int) -> list[Pick]:
     """The keep picks that fit best, in the order given. Earlier ones win ties."""
     ranked = sorted(range(len(picks)), key=lambda place: picks[place].fit, reverse=True)
@@ -119,8 +136,13 @@ def best(picks: list[Pick], keep: int) -> list[Pick]:
 
 def fit(bullet: Bullet, want: Wanted) -> tuple[int, int]:
     """How many of the job's skills a bullet shows, then how many of its words. Its tags count too."""
-    text = " ".join([bullet.text, *bullet.tags])
+    text = _text(bullet)
     return len(shown(text, want)), len(want.words & set(words(text)))
+
+
+def _text(bullet: Bullet) -> str:
+    """A bullet's text and tags, to match against a job."""
+    return " ".join([bullet.text, *bullet.tags])
 
 
 def summary(bank: Bank, want: Wanted) -> str:

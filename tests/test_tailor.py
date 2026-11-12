@@ -1,5 +1,5 @@
 from hirejutsu import tailor
-from hirejutsu.bank import Bank, Bullet, Role
+from hirejutsu.bank import Bank, Bullet, Project, Role
 from hirejutsu.models import Job
 
 PAYMENTS = "Build payment APIs in Python and Django on PostgreSQL. Payment reliability matters, and Kafka is a plus."
@@ -96,3 +96,22 @@ def test_the_newest_job_keeps_the_most_bullets_wherever_the_bank_lists_it():
     resume = tailor.resume_for(job(PAYMENTS), bank)
     assert [role.title for role in resume.roles] == ["Senior Engineer", "Engineer"]
     assert [pick.entry for pick in resume.picks] == [0] * 6 + [1] * 4
+
+
+def test_projects_are_added_only_for_skills_the_jobs_do_not_show():
+    bank = Bank(
+        work=[Role("Engineer", bullets=[Bullet("Built payment APIs in Python and Django.")])],
+        projects=[
+            Project("Blog", bullets=[Bullet("A Django blog.")]),
+            Project("Streamer", "https://github.com/asha/streamer", bullets=[
+                Bullet("Streams events through Kafka."), Bullet("Has a web page."), Bullet("Keeps them in Postgres."),
+            ]),
+            Project("Cache", bullets=[Bullet("Caches Kafka offsets.")]),
+        ],
+    )
+    resume = tailor.resume_for(job(PAYMENTS), bank)
+    assert [(pick.entry, pick.bullet.text) for pick in resume.picks] == [
+        (0, "Built payment APIs in Python and Django."),
+        (2, "Streams events through Kafka."),
+        (2, "Keeps them in Postgres."),
+    ]
