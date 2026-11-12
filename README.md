@@ -172,6 +172,56 @@ name, email, phone, address, links, jobs, education and answers to common questi
 notice period. The first `--edit` fills in the name, email, phone and links found in your resume.
 The file stays on your computer.
 
+## Tailored resumes
+
+`hirejutsu tailor <id>` writes a resume and a short cover note for one saved job, with your most
+relevant experience first. It only picks and orders lines you wrote yourself, so it never makes
+anything up, and it uses no AI.
+
+Your lines live in `resume.yaml` in the data folder: a few summary lines to choose from, your skills
+by group, your jobs and projects with their bullets, and your schools. Your name and contact details
+come from `applicant.yaml`. Start the file from your resume, then check it, as where each line goes
+is a guess:
+
+```
+hirejutsu tailor --init    # start resume.yaml from your resume
+hirejutsu tailor 42        # a resume and cover note for job 42
+hirejutsu tailor -t 3      # or for today's pick #3
+```
+
+A bullet can have tags, words it shows without naming them. Tags count when matching a job and are
+never printed:
+
+```yaml
+work:
+  - title: Senior Software Engineer
+    company: Acme Payments
+    start: 2021-01
+    end:
+    bullets:
+      - Built payment services in Go and Python on AWS.
+      - text: Cut report times by 40% with a read replica.
+        tags: [PostgreSQL, performance]
+```
+
+For each job it:
+
+- keeps the bullets that show the most of the job's skills, in any spelling, and then of the words
+  it uses most. The current job keeps up to 6, the next 4, then 3 and older ones 2. Every job keeps
+  at least one, jobs stay newest first and bullets stay in your order.
+- adds a project only when it shows skills of the job that your jobs don't.
+- puts the job's skills first in each skill group and picks the summary line that names most of
+  them.
+- keeps to one A4 page, `tailor.max_lines` (52) lines, by dropping the bullets that fit least.
+
+It prints the skills it matched and how many bullets each job kept. The files go to the `tailored`
+folder in the data folder: `Asha_Rao_Resume_Acme_2026-11-12.docx` with a `.md` copy, and
+`Asha_Rao_Cover_Note_Acme_2026-11-12.txt` and `.docx`. A second run on the same day adds `_2`, so
+nothing is written over. The resume is one plain column with standard headings and no tables, text
+boxes or images, which applicant tracking systems read well. The cover note names the role and gives
+your years of experience and two or three of the chosen bullets as you wrote them, in about 150
+words.
+
 ## Workday forms
 
 `hirejutsu workday <job link>` fills a Workday job application with your applicant details, so you
