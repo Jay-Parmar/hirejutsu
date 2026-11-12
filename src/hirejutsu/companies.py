@@ -230,6 +230,9 @@ def detect(text: str) -> tuple[str, str] | None:
         found = "workable", "" if board == "j" else board
     elif domain.endswith(".myworkdayjobs.com") or domain == "myworkdaysite.com":
         found = "workday", _workday(host, [part for part in path if not LOCALE.fullmatch(part)])
+    elif domain == "darwinbox.com" and sub not in RESERVED:
+        # Boards on darwinbox.in go by their subdomain, the ones on darwinbox.com by their host.
+        found = "darwinbox", host
     elif domain.startswith("zohorecruit.") and sub not in RESERVED:
         # Each region has a domain of its own, like acme.zohorecruit.in, so the board is the whole host.
         found = "zohorecruit", host

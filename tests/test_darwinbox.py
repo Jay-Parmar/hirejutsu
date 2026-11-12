@@ -92,3 +92,13 @@ def test_a_board_is_added_from_its_careers_page(tmp_path, monkeypatch, capsys):
     url = "https://atherenergy.darwinbox.in/ms/candidatev2/main/careers/allJobs"
     assert main(["--home", str(tmp_path), "companies", "add", url, "--name", "Ather Energy"]) == 0
     assert "Added Ather Energy (darwinbox:atherenergy) with 2 open jobs" in capsys.readouterr().out
+
+
+def test_boards_on_darwinbox_com_are_named_by_their_host(tmp_path):
+    api = "https://visteon-panorama.darwinbox.com/ms/candidateapi/job/alljobs"
+    config = board_config(tmp_path, "darwinbox", {"visteon-panorama.darwinbox.com": "Visteon"})
+    source = Darwinbox(config, FakeClient({api: fixture("darwinbox.json")}))
+    job = source.board_jobs(Company("darwinbox", "visteon-panorama.darwinbox.com", "Visteon"))[0]
+    assert job.url == "https://visteon-panorama.darwinbox.com/ms/candidatev2/main/careers/jobDetails/a6abe35311d300"
+    url = "https://visteon-panorama.darwinbox.com/ms/candidatev2/main/careers/allJobs"
+    assert detect(url) == ("darwinbox", "visteon-panorama.darwinbox.com")

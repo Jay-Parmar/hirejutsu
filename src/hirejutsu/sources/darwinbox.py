@@ -6,8 +6,13 @@ from ..text import clean, html_to_text, parse_date
 from . import register
 from .ats import AtsSource, pay_period, tags
 
-PAGE = 100
+PAGE = 100  # the most Darwinbox returns at once
 REMOTE = {0: False, 1: True}
+
+
+def host(board: Company) -> str:
+    """Boards on darwinbox.in go by their subdomain, boards on other Darwinbox domains by their host."""
+    return board.slug if "." in board.slug else f"{board.slug}.darwinbox.in"
 
 
 @register
@@ -17,7 +22,7 @@ class Darwinbox(AtsSource):
     complete = True
 
     def api(self, board: Company) -> str:
-        return f"https://{board.slug}.darwinbox.in/ms/candidateapi/job/alljobs"
+        return f"https://{host(board)}/ms/candidateapi/job/alljobs"
 
     def board_jobs(self, board: Company) -> list[Job]:
         jobs, page = [], 1
@@ -43,7 +48,7 @@ class Darwinbox(AtsSource):
             external_id=item["id"],
             title=clean(item.get("title") or item.get("designation_name")),
             company=board.name,
-            url=f"https://{board.slug}.darwinbox.in/ms/candidatev2/main/careers/jobDetails/{item['id']}",
+            url=f"https://{host(board)}/ms/candidatev2/main/careers/jobDetails/{item['id']}",
             location="; ".join(clean(place) for place in item.get("tool_tip_locations") or [] if clean(place)),
             remote=REMOTE.get(item.get("is_remote")),
             description=description,
