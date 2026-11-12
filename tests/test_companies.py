@@ -26,8 +26,8 @@ def write_user_file(home, text):
 def test_builtin_list_covers_every_seed_board():
     counts = Counter(company.ats for company in builtin())
     assert counts == {
-        "greenhouse": 168, "lever": 78, "ashby": 104, "smartrecruiters": 35,
-        "recruitee": 23, "workable": 27, "workday": 97, "darwinbox": 38, "keka": 18, "zohorecruit": 2,
+        "greenhouse": 168, "lever": 79, "ashby": 105, "smartrecruiters": 36,
+        "recruitee": 23, "workable": 27, "workday": 99, "darwinbox": 38, "keka": 18, "zohorecruit": 2,
     }
     assert Company("greenhouse", "stripe", "Stripe") in builtin()
     assert Company("workday", "nvidia.wd5/NVIDIAExternalCareerSite", "NVIDIA") in builtin()
@@ -58,13 +58,13 @@ def test_load_companies_merges_user_file(tmp_path):
     assert companies["greenhouse:stripe"].name == "Stripe Payments"
     assert companies["workday:bigcorp.wd3/external"].slug == "bigcorp.wd3/External"
     assert "lever:gotogroup" not in companies
-    assert len(companies) == 590 + 2 - 1
+    assert len(companies) == 595 + 2 - 1
 
 
 def test_starter_config_uses_the_builtin_list(tmp_path):
     data = yaml.safe_load(template())
     assert data["companies"] == {"builtin": True}
-    assert len(load_companies(Config(data, tmp_path))) == 590
+    assert len(load_companies(Config(data, tmp_path))) == 595
 
 
 def test_builtin_list_can_be_turned_off(tmp_path):
@@ -75,7 +75,7 @@ def test_builtin_list_can_be_turned_off(tmp_path):
 
 def test_companies_for_one_ats(tmp_path):
     lever = companies_for(Config({}, tmp_path), "lever")
-    assert len(lever) == 78
+    assert len(lever) == 79
     assert {company.ats for company in lever} == {"lever"}
 
 

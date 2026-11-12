@@ -56,7 +56,7 @@ def test_starred_companies_stay_when_boards_are_added_or_removed(tmp_path):
 
 def test_the_starred_list_is_not_read_as_an_ats(tmp_path):
     star_company(tmp_path, "Stripe")
-    assert len(load_companies(Config({}, tmp_path))) == 590
+    assert len(load_companies(Config({}, tmp_path))) == 595
 
 
 def test_same_company_ignores_case_punctuation_and_legal_suffixes():

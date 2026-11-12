@@ -246,6 +246,7 @@ lever:
   valgenesis: ValGenesis
   veeva: Veeva Systems
   waabi: Waabi
+  Wayground: Wayground (Quizizz)
   woven-by-toyota: Woven by Toyota
   xsolla: Xsolla
   xtb: XTB  # on the EU host, jobs.eu.lever.co
@@ -336,6 +337,7 @@ ashby:
   sarvam: Sarvam AI
   sentry: Sentry
   sierra: Sierra
+  SigNoz: SigNoz
   smallest: Smallest AI
   snowflake: Snowflake
   snyk: Snyk
@@ -379,6 +381,7 @@ smartrecruiters:
   mirantis: Mirantis
   nagarro1: Nagarro
   NielsenIQ: NielsenIQ
+  PHONEPELIMITED: PhonePe
   qadinc: QAD
   RenesasElectronics: Renesas
   servicenow: ServiceNow
@@ -557,6 +560,8 @@ workday:
     url: https://intel.wd1.myworkdayjobs.com/external
   - name: Invesco
     url: https://invesco.wd1.myworkdayjobs.com/IVZ
+  - name: JioStar
+    url: https://jiostar.wd102.myworkdayjobs.com/JioStar
   - name: Kyndryl
     url: https://kyndryl.wd5.myworkdayjobs.com/KyndrylProfessionalCareers
   - name: Lloyds Banking Group
@@ -627,6 +632,8 @@ workday:
     url: https://transunion.wd5.myworkdayjobs.com/TransUnion
   - name: Trimble
     url: https://trimble.wd1.myworkdayjobs.com/TrimbleCareers
+  - name: Uniphore
+    url: https://uniphore.wd503.myworkdayjobs.com/Uniphore
   - name: Visa
     url: https://visa.wd5.myworkdayjobs.com/Visa
   - name: Walmart
