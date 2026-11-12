@@ -57,6 +57,13 @@ class Application:
         posted = min(when for when in (self.job.posted_at, self.job.first_seen) if when)
         return max(0, days_between(posted, self.applied))
 
+    @property
+    def days_to_answer(self) -> int | None:
+        """Days from applying to the first answer. None without an answer that came after applying."""
+        if self.answered is None or self.answered <= self.applied:
+            return None
+        return days_between(self.applied, self.answered)
+
 
 def days_between(start: datetime, end: datetime) -> int:
     """Calendar days in your time zone from start to end."""
@@ -150,3 +157,8 @@ def by_score(applications: list[Application]) -> list[Group]:
             name = next(name for lowest, name in SCORES if application.score >= lowest)
             groups[name].applications.append(application)
     return list(groups.values())
+
+
+def answer_days(applications: list[Application]) -> list[int]:
+    """Days until the first answer, for each application that got one."""
+    return [application.days_to_answer for application in applications if application.days_to_answer is not None]

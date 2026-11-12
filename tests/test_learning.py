@@ -3,7 +3,15 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from hirejutsu.companies import ATSES
-from hirejutsu.learning import Application, by_channel, by_score, by_timing, channel, load_applications
+from hirejutsu.learning import (
+    Application,
+    answer_days,
+    by_channel,
+    by_score,
+    by_timing,
+    channel,
+    load_applications,
+)
 from hirejutsu.models import Job, Match
 from hirejutsu.outreach import sent_note
 from hirejutsu.referrals import asked_note
@@ -175,6 +183,12 @@ def test_applications_group_by_the_score_the_job_was_picked_with():
         "to picks scoring 0.50 to 0.59": (1, 1),
         "to picks scoring below 0.50": (1, 0),
     }
+
+
+def test_days_until_an_answer_leave_out_jobs_marked_answered_right_away():
+    marked = Application(job("marked", first_seen=days_ago(10)), days_ago(10), days_ago(10))
+    applications = [applied_to("a", answer_after=2), applied_to("b", answer_after=9), applied_to("c"), marked]
+    assert answer_days(applications) == [2, 9]
 
 
 def test_a_job_counts_from_when_it_was_first_seen_when_that_was_before_its_post_date(store):

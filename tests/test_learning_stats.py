@@ -99,5 +99,21 @@ def test_groups_of_fewer_than_five_applications_are_too_few_to_tell(tmp_path, ca
     assert shows(out, "on a job board", "4", "2", "too few to tell")
 
 
+def test_stats_shows_the_median_days_until_an_answer(tmp_path, capsys):
+    with Store(tmp_path / "hirejutsu.db") as store:
+        for number, wait in enumerate([2, 4, 9, 12, 30]):
+            job_id = apply(store, f"job{number}", days=40)
+            store.set_status(job_id, "interview", at=days_ago(40 - wait))
+        apply(store, "quiet")
+    assert "Median days until an answer: 9 (from 5 answers)" in stats(tmp_path, capsys)
+
+
+def test_the_median_of_a_few_answers_is_too_few_to_tell(tmp_path, capsys):
+    with Store(tmp_path / "hirejutsu.db") as store:
+        apply(store, "a", answer="interview")
+        store.set_status(apply(store, "b", days=20), "rejected", at=days_ago(13))
+    assert "Median days until an answer: 4.5 (from 2 answers, too few to tell)" in stats(tmp_path, capsys)
+
+
 def test_stats_leaves_out_what_gets_answers_without_applications(tmp_path, capsys):
     assert "What gets answers" not in stats(tmp_path, capsys)

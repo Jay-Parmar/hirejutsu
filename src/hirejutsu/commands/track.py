@@ -1,6 +1,7 @@
 """Commands for keeping track of what you did with each job."""
 
 import csv
+import statistics
 from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -12,7 +13,7 @@ from rich.text import Text
 
 from ..desktop import open_url
 from ..errors import HirejutsuError
-from ..learning import Application, Group, by_channel, by_score, by_timing, load_applications
+from ..learning import FEW, Application, Group, answer_days, by_channel, by_score, by_timing, load_applications
 from ..models import Job, Match
 from ..store import STATUSES, Store
 
@@ -286,7 +287,7 @@ def stats(app, args) -> int:
 
 
 def print_answers(console, applications: list[Application]) -> None:
-    """How many applications got an answer, by where, how soon and at what score you applied."""
+    """How many applications got an answer, by where, how soon and at what score you applied, and how fast."""
     if not applications:
         return
     table = Table("Applied", Column("Jobs", justify="right"), Column("Answers", justify="right"),
@@ -297,6 +298,11 @@ def print_answers(console, applications: list[Application]) -> None:
                 table.add_row(group.label, str(len(group.applications)), str(group.answers), answer_rate(group))
         table.add_section()
     console.print(table)
+    days = answer_days(applications)
+    if days:
+        answers = "1 answer" if len(days) == 1 else f"{len(days)} answers"
+        few = ", too few to tell" if len(days) < FEW else ""
+        console.print(f"Median days until an answer: {statistics.median(days):g} (from {answers}{few})")
 
 
 def answer_rate(group: Group) -> Text:
