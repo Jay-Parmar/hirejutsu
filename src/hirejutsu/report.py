@@ -124,14 +124,16 @@ def markdown(matches: list[Match], day: date, todo: list[str] | None = None) -> 
     return "\n".join(lines)
 
 
-def html_page(matches: list[Match], day: date) -> str:
+def html_page(matches: list[Match], day: date, todo: list[str] | None = None) -> str:
     """The day's picks as one HTML file that loads nothing from the internet."""
     page = Template(resources.files("hirejutsu").joinpath("data", "report.html").read_text(encoding="utf-8"))
     count = len(matches)
+    items = "".join(f"<li>{escape(line)}</li>" for line in todo or [])
     return page.substitute(
         title=f"Job picks for {day.isoformat()}",
         heading=f"Job picks for {day:%A}, {day.day} {day:%B %Y}",
         count=f"{count} job picked" if count == 1 else f"{count} jobs picked",
+        todo=f'<section class="today"><h2>Today</h2><ul>{items}</ul></section>' if items else "",
         picks="\n".join(_pick_html(number, match, day) for number, match in enumerate(matches, start=1)),
     )
 

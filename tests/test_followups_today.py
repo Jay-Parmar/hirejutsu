@@ -1,11 +1,13 @@
 from datetime import date
 
 from hirejutsu.models import Job, Match
-from hirejutsu.report import markdown
+from hirejutsu.report import html_page, markdown
 
 DAY = date(2026, 11, 12)
 PICK = Match(Job("greenhouse", "1", "Backend Engineer", "Acme", "https://acme.com/jobs/1", id=12), 0.5)
-TODO = ["Apply to 1 pick: #1", "Follow up on 1 job: Data Engineer at Globex", "Run hirejutsu followups for the full list."]
+TODO = [
+    "Apply to 1 pick: #1", "Follow up on 1 job: Data Engineer at Globex", "Run hirejutsu followups for the full list.",
+]
 
 
 def test_the_report_starts_with_the_today_part():
@@ -22,3 +24,21 @@ def test_the_report_starts_with_the_today_part():
 def test_the_report_has_no_today_part_with_nothing_to_do():
     assert markdown([PICK], DAY, []) == markdown([PICK], DAY)
     assert "## Today" not in markdown([PICK], DAY)
+
+
+def test_the_html_report_shows_the_today_part_above_the_picks():
+    page = html_page([PICK], DAY, TODO)
+    assert ('<section class="today"><h2>Today</h2><ul><li>Apply to 1 pick: #1</li>'
+            "<li>Follow up on 1 job: Data Engineer at Globex</li>"
+            "<li>Run hirejutsu followups for the full list.</li></ul></section>") in page
+    assert page.index('<section class="today">') < page.index('<ol class="picks">')
+
+
+def test_the_html_report_escapes_the_today_part():
+    page = html_page([PICK], DAY, ["Follow up on 1 job: <b>R&D</b> at Acme"])
+    assert "Follow up on 1 job: &lt;b&gt;R&amp;D&lt;/b&gt; at Acme" in page
+
+
+def test_the_html_report_has_no_today_part_with_nothing_to_do():
+    assert html_page([PICK], DAY, []) == html_page([PICK], DAY)
+    assert '<section class="today">' not in html_page([PICK], DAY)
