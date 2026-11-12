@@ -20,9 +20,9 @@ def job(source, external_id="1", **fields):
     return Job(source, external_id, **values)
 
 
-def pointed(home, matches, jobs=()):
-    config = Config({}, home)
-    return point(matches, list(jobs), PROFILE, ranking_settings(config), NOW)
+def pointed(home, matches, jobs=(), **data):
+    config = Config(data, home)
+    return point(matches, list(jobs), PROFILE, ranking_settings(config), NOW, config)
 
 
 @pytest.mark.parametrize("board, page", [
@@ -71,5 +71,24 @@ def test_the_copy_in_your_city_is_taken_from_several(tmp_path):
 
 @pytest.mark.parametrize("source", ["greenhouse", "hackernews"])
 def test_picks_from_other_sources_stay_as_they_are(tmp_path, source):
-    pick = Match(job(source), 0.8)
-    assert pointed(tmp_path, [pick], [job("lever", "2")]) == [pick]
+    pick = Match(job(source, company="Stripe"), 0.8)
+    assert pointed(tmp_path, [pick], [job("lever", "2", company="Stripe")]) == [pick]
+
+
+def test_a_pick_at_a_company_you_list_leads_with_its_careers_page(tmp_path):
+    (tmp_path / "companies.yaml").write_text("lever:\n  acme: Acme\n", encoding="utf-8")
+    pick = Match(job("linkedin", company="ACME Pvt. Ltd."), 0.8, ["In Bengaluru"])
+    assert pointed(tmp_path, [pick], companies={"builtin": False})[0].reasons == [
+        "Apply on ACME Pvt. Ltd.'s careers page: https://jobs.lever.co/acme", "In Bengaluru",
+    ]
+
+
+def test_built_in_companies_are_listed_too(tmp_path):
+    pick = Match(job("remoteok", company="Stripe"), 0.8)
+    assert pointed(tmp_path, [pick])[0].reasons == ["Apply on Stripe's careers page: https://job-boards.greenhouse.io/stripe"]
+
+
+def test_a_board_you_removed_is_not_linked(tmp_path):
+    (tmp_path / "companies.yaml").write_text("removed:\n  - greenhouse:stripe\n", encoding="utf-8")
+    pick = Match(job("remoteok", company="Stripe"), 0.8)
+    assert pointed(tmp_path, [pick]) == [pick]

@@ -3,7 +3,8 @@
 from datetime import datetime
 from urllib.parse import quote
 
-from .companies import ATSES, Company, workday_url
+from .companies import ATSES, Company, load_companies, same_company, workday_url
+from .config import Config
 from .models import Job, Match, Profile
 from .ranking import rank
 
@@ -27,20 +28,25 @@ CAREERS_PAGES = {
 }
 
 
-def point(matches: list[Match], jobs: list[Job], profile: Profile, settings: dict, now: datetime) -> list[Match]:
-    """The picks, with those from job boards swapped for their copy on the company's career page."""
+def point(matches: list[Match], jobs: list[Job], profile: Profile, settings: dict, now: datetime,
+          config: Config) -> list[Match]:
+    """The picks, with those from job boards swapped for their career page copy or led by the careers page."""
     copies = career_copies(matches, jobs, profile, settings, now)
-    return [_pointed(match, copies) for match in matches]
+    companies = load_companies(config)
+    return [_pointed(match, copies, companies) for match in matches]
 
 
-def _pointed(match: Match, copies: dict[str, Job]) -> Match:
+def _pointed(match: Match, copies: dict[str, Job], companies: list[Company]) -> Match:
     job = match.job
     if job.source not in JOB_BOARDS:
         return match
     if job.fingerprint in copies:
         # The copy keeps the score and reasons that got the job picked.
         return Match(copies[job.fingerprint], match.score, match.reasons)
-    return match
+    board = listed_board(job, companies)
+    if not board:
+        return match
+    return Match(job, match.score, [f"Apply on {job.company}'s careers page: {careers_page(board)}", *match.reasons])
 
 
 def career_copies(matches: list[Match], jobs: list[Job], profile: Profile, settings: dict,
@@ -53,6 +59,11 @@ def career_copies(matches: list[Match], jobs: list[Job], profile: Profile, setti
     size = len(copies)
     ranked = rank(copies, profile, {**settings, "top": size, "per_company": size, "min_score": 0}, now)
     return {match.job.fingerprint: match.job for match in ranked}
+
+
+def listed_board(job: Job, companies: list[Company]) -> Company | None:
+    """The board of the job's company in the companies list, ignoring case and endings like Inc."""
+    return next((company for company in companies if same_company(job.company, company.name)), None)
 
 
 def careers_page(company: Company) -> str:
