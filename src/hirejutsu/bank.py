@@ -32,6 +32,13 @@ HEADINGS = {
     "other": r"certifications?|certificates|awards?|achievements|honou?rs( and awards)?|publications|languages"
              r"|interests|hobbies|volunteering|activities|courses|training|references",
 }
+# A link in a project heading, like github.com/asha/streamer or https://asha.dev.
+LINK = re.compile(r"https?://\S+|(?:www\.)?[\w-]+(?:\.[\w-]+)+/\S*")
+YEAR = re.compile(r"(?<!\d)(?:19|20)\d\d(?!\d)")
+# Words that name a school rather than a degree, and a grade.
+SCHOOL = re.compile(r"\b(?:university|college|institute|school|academy|polytechnic|vidyalaya|iit|nit|iiit|bits)\b",
+                    re.IGNORECASE)
+GRADE = re.compile(r"\b(?:c?gpa|cpi|grade|percentage|score)\b|\d%", re.IGNORECASE)
 
 
 @dataclass
@@ -183,6 +190,12 @@ def from_resume(resume: str) -> tuple[Bank, list[str]]:
             bank.skills.update(_skill_groups(lines))
         elif section == "work":
             bank.work += [_role(heading, bullets) for heading, bullets in _entries_of(lines)]
+        elif section == "projects":
+            bank.projects += [_project(heading, bullets) for heading, bullets in _entries_of(lines)]
+        elif section == "education":
+            for heading, bullets in _entries_of(lines):
+                bank.education.append(_school(heading))
+                left += bullets
         elif section == "other":
             left += lines
     return bank, left
@@ -238,12 +251,11 @@ def _entries_of(lines: list[str]) -> list[tuple[str, list[str]]]:
         heading, bullets = entries[-1]
         if BULLET.match(line):
             bullets.append(BULLET.sub("", line))
-        elif bullets and (line[0].islower() or bullets[-1].endswith(",")):
-            # A bullet that went on to the next line.
+        elif _continues(line, bullets):
             bullets[-1] += " " + line
         elif _starts_entry(line, heading, bullets):
             entries.append([line, []])
-        elif bullets or (DATE_RANGE.search(heading) and (line.endswith(".") or len(line.split()) > 8)):
+        elif bullets or (heading and (line.endswith(".") or len(line.split()) > 8)):
             # A bullet without a mark, as text taken from a PDF often has.
             bullets.append(line)
         else:
@@ -251,11 +263,21 @@ def _entries_of(lines: list[str]) -> list[tuple[str, list[str]]]:
     return [(heading, bullets) for heading, bullets in entries if heading or bullets]
 
 
+def _continues(line: str, bullets: list[str]) -> bool:
+    """True if a line is the rest of the bullet before it, cut where the text wrapped."""
+    if not bullets:
+        return False
+    last = bullets[-1]
+    return last.endswith(",") or (line[0].islower() and not last.endswith((".", "!", "?")))
+
+
 def _starts_entry(line: str, heading: str, bullets: list[str]) -> bool:
     """True if a line without a bullet mark begins the next job, project or school."""
-    if bullets:
-        return bool(DATE_RANGE.search(line)) or any(_is_title(part) for part in _parts(line))
-    return bool(DATE_RANGE.search(line) and DATE_RANGE.search(heading))
+    if not bullets:
+        return bool(DATE_RANGE.search(line) and DATE_RANGE.search(heading))
+    short = len(line.split()) <= 4 and not line.endswith(".")
+    named = DATE_RANGE.search(line) or LINK.search(line) or any(_is_title(part) for part in _parts(line))
+    return short or bool(named)
 
 
 def _role(heading: str, bullets: list[str]) -> Role:
@@ -266,6 +288,29 @@ def _role(heading: str, bullets: list[str]) -> Role:
     others = [part for part in parts if part != title]
     company = others[0] if others else ""
     return Role(title, company, ", ".join(others[1:]), start, end, [Bullet(line) for line in bullets])
+
+
+def _project(heading: str, bullets: list[str]) -> Project:
+    """A project from a heading like "Streamer | github.com/asha/streamer", and its bullets."""
+    link = LINK.search(heading)
+    parts = _parts(_dates(heading.replace(link.group(), " ") if link else heading)[2])
+    link_text = link.group().rstrip(").,") if link else ""
+    return Project(parts[0] if parts else link_text, link_text, [Bullet(line) for line in bullets])
+
+
+def _school(heading: str) -> School:
+    """A school from a heading like "B.E. Computer Engineering, University of Mumbai, 2014 - 2018"."""
+    start, end, rest = _dates(heading)
+    year = None if start or end else YEAR.search(rest)
+    if year:
+        end, rest = year.group(), rest[:year.start()] + rest[year.end():]
+    parts = _parts(rest)
+    grade = next((part for part in parts if GRADE.search(part)), "")
+    school = next((part for part in parts if SCHOOL.search(part) and part != grade), "")
+    others = [part for part in parts if part not in (school, grade)]
+    if not school and others:
+        school = others.pop(0)
+    return School(school, ", ".join(others), "", start, end, grade)
 
 
 def _dates(heading: str) -> tuple[str, str, str]:

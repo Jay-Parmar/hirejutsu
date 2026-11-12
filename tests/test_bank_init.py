@@ -1,6 +1,7 @@
 from fakes import fixture
 
-from hirejutsu.bank import Bullet, Role, from_resume
+from hirejutsu.applicant import School
+from hirejutsu.bank import Bullet, Project, Role, from_resume
 
 
 def test_the_summary_and_skills_of_a_resume_go_to_the_bank():
@@ -78,6 +79,43 @@ def test_bullets_without_marks_follow_a_dated_heading():
                                      "Led the move from MySQL to PostgreSQL"]),
         ("Engineer", "Globex", ["Wrote Django views for the shop."]),
     ]
+
+
+def test_projects_go_to_the_bank_with_their_links():
+    bank, _ = from_resume(
+        "Personal Projects\n"
+        "Streamer | github.com/asha/streamer\n"
+        "- Streams events through Kafka.\n"
+        "hirejutsu (https://github.com/asha/hirejutsu) 2024\n"
+        "Picks the best jobs every morning.\n"
+        "Job Board\n"
+        "- Lists jobs.\n"
+    )
+    assert bank.projects == [
+        Project("Streamer", "github.com/asha/streamer", [Bullet("Streams events through Kafka.")]),
+        Project("hirejutsu", "https://github.com/asha/hirejutsu", [Bullet("Picks the best jobs every morning.")]),
+        Project("Job Board", "", [Bullet("Lists jobs.")]),
+    ]
+
+
+def test_schools_go_to_the_bank():
+    bank, left = from_resume(fixture("resume_sample.txt"))
+    assert bank.education == [School("University of Mumbai", "B.E. Computer Engineering", start="2014", end="2018")]
+    assert left == []
+
+
+def test_a_school_with_a_grade_and_one_year():
+    bank, left = from_resume(
+        "EDUCATION\n"
+        "B.Tech in Computer Science, IIT Bombay, CGPA 8.5/10, 2018\n"
+        "- Topped the class in algorithms.\n"
+        "HSC, Pune Junior College 2012 - 2014\n"
+    )
+    assert bank.education == [
+        School("IIT Bombay", "B.Tech in Computer Science", end="2018", grade="CGPA 8.5/10"),
+        School("Pune Junior College", "HSC", start="2012", end="2014"),
+    ]
+    assert left == ["Topped the class in algorithms."]
 
 
 def test_lines_under_headings_the_bank_has_no_place_for_are_left_over():
