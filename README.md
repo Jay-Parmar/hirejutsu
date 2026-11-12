@@ -13,6 +13,7 @@ browser window you control, and you sign in and submit.
 - Optional: LinkedIn, Indeed, Naukri, Glassdoor and ZipRecruiter
 - Points picks from job boards to the company's own careers page, where applications get read
 - Reads PDF, DOCX, TXT and MD resumes for skills, titles and years of experience
+- Shows what each job asks that your resume doesn't, and which of your resume versions fits best
 - Skips jobs you can't get: far more years than you have, a language you don't speak, a shorter
   notice period than yours or a work permit you don't have
 - Leaves out reposted, evergreen and taken down postings, and notes when a job you applied to
