@@ -14,12 +14,16 @@ REQUIRED_WORDS = re.compile(
     r"|who you are|about you)\b",
     re.IGNORECASE,
 )
+# Words in a heading that starts a nice to have part.
+OPTIONAL_WORDS = re.compile(
+    r"\b(nice[- ]to[- ]haves?|good[- ]to[- ]haves?|bonus|preferred|a plus|pluses|desirable|desired)\b", re.IGNORECASE
+)
 
 
 def job_skills(job: Job, skills: list[str]) -> list[tuple[str, str]]:
     """The skills a job names, from the built-in list and your skills, each with the part of the post it is in.
 
-    Skills in a required part come first.
+    Skills in a required part come first and those only in a nice to have part last.
     """
     names = list(dict.fromkeys([*find_skills(f"{job.title}\n{job.description}"), *map(_name, skills)]))
     spelled = {name: spellings(name) for name in names}
@@ -56,6 +60,8 @@ def _heading(line: str) -> str | None:
     marked = line.startswith(("#", "**")) or line.rstrip("*").endswith(":")
     if not marked and len(line.split()) > 5:
         return None
+    if OPTIONAL_WORDS.search(line):
+        return OPTIONAL
     if REQUIRED_WORDS.search(line):
         return REQUIRED
     return OTHER if marked else None

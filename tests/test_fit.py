@@ -27,3 +27,15 @@ def test_headings_can_be_plain_bold_or_markdown():
 def test_a_line_that_names_a_skill_is_not_a_heading():
     description = "Requirements\n**Python**: 3+ years\n**Responsibilities**\n- Go services"
     assert job_skills(job(description), []) == [("Python", "required"), ("Go", "other")]
+
+
+def test_skills_under_a_nice_to_have_heading_come_last():
+    description = "Nice to have\n- Rust\nPreferred qualifications:\n- Scala\nResponsibilities:\n- Build APIs in Go"
+    assert job_skills(job(description), []) == [("Go", "other"), ("Rust", "nice to have"), ("Scala", "nice to have")]
+
+
+def test_a_skill_in_two_parts_counts_in_the_one_that_matters_more():
+    description = "Nice to have:\n- Docker, Go and Python\nRequirements:\n- Go"
+    assert job_skills(job(description, "Senior Python Engineer"), []) == [
+        ("Go", "required"), ("Python", "other"), ("Docker", "nice to have"),
+    ]
