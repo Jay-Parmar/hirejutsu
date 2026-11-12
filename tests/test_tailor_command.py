@@ -74,6 +74,12 @@ def test_tailor_says_what_it_chose(home, capsys):
     ]
 
 
+def test_a_job_with_one_bullet_says_so_in_the_singular(home, capsys):
+    (home / "resume.yaml").write_text("work:\n  - {title: Engineer, bullets: [Wrote Python.]}\n", encoding="utf-8")
+    assert run(home, "1") == 0
+    assert "Engineer: 1 of 1 bullet\n" in capsys.readouterr().out
+
+
 def test_tailor_warns_when_the_resume_runs_over_a_page(home, capsys):
     (home / "config.yaml").write_text("resume: resume.txt\ntailor:\n  max_lines: 10\n", encoding="utf-8")
     assert run(home, "1") == 0

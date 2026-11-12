@@ -81,10 +81,11 @@ def print_choice(console, resume: tailor.Resume, max_lines: int, path: Path) -> 
         console.print(Text(f"Not on the resume: {', '.join(missing)}"))
     for entry, role in enumerate(resume.roles):
         title = f"{role.title} at {role.company}" if role.company else role.title
-        console.print(Text(f"{title}: {_kept(resume, entry)} of {len(role.bullets)} bullets"))
+        console.print(Text(f"{title}: {_kept(resume, entry)} of {_count(len(role.bullets), 'bullet')}"))
     for entry, project in enumerate(resume.projects, start=len(resume.roles)):
         if _kept(resume, entry):
-            console.print(Text(f"Project {project.name}: {_kept(resume, entry)} of {len(project.bullets)} bullets"))
+            kept = f"{_kept(resume, entry)} of {_count(len(project.bullets), 'bullet')}"
+            console.print(Text(f"Project {project.name}: {kept}"))
     used = tailor.lines(tailor.blocks(resume))
     if used > max_lines:
         console.print(f"About {used} lines, more than the {max_lines} of one page. "
