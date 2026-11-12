@@ -101,8 +101,10 @@ def reason_html(reason: str) -> str:
     """A reason escaped for HTML, with the web addresses in it as links."""
     html, end = "", 0
     for found in URL_IN_TEXT.finditer(reason):
-        html += escape(reason[end:found.start()]) + _link_html(found[0])
-        end = found.end()
+        # A full stop or comma right after an address ends the sentence, not the address.
+        url = found[0].rstrip(".,;:!?")
+        html += escape(reason[end:found.start()]) + _link_html(url)
+        end = found.start() + len(url)
     return html + escape(reason[end:])
 
 

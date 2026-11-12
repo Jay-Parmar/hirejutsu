@@ -17,6 +17,10 @@ def test_a_link_in_a_reason_opens_from_the_html_report():
     assert f"<li>Apply on Acme&#x27;s careers page: {LINK}</li>" in html
 
 
+def test_a_full_stop_after_a_link_is_left_out_of_it():
+    assert f"<li>Apply at {LINK}.</li>" in page("Apply at https://jobs.lever.co/acme.")
+
+
 def test_the_rest_of_the_reason_stays_escaped():
     html = page("<b>Fish & Chips</b> https://jobs.lever.co/acme <i>")
     assert f"<li>&lt;b&gt;Fish &amp; Chips&lt;/b&gt; {LINK} &lt;i&gt;</li>" in html
