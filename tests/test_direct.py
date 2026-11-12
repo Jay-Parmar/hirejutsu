@@ -1,7 +1,28 @@
+from datetime import datetime, timezone
+
 import pytest
 
 from hirejutsu.companies import ATSES, Company, detect
-from hirejutsu.direct import CAREERS_PAGES, careers_page
+from hirejutsu.config import Config
+from hirejutsu.daily import ranking_settings
+from hirejutsu.direct import CAREERS_PAGES, JOB_BOARDS, careers_page, point
+from hirejutsu.models import Job, Match, Profile
+from hirejutsu.sources import available
+
+NOW = datetime(2026, 11, 12, 9, 0, tzinfo=timezone.utc)
+PROFILE = Profile(text="Python developer", skills=["python"], locations=["Bengaluru"])
+
+
+def job(source, external_id="1", **fields):
+    values = {"title": "Python Engineer", "company": "Acme", "url": f"https://{source}.example/{external_id}",
+              "location": "Bengaluru", "description": "python"}
+    values.update(fields)
+    return Job(source, external_id, **values)
+
+
+def pointed(home, matches, jobs=()):
+    config = Config({}, home)
+    return point(matches, list(jobs), PROFILE, ranking_settings(config), NOW)
 
 
 @pytest.mark.parametrize("board, page", [
@@ -24,3 +45,31 @@ def test_careers_page_of_a_board(board, page):
 
 def test_every_ats_has_a_careers_page():
     assert {*CAREERS_PAGES, "workday"} == set(ATSES)
+
+
+def test_job_boards_are_sources_other_than_career_pages():
+    assert set(JOB_BOARDS) <= set(available())
+    assert not set(JOB_BOARDS) & set(ATSES)
+
+
+def test_a_job_board_pick_gives_way_to_its_career_page_copy(tmp_path):
+    copy = job("lever")
+    reasons = ["Skills: python (1 of 1)", "In Bengaluru"]
+    assert pointed(tmp_path, [Match(job("linkedin"), 0.8, reasons)], [copy]) == [Match(copy, 0.8, reasons)]
+
+
+def test_a_copy_in_a_city_you_cannot_work_in_is_not_swapped_in(tmp_path):
+    pick = Match(job("indeed"), 0.8)
+    assert pointed(tmp_path, [pick], [job("lever", location="San Francisco")]) == [pick]
+
+
+def test_the_copy_in_your_city_is_taken_from_several(tmp_path):
+    here = job("greenhouse", "1")
+    copies = [here, job("greenhouse", "2", location="San Francisco")]
+    assert pointed(tmp_path, [Match(job("naukri"), 0.8)], copies)[0].job == here
+
+
+@pytest.mark.parametrize("source", ["greenhouse", "hackernews"])
+def test_picks_from_other_sources_stay_as_they_are(tmp_path, source):
+    pick = Match(job(source), 0.8)
+    assert pointed(tmp_path, [pick], [job("lever", "2")]) == [pick]
