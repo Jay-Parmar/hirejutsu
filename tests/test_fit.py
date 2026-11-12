@@ -5,7 +5,7 @@ import pytest
 
 from hirejutsu.config import Config
 from hirejutsu.errors import HirejutsuError
-from hirejutsu.fit import SHOWN, fits, job_skills, resume_fit, resume_texts
+from hirejutsu.fit import SHOWN, Fit, fits, job_skills, reason, resume_fit, resume_texts
 from hirejutsu.models import Job, Profile
 
 RESUME = "Asha Rao\nSkills: Python, Django\n- Built APIs in python with Postgres on AWS\n"
@@ -114,3 +114,15 @@ def test_a_version_that_cant_be_read_is_left_out_unless_strict(tmp_path, caplog)
     with caplog.at_level(logging.WARNING, logger="hirejutsu.fit"):
         assert resume_texts(config, Profile(text="Python"), strict=False) == {tmp_path / "resume.txt": "Python"}
     assert "Choosing the best resume without gone.pdf" in caplog.text
+
+
+def test_the_reason_names_the_best_version_and_at_most_three_skills_it_misses():
+    missing = [("Go", "required"), ("Kafka", "other"), ("Rust", "nice to have"), ("SQL", "other"), ("Docker", "other")]
+    best = Fit(Path("backend.pdf"), missing=missing)
+    assert reason(best, versions=True) == "Best resume: backend.pdf; missing: Go, Kafka, SQL"
+    assert reason(Fit(Path("backend.pdf")), versions=True) == "Best resume: backend.pdf"
+
+
+def test_with_one_resume_the_reason_only_says_what_it_misses():
+    assert reason(Fit(Path("cv.pdf"), missing=[("Go", "required")]), versions=False) == "Missing from your resume: Go"
+    assert reason(Fit(Path("cv.pdf"), missing=[("Rust", "nice to have")]), versions=False) == ""

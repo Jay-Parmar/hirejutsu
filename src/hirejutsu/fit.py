@@ -31,6 +31,8 @@ OPTIONAL_WORDS = re.compile(
 )
 # How much a skill the job names counts toward a resume's fit, by the part of the post it is in.
 PART_WEIGHTS = {REQUIRED: 2, OTHER: 1, OPTIONAL: 0.5}
+# Most skills a pick's reason names.
+MAX_MISSING = 3
 # The mark at the start of a list item, left out when a resume line is shown.
 BULLET = re.compile(r"^[-*\N{BULLET}\N{WHITE BULLET}]\s*")
 # Most characters of a resume line shown. A longer line is cut around the skill it shows.
@@ -65,6 +67,18 @@ def resume_texts(config: Config, profile: Profile, strict: bool = True) -> dict[
                 raise
             log.warning("Choosing the best resume without %s: %s", path.name, exc)
     return texts
+
+
+def reason(fit: Fit, versions: bool) -> str:
+    """Like "Best resume: backend.pdf; missing: Go, Kubernetes", with up to MAX_MISSING skills the job asks for.
+
+    With no versions to choose from it only says what your resume misses, or nothing when it misses nothing.
+    """
+    missing = ", ".join([skill for skill, part in fit.missing if part != OPTIONAL][:MAX_MISSING])
+    if not versions:
+        return f"Missing from your resume: {missing}" if missing else ""
+    best = f"Best resume: {fit.path.name}"
+    return f"{best}; missing: {missing}" if missing else best
 
 
 def fits(job: Job, resumes: dict[Path, str], skills: list[str]) -> list[Fit]:
