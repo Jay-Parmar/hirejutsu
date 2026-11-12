@@ -1,9 +1,10 @@
 import pytest
+import yaml
 
 from hirejutsu import tailor
 from hirejutsu.applicant import Applicant, School
 from hirejutsu.bank import Bank, Bullet, Project, Role
-from hirejutsu.config import Config
+from hirejutsu.config import Config, template
 from hirejutsu.errors import ConfigError
 from hirejutsu.models import Job
 from hirejutsu.tailor import Block
@@ -226,3 +227,13 @@ def test_the_bank_is_resume_yaml_and_a_page_is_52_lines_unless_set(tmp_path):
 def test_max_lines_must_be_a_whole_number(tmp_path):
     with pytest.raises(ConfigError, match="tailor.max_lines must be a whole number"):
         tailor.load_settings(Config({"tailor": {"max_lines": "one page"}}, tmp_path))
+
+
+def test_the_starter_config_shows_the_tailor_settings_with_their_defaults():
+    lines = template().splitlines()
+    block = []
+    for line in lines[lines.index("# tailor:"):]:
+        if not line.startswith("#"):
+            break
+        block.append(line[2:])
+    assert yaml.safe_load("\n".join(block)) == {"tailor": tailor.TAILOR_DEFAULTS}

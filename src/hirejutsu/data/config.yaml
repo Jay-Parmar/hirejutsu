@@ -11,6 +11,15 @@ resumes: []
 # Your details for forms and emails. Run "hirejutsu applicant --edit" to start them from your resume.
 applicant: applicant.yaml
 
+# "hirejutsu tailor <id>" writes a resume and cover note for a job from your lines in resume.yaml.
+# Its settings, shown here with their defaults. Uncomment a line to change it.
+# tailor:
+#   # Your summary lines, skills, jobs with their bullets, projects and schools.
+#   # "hirejutsu tailor --init" starts it from your resume.
+#   bank: resume.yaml
+#   # Most lines on the page. About 52 fit an A4 page.
+#   max_lines: 52
+
 # "hirejutsu workday <job link>" fills Workday application forms with your details.
 # Its settings, shown here with their defaults. Uncomment a line to change it.
 # workday:
