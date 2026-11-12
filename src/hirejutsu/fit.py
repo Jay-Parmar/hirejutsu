@@ -25,6 +25,8 @@ OPTIONAL_WORDS = re.compile(
 )
 # The mark at the start of a list item, left out when a resume line is shown.
 BULLET = re.compile(r"^[-*\N{BULLET}\N{WHITE BULLET}]\s*")
+# Most characters of a resume line shown. A longer line is cut around the skill it shows.
+SHOWN = 100
 
 
 @dataclass
@@ -52,11 +54,22 @@ def resume_fit(path: Path, text: str, asked: list[tuple[str, str]]) -> Fit:
 
 
 def _proof(lines: list[str], terms: list[tuple[str, bool]]) -> str:
-    """The first line that names a skill in any of its spellings, or "" when none does."""
+    """The first line that names a skill in any of its spellings, cut around it when long, or "" when none does."""
     for line in lines:
-        if any(term_pattern(term, exact).search(line) for term, exact in terms):
-            return line
+        for term, exact in terms:
+            found = term_pattern(term, exact).search(line)
+            if found:
+                return _around(line, found.start())
     return ""
+
+
+def _around(line: str, start: int) -> str:
+    """The line, or SHOWN characters of it from a little before start when it is longer."""
+    if len(line) <= SHOWN:
+        return line
+    begin = max(0, min(start - SHOWN // 3, len(line) - SHOWN))
+    end = begin + SHOWN
+    return ("..." if begin else "") + line[begin:end] + ("..." if end < len(line) else "")
 
 
 def job_skills(job: Job, skills: list[str]) -> list[tuple[str, str]]:

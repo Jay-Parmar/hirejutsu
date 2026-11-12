@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from hirejutsu.fit import job_skills, resume_fit
+from hirejutsu.fit import SHOWN, job_skills, resume_fit
 from hirejutsu.models import Job
 
 RESUME = "Asha Rao\nSkills: Python, Django\n- Built APIs in python with Postgres on AWS\n"
@@ -55,3 +55,11 @@ def test_a_resume_shows_a_skill_on_the_first_line_that_names_it():
     fit = resume_fit(Path("cv.txt"), RESUME, asked)
     assert fit.shown == [("Python", "Skills: Python, Django"), ("PostgreSQL", "Built APIs in python with Postgres on AWS")]
     assert fit.missing == [("Kubernetes", "required"), ("Rust", "nice to have")]
+
+
+def test_a_long_resume_line_is_cut_around_the_skill():
+    line = "Led a team of five engineers " * 4 + "and moved billing to Kubernetes, " + "saving money every month " * 4
+    shown = resume_fit(Path("cv.txt"), line, [("Kubernetes", "other")]).shown[0][1]
+    assert shown.startswith("...") and shown.endswith("...")
+    assert "moved billing to Kubernetes" in shown
+    assert len(shown) == SHOWN + 6
