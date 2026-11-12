@@ -104,6 +104,18 @@ def test_schools_go_to_the_bank():
     assert left == []
 
 
+def test_a_long_line_with_dates_is_part_of_the_heading_not_a_bullet():
+    bank, left = from_resume(
+        "Education\n"
+        "Rungta College of Engineering and Technology\n"
+        "Bachelor of Engineering in Computer Science and Engineering 2015 - 2019\n"
+    )
+    assert bank.education == [School("Rungta College of Engineering and Technology",
+                                     "Bachelor of Engineering in Computer Science and Engineering",
+                                     start="2015", end="2019")]
+    assert left == []
+
+
 def test_a_school_with_a_grade_and_one_year():
     bank, left = from_resume(
         "EDUCATION\n"

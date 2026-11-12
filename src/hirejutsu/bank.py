@@ -256,7 +256,7 @@ def _entries_of(lines: list[str]) -> list[tuple[str, list[str]]]:
             bullets[-1] += " " + line
         elif _starts_entry(line, heading, bullets):
             entries.append([line, []])
-        elif bullets or (heading and (line.endswith(".") or len(line.split()) > 8)):
+        elif bullets or (heading and _sentence(line)):
             # A bullet without a mark, as text taken from a PDF often has.
             bullets.append(line)
         else:
@@ -270,6 +270,11 @@ def _continues(line: str, bullets: list[str]) -> bool:
         return False
     last = bullets[-1]
     return last.endswith(",") or (line[0].islower() and not last.endswith((".", "!", "?")))
+
+
+def _sentence(line: str) -> bool:
+    """True for a line that reads as a sentence rather than a heading: no dates, and a full stop or many words."""
+    return not DATE_RANGE.search(line) and (line.endswith(".") or len(line.split()) > 8)
 
 
 def _starts_entry(line: str, heading: str, bullets: list[str]) -> bool:
