@@ -3,11 +3,15 @@
 import re
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
+from html import escape
+from importlib import resources
 from pathlib import Path
+from string import Template
 
 from .models import Job, Match
 from .outreach import EMAILED, mailto, role
 from .referrals import ASKED, Network, Referrer, asked
+from .report import web_link
 from .store import Store
 
 FOLLOWUPS_DEFAULTS = {"after_days": 6, "no_reply_days": 21}
@@ -269,3 +273,84 @@ def step_lines(item: Step) -> list[str]:
     if item.to:
         lines += [f"[Write email]({mailto(item.to, item.subject, item.text)})", ""]
     return lines
+
+
+def html_page(todo: Todo, day: date) -> str:
+    """The to-do list as one HTML file that loads nothing from the internet."""
+    page = Template(resources.files("hirejutsu").joinpath("data", "todo.html").read_text(encoding="utf-8"))
+    parts = [
+        _part("Apply", [_pick_html(number, match) for number, match in todo.picks]),
+        _part("Ask for a referral", [_ask_html(match, person) for match, person in todo.asks],
+              "Run <code>hirejutsu referrals</code> for the messages."),
+        _part("Follow up", [_due_html(due) for due in todo.due]),
+        _part("No reply", [f"<li>{_job_html(job)}</li>" for job in todo.quiet]),
+    ]
+    return page.substitute(
+        title=f"To do for {day.isoformat()}",
+        heading=f"To do for {day:%A}, {day.day} {day:%B %Y}",
+        count=things_to_do(len(todo.picks) + len(todo.asks) + len(todo.due)),
+        parts="\n".join(part for part in parts if part),
+    )
+
+
+def things_to_do(count: int) -> str:
+    if not count:
+        return "Nothing to do today"
+    return "1 thing to do today" if count == 1 else f"{count} things to do today"
+
+
+def _part(title: str, items: list[str], hint: str = "") -> str:
+    """A heading and its list, or nothing when the list is empty."""
+    if not items:
+        return ""
+    hint = f'\n<p class="hint">{hint}</p>' if hint else ""
+    return f'<h2>{title}</h2>\n<ul class="items">\n' + "\n".join(items) + f"\n</ul>{hint}"
+
+
+def _job_html(job: Job) -> str:
+    """The job title linked to the job, then its company and id."""
+    return (f'<a class="job" href="{escape(web_link(job.url))}" target="_blank" rel="noopener noreferrer">'
+            f'{escape(job.title)}</a> at {escape(job.company)} <span class="facts">id {job.id}</span>')
+
+
+def _command_html(command: str) -> str:
+    """A command and a button that copies it."""
+    command = escape(command)
+    return f'<span class="command"><code>{command}</code><button type="button" data-copy="{command}">Copy</button></span>'
+
+
+def _pick_html(number: int, match: Match) -> str:
+    return (f'<li><span class="number">#{number}</span>{_job_html(match.job)}\n'
+            f'<p class="actions">{_command_html(f"hirejutsu applied {match.job.id}")}</p></li>')
+
+
+def _ask_html(match: Match, person: Referrer) -> str:
+    name = escape(person.name)
+    if person.link:
+        name = (f'<a class="person" href="{escape(web_link(person.link))}" target="_blank" rel="noopener noreferrer">'
+                f"{name}</a>")
+    return f"<li>{name} for {_job_html(match.job)}</li>"
+
+
+def _due_html(due: Due) -> str:
+    steps = "\n".join(_step_html(item) for item in due.steps)
+    return f"""<li>
+<h3>{_job_html(due.job)}</h3>
+{steps}
+<p class="actions">{_command_html(f"hirejutsu followups done {due.job.id}")}</p>
+</li>"""
+
+
+def _step_html(item: Step) -> str:
+    """The note and, when there is one, the message with buttons to copy it or write the email."""
+    if not item.text:
+        return f'<div class="step"><p>{escape(item.note)}</p></div>'
+    text = escape(item.text)
+    email = ""
+    if item.to:
+        email = f'\n<a class="open" href="{escape(mailto(item.to, item.subject, item.text))}">Write email</a>'
+    return f"""<div class="step">
+<p>{escape(item.note)}</p>
+<pre class="draft">{text}</pre>
+<p class="actions"><button type="button" data-copy="{text}">Copy message</button>{email}</p>
+</div>"""

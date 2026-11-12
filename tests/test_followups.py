@@ -1,3 +1,4 @@
+import html
 from datetime import date, datetime, timezone
 
 import pytest
@@ -7,8 +8,8 @@ from hirejutsu.applicant import Applicant
 from hirejutsu.config import Config
 from hirejutsu.contacts import Contact
 from hirejutsu.followups import (
-    FOLLOWUPS_DEFAULTS, Due, Followup, Step, Todo, draft, due_date, found_addresses, make_todo, markdown, message,
-    open_followups, working_days_after,
+    FOLLOWUPS_DEFAULTS, Due, Followup, Step, Todo, draft, due_date, found_addresses, html_page, make_todo, markdown,
+    message, open_followups, working_days_after,
 )
 from hirejutsu.models import Job, Match, Profile
 from hirejutsu.outreach import mailto
@@ -345,3 +346,59 @@ def test_markdown_shows_each_follow_up_with_its_message():
 
 def test_markdown_says_when_there_is_nothing_to_do():
     assert markdown(Todo([], [], [], []), DAY) == "# To do for 2026-11-12\n\nNothing to do today.\n"
+
+
+def test_html_page_shows_each_part_in_order():
+    page = html_page(full_todo(), DAY)
+    assert "<title>To do for 2026-11-12</title>" in page
+    assert "Thursday, 12 November 2026" in page
+    assert "3 things to do today" in page
+    parts = ["<h2>Apply</h2>", "<h2>Ask for a referral</h2>", "<h2>Follow up</h2>", "<h2>No reply</h2>"]
+    assert [page.index(part) for part in parts] == sorted(page.index(part) for part in parts)
+    assert ('<span class="number">#2</span><a class="job" href="https://razorpay.com/jobs/2" target="_blank" '
+            'rel="noopener noreferrer">Platform Engineer</a> at Razorpay <span class="facts">id 7</span>') in page
+    assert '<code>hirejutsu applied 7</code><button type="button" data-copy="hirejutsu applied 7">Copy</button>' in page
+    assert ('<a class="person" href="https://www.linkedin.com/in/priya" target="_blank" rel="noopener noreferrer">'
+            "Priya Sharma</a> for") in page
+    assert '<p class="hint">Run <code>hirejutsu referrals</code> for the messages.</p>' in page
+    assert '<a class="job" href="https://jobs.lever.co/globex/3"' in page
+
+
+def test_html_page_gives_each_follow_up_a_message_to_copy():
+    todo = full_todo()
+    page = html_page(todo, DAY)
+    applied, emailed = todo.due[0].steps
+    assert f'<div class="step"><p>{applied.note}</p></div>' in page
+    text = html.escape(emailed.text)
+    assert f'<pre class="draft">{text}</pre>' in page
+    assert f'<button type="button" data-copy="{text}">Copy message</button>' in page
+    link = html.escape(mailto(emailed.to, emailed.subject, emailed.text))
+    assert f'<a class="open" href="{link}">Write email</a>' in page
+    done = "hirejutsu followups done 12"
+    assert f'<code>{done}</code><button type="button" data-copy="{done}">Copy</button>' in page
+
+
+def test_html_page_says_when_there_is_nothing_to_do():
+    page = html_page(Todo([], [], [], []), DAY)
+    assert "Nothing to do today" in page
+    assert "<h2>" not in page
+
+
+def test_html_page_escapes_what_it_shows():
+    nasty = Job("lever", "5", '<script>alert("hi")</script>', "Fish & Chips", "javascript:alert(1)", id=5)
+    eve = Referrer("<b>Eve</b>", "Fish & Chips", link="javascript:alert(2)")
+    pick = Match(nasty, 0.5)
+    todo = Todo([(1, pick)], [(pick, eve)], [Due(nasty, [Followup("asked", at(3), "<b>Eve</b>")], False)], [nasty])
+    draft(todo, "<i>Asha</i>", {})
+    page = html_page(todo, DAY)
+    assert "<script>alert" not in page
+    assert "<b>Eve" not in page
+    assert "<i>Asha" not in page
+    assert "Fish &amp; Chips" in page
+    assert 'href="javascript:' not in page
+
+
+def test_html_page_loads_nothing_from_the_internet():
+    page = html_page(full_todo(), DAY)
+    for loads in ("src=", "url(", "<link", "@import"):
+        assert loads not in page
