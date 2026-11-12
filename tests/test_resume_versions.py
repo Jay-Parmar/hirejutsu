@@ -1,7 +1,10 @@
 from pathlib import Path
 
+import pytest
+
 from hirejutsu.config import Config
-from hirejutsu.resume import resume_paths
+from hirejutsu.errors import HirejutsuError
+from hirejutsu.resume import read_version, resume_paths
 
 
 def test_your_resume_comes_first_then_its_versions(tmp_path):
@@ -11,3 +14,13 @@ def test_your_resume_comes_first_then_its_versions(tmp_path):
 
 def test_without_versions_there_is_only_your_resume(tmp_path):
     assert resume_paths(Config({"resumes": None}, tmp_path)) == [tmp_path / "resume.pdf"]
+
+
+def test_a_version_is_read_like_the_resume(tmp_path):
+    (tmp_path / "backend.md").write_text("# Backend\nGo and Kubernetes", encoding="utf-8")
+    assert read_version(tmp_path / "backend.md") == "# Backend\nGo and Kubernetes"
+
+
+def test_a_missing_version_points_to_the_setting(tmp_path):
+    with pytest.raises(HirejutsuError, match="Resume version not found at .*data.pdf. Fix 'resumes' in the config."):
+        read_version(tmp_path / "data.pdf")

@@ -234,6 +234,13 @@ def resume_paths(config: Config) -> list[Path]:
     return [config.path(name) for name in [config.get("resume", "resume.pdf"), *names]]
 
 
+def read_version(path: Path) -> str:
+    """The text of one version of your resume."""
+    if not path.exists():
+        raise HirejutsuError(f"Resume version not found at {path}. Fix 'resumes' in the config.")
+    return read_text(path)
+
+
 def load_profile(config: Config) -> Profile:
     """The profile from the resume, where anything set in the config wins."""
     settings = config.section("profile", PROFILE_DEFAULTS)
