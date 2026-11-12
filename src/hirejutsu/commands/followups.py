@@ -11,7 +11,8 @@ from .track import add_ids, named_jobs, print_section
 
 
 def register(sub) -> None:
-    parser = sub.add_parser("followups", help="show the day's to-do list and draft the follow-ups due")
+    parser = sub.add_parser("followups", aliases=["todo"],
+                            help="show the day's to-do list and draft the follow-ups due")
     parser.add_argument("--open", action="store_true", help="open the HTML page in your browser")
     parser.set_defaults(func=show_todo)
     actions = parser.add_subparsers(dest="action", metavar="action")

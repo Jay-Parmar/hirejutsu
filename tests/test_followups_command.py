@@ -131,3 +131,12 @@ def test_a_follow_up_once_done_leaves_the_list(home, capsys):
     assert run(home, "done", "1") == 0
     assert run(home) == 0
     assert "Nothing to do today." in capsys.readouterr().out
+
+
+def test_todo_is_short_for_followups(home, capsys):
+    with Store(home / "hirejutsu.db") as store:
+        store.set_status(1, "applied", at=days_ago(15))
+    assert main(["--home", str(home), "todo"]) == 0
+    assert "Backend Engineer at Acme (id 1)" in capsys.readouterr().out
+    assert main(["--home", str(home), "todo", "done", "1"]) == 0
+    assert notes(home, 1)[-1] == "Followed up"
