@@ -29,15 +29,21 @@ class Application:
     emailed: bool = False
     # The job came from a fresh alert.
     alerted: bool = False
+    # The job's score when it was picked. None when it never was.
+    score: float | None = None
 
 
 def load_applications(store: Store) -> list[Application]:
     """Every job you applied to or got further with."""
     alerted = store.alerted_job_ids()
-    return [application(job, store.history(job.id), job.id in alerted) for job in store.find_jobs(statuses=APPLIED)]
+    scores = store.pick_scores()
+    return [
+        application(job, store.history(job.id), job.id in alerted, scores.get(job.id))
+        for job in store.find_jobs(statuses=APPLIED)
+    ]
 
 
-def application(job: Job, history: list, alerted: bool = False) -> Application:
+def application(job: Job, history: list, alerted: bool = False, score: float | None = None) -> Application:
     """What the history of a job you applied to says about the application."""
     applied = next(at for status, at, _ in history if status in APPLIED)
     answered = next((at for status, at, _ in history if status in ANSWERS), None)
@@ -48,4 +54,5 @@ def application(job: Job, history: list, alerted: bool = False) -> Application:
         asked=any(ASKED.fullmatch(note) for note in notes),
         emailed=any(note.startswith(EMAILED) for note in notes),
         alerted=alerted,
+        score=score,
     )

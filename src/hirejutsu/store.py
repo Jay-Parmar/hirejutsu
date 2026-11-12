@@ -309,6 +309,10 @@ class Store:
         ).fetchall()
         return [(company, _to_datetime(at), bool(answered)) for company, at, answered in rows]
 
+    def pick_scores(self) -> dict[int, float]:
+        """The score each picked job had when it was picked, by job id. A job is only ever picked once."""
+        return dict(self.conn.execute("SELECT job_id, score FROM picks").fetchall())
+
     def record_picks(self, day: date, matches: list[Match]) -> None:
         """Save more jobs picked for a day, numbered after the ones picked earlier that day."""
         with self.conn:

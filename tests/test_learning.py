@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from hirejutsu.learning import load_applications
-from hirejutsu.models import Job
+from hirejutsu.models import Job, Match
 from hirejutsu.outreach import sent_note
 from hirejutsu.referrals import asked_note
 from hirejutsu.store import Store
@@ -86,3 +86,13 @@ def test_an_application_knows_when_the_job_came_from_a_fresh_alert(store):
         store.set_status(job_id, "applied", at=days_ago(29))
     alerted = {application.job.external_id: application.alerted for application in load_applications(store)}
     assert alerted == {"alerted": True, "picked": False}
+
+
+def test_an_application_keeps_the_score_the_job_was_picked_with(store):
+    store.upsert_jobs([job("picked"), job("found")], days_ago(30))
+    found = ids(store)
+    store.record_picks(days_ago(30).date(), [Match(store.get_job(found["picked"]), 0.64)])
+    for job_id in found.values():
+        store.set_status(job_id, "applied", at=days_ago(29))
+    scores = {application.job.external_id: application.score for application in load_applications(store)}
+    assert scores == {"picked": 0.64, "found": None}
