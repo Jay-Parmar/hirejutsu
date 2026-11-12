@@ -1,22 +1,39 @@
 """How well a resume fits a job: the job's skills it shows, the ones it doesn't and which version fits best."""
 
+import re
+
 from .models import Job
 from .resume import find_skills, spellings, term_pattern
 
-# The parts of a job post, the one that matters most first.
+# The parts of a job post, the one that matters most first. A skill named in more than one counts in the first.
 PARTS = ("required", "other", "nice to have")
 REQUIRED, OTHER, OPTIONAL = PARTS
+# Words in a heading that starts the part of a post saying what the job requires.
+REQUIRED_WORDS = re.compile(
+    r"\b(requirements?|required|must[- ]haves?|qualifications|what you(?:['\u2019]ll| will)? need|looking for"
+    r"|who you are|about you)\b",
+    re.IGNORECASE,
+)
 
 
 def job_skills(job: Job, skills: list[str]) -> list[tuple[str, str]]:
-    """The skills a job names, from the built-in list and your skills, each with the part of the post it is in."""
+    """The skills a job names, from the built-in list and your skills, each with the part of the post it is in.
+
+    Skills in a required part come first.
+    """
     names = list(dict.fromkeys([*find_skills(f"{job.title}\n{job.description}"), *map(_name, skills)]))
     spelled = {name: spellings(name) for name in names}
     found = dict.fromkeys(_named(job.title, spelled), OTHER)
+    part = OTHER
     for line in job.description.splitlines():
-        for name in _named(line, spelled):
-            found.setdefault(name, OTHER)
-    return list(found.items())
+        named = _named(line, spelled)
+        if not named:
+            # A line that names no skill can be a heading.
+            part = _heading(line) or part
+        for name in named:
+            if name not in found or PARTS.index(part) < PARTS.index(found[name]):
+                found[name] = part
+    return sorted(found.items(), key=lambda item: PARTS.index(item[1]))
 
 
 def _name(skill: str) -> str:
@@ -29,3 +46,16 @@ def _named(line: str, spelled: dict[str, list[tuple[str, bool]]]) -> list[str]:
     return [
         name for name, terms in spelled.items() if any(term_pattern(term, exact).search(line) for term, exact in terms)
     ]
+
+
+def _heading(line: str) -> str | None:
+    """The part of the post a heading starts, or None for a line that is not a heading."""
+    line = line.strip()
+    if line.startswith(("-", "\N{BULLET}")) or line.startswith("*") and not line.startswith("**"):
+        return None
+    marked = line.startswith(("#", "**")) or line.rstrip("*").endswith(":")
+    if not marked and len(line.split()) > 5:
+        return None
+    if REQUIRED_WORDS.search(line):
+        return REQUIRED
+    return OTHER if marked else None
