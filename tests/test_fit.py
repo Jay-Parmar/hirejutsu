@@ -39,3 +39,8 @@ def test_a_skill_in_two_parts_counts_in_the_one_that_matters_more():
     assert job_skills(job(description, "Senior Python Engineer"), []) == [
         ("Go", "required"), ("Python", "other"), ("Docker", "nice to have"),
     ]
+
+
+def test_a_line_can_say_its_skills_are_nice_to_have():
+    description = "Requirements:\n- Go\n- Kubernetes is a plus\n- SQL"
+    assert job_skills(job(description), []) == [("Go", "required"), ("SQL", "required"), ("Kubernetes", "nice to have")]

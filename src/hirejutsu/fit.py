@@ -14,9 +14,12 @@ REQUIRED_WORDS = re.compile(
     r"|who you are|about you)\b",
     re.IGNORECASE,
 )
-# Words in a heading that starts a nice to have part.
+# Words in a heading that starts a nice to have part, or in a line whose skills are nice to have, as in
+# "Kubernetes is a plus".
 OPTIONAL_WORDS = re.compile(
-    r"\b(nice[- ]to[- ]haves?|good[- ]to[- ]haves?|bonus|preferred|a plus|pluses|desirable|desired)\b", re.IGNORECASE
+    r"\b(nice[- ]to[- ]haves?|good[- ]to[- ]haves?|bonus|preferred|preferably|a plus|pluses|desirable|desired"
+    r"|an advantage|ideally)\b",
+    re.IGNORECASE,
 )
 
 
@@ -34,9 +37,10 @@ def job_skills(job: Job, skills: list[str]) -> list[tuple[str, str]]:
         if not named:
             # A line that names no skill can be a heading.
             part = _heading(line) or part
+        here = OPTIONAL if OPTIONAL_WORDS.search(line) else part
         for name in named:
-            if name not in found or PARTS.index(part) < PARTS.index(found[name]):
-                found[name] = part
+            if name not in found or PARTS.index(here) < PARTS.index(found[name]):
+                found[name] = here
     return sorted(found.items(), key=lambda item: PARTS.index(item[1]))
 
 
