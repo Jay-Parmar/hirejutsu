@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from hirejutsu.companies import ATSES
-from hirejutsu.learning import Application, by_channel, by_timing, channel, load_applications
+from hirejutsu.learning import Application, by_channel, by_score, by_timing, channel, load_applications
 from hirejutsu.models import Job, Match
 from hirejutsu.outreach import sent_note
 from hirejutsu.referrals import asked_note
@@ -157,6 +157,23 @@ def test_applications_group_by_how_soon_after_posting_you_applied():
         "2 to 3 days after posting": (2, 0),
         "4 to 7 days after posting": (1, 1),
         "8 or more days after posting": (1, 0),
+    }
+
+
+def test_applications_group_by_the_score_the_job_was_picked_with():
+    applications = [
+        applied_to("top", score=0.81, answer_after=6),
+        applied_to("edge", score=0.7),
+        applied_to("good", score=0.64),
+        applied_to("fair", score=0.5, answer_after=3),
+        applied_to("low", score=0.38),
+        applied_to("never"),
+    ]
+    assert counts(by_score(applications)) == {
+        "to picks scoring 0.70 and up": (2, 1),
+        "to picks scoring 0.60 to 0.69": (1, 0),
+        "to picks scoring 0.50 to 0.59": (1, 1),
+        "to picks scoring below 0.50": (1, 0),
     }
 
 

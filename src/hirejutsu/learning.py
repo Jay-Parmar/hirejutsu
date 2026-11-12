@@ -24,6 +24,13 @@ TIMING = [
     (7, "4 to 7 days after posting"),
     (None, "8 or more days after posting"),
 ]
+# The score a job was picked with: the lowest score of each band, and its name.
+SCORES = [
+    (0.7, "to picks scoring 0.70 and up"),
+    (0.6, "to picks scoring 0.60 to 0.69"),
+    (0.5, "to picks scoring 0.50 to 0.59"),
+    (0.0, "to picks scoring below 0.50"),
+]
 
 
 @dataclass
@@ -126,4 +133,14 @@ def by_timing(applications: list[Application]) -> list[Group]:
         days = application.days_after_posting
         name = next(name for most, name in TIMING if most is None or days <= most)
         groups[name].applications.append(application)
+    return list(groups.values())
+
+
+def by_score(applications: list[Application]) -> list[Group]:
+    """Applications by the score the job was picked with, leaving out jobs that were never picked."""
+    groups = {name: Group(name, []) for _, name in SCORES}
+    for application in applications:
+        if application.score is not None:
+            name = next(name for lowest, name in SCORES if application.score >= lowest)
+            groups[name].applications.append(application)
     return list(groups.values())
