@@ -20,6 +20,7 @@ browser window you control, and you sign in and submit.
 - Leaves out reposted, evergreen and taken down postings, and notes when a job you applied to
   closes
 - Explains every pick, writes a daily HTML report and tracks what you applied to
+- Keeps a daily to-do list of jobs to apply to, people to ask and follow-ups due, with drafts
 - Finds who to write to at the companies and drafts the emails, for you to send yourself
 - Shows who you know at each company from your LinkedIn connections and drafts referral asks
 - Fills Workday application forms with your details, for you to check and submit
