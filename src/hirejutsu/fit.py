@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .models import Job
+from .ranking import NEUTRAL, RANKING_DEFAULTS, _similarity, _terms, _vector
 from .resume import find_skills, spellings, term_pattern
 
 # The parts of a job post, the one that matters most first. A skill named in more than one counts in the first.
@@ -23,6 +24,8 @@ OPTIONAL_WORDS = re.compile(
     r"|an advantage|ideally)\b",
     re.IGNORECASE,
 )
+# How much a skill the job names counts toward a resume's fit, by the part of the post it is in.
+PART_WEIGHTS = {REQUIRED: 2, OTHER: 1, OPTIONAL: 0.5}
 # The mark at the start of a list item, left out when a resume line is shown.
 BULLET = re.compile(r"^[-*\N{BULLET}\N{WHITE BULLET}]\s*")
 # Most characters of a resume line shown. A longer line is cut around the skill it shows.
@@ -34,13 +37,15 @@ class Fit:
     """How one resume fits a job."""
 
     path: Path
+    # From 0 to 1, higher for a resume that fits better.
+    score: float = 0.0
     # The job's skills the resume shows, each with the line of the resume that shows it.
     shown: list[tuple[str, str]] = field(default_factory=list)
     # The job's skills the resume doesn't show, each with the part of the post it is in.
     missing: list[tuple[str, str]] = field(default_factory=list)
 
 
-def resume_fit(path: Path, text: str, asked: list[tuple[str, str]]) -> Fit:
+def resume_fit(path: Path, text: str, job: Job, asked: list[tuple[str, str]]) -> Fit:
     """How a resume fits a job, given the skills the job names with the part of the post each is in."""
     lines = [BULLET.sub("", line.strip()) for line in text.splitlines()]
     fit = Fit(path)
@@ -50,7 +55,20 @@ def resume_fit(path: Path, text: str, asked: list[tuple[str, str]]) -> Fit:
             fit.shown.append((skill, line))
         else:
             fit.missing.append((skill, part))
+    fit.score = _score(asked, fit.missing, text, f"{job.title}\n{job.description}")
     return fit
+
+
+def _score(asked: list[tuple[str, str]], missing: list[tuple[str, str]], text: str, job_text: str) -> float:
+    """The share of the job's skills a resume shows mixed with how close its words are, as ranking mixes them."""
+    total = sum(PART_WEIGHTS[part] for _, part in asked)
+    skills = 1 - sum(PART_WEIGHTS[part] for _, part in missing) / total if total else NEUTRAL
+    ours, theirs = _terms(text.lower()), _terms(job_text.lower())
+    # With no other jobs to learn from, every word weighs the same.
+    same = dict.fromkeys([*ours, *theirs], 1.0)
+    words = _similarity(_vector(ours, same), _vector(theirs, same))
+    weights = RANKING_DEFAULTS["weights"]
+    return (weights["skills"] * skills + weights["text"] * words) / (weights["skills"] + weights["text"])
 
 
 def _proof(lines: list[str], terms: list[tuple[str, bool]]) -> str:

@@ -52,14 +52,37 @@ def test_a_line_can_say_its_skills_are_nice_to_have():
 
 def test_a_resume_shows_a_skill_on_the_first_line_that_names_it():
     asked = [("Python", "required"), ("Kubernetes", "required"), ("PostgreSQL", "other"), ("Rust", "nice to have")]
-    fit = resume_fit(Path("cv.txt"), RESUME, asked)
+    fit = resume_fit(Path("cv.txt"), RESUME, job(""), asked)
     assert fit.shown == [("Python", "Skills: Python, Django"), ("PostgreSQL", "Built APIs in python with Postgres on AWS")]
     assert fit.missing == [("Kubernetes", "required"), ("Rust", "nice to have")]
 
 
 def test_a_long_resume_line_is_cut_around_the_skill():
     line = "Led a team of five engineers " * 4 + "and moved billing to Kubernetes, " + "saving money every month " * 4
-    shown = resume_fit(Path("cv.txt"), line, [("Kubernetes", "other")]).shown[0][1]
+    shown = resume_fit(Path("cv.txt"), line, job(""), [("Kubernetes", "other")]).shown[0][1]
     assert shown.startswith("...") and shown.endswith("...")
     assert "moved billing to Kubernetes" in shown
     assert len(shown) == SHOWN + 6
+
+
+def test_a_resume_that_shows_more_of_the_job_fits_better():
+    posting = job("Requirements:\n- Python\n- Kubernetes\nNice to have:\n- Rust")
+    asked = job_skills(posting, [])
+    more = resume_fit(Path("a.txt"), "Python and Kubernetes", posting, asked)
+    less = resume_fit(Path("b.txt"), "Python and Rust", posting, asked)
+    assert more.score > less.score
+
+
+def test_required_skills_count_most_and_nice_to_have_ones_least():
+    posting = job("We use Go\nRequirements:\n- Python\nNice to have:\n- Rust")
+    asked = job_skills(posting, [])
+    scores = [resume_fit(Path("cv.txt"), skill, posting, asked).score for skill in ("Python", "Go", "Rust")]
+    assert scores[0] > scores[1] > scores[2]
+
+
+def test_closer_words_decide_between_resumes_that_show_the_same_skills():
+    posting = job("We build payment services in Python for banks")
+    asked = job_skills(posting, [])
+    close = resume_fit(Path("a.txt"), "Python payment services for banks", posting, asked)
+    far = resume_fit(Path("b.txt"), "Python games for kids", posting, asked)
+    assert close.score > far.score
