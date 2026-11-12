@@ -1,6 +1,10 @@
+import pytest
+
 from hirejutsu import tailor
 from hirejutsu.applicant import Applicant, School
 from hirejutsu.bank import Bank, Bullet, Project, Role
+from hirejutsu.config import Config
+from hirejutsu.errors import ConfigError
 from hirejutsu.models import Job
 from hirejutsu.tailor import Block
 
@@ -211,3 +215,14 @@ def test_every_job_keeps_a_bullet_even_over_the_budget():
 def test_long_bullets_take_more_lines():
     long = Block("bullet", "Built " + "and ran many Python services " * 6)
     assert tailor.lines([Block("heading", "Experience"), Block("entry", "Engineer"), long]) == 2 + 1 + 2
+
+
+def test_the_bank_is_resume_yaml_and_a_page_is_52_lines_unless_set(tmp_path):
+    assert tailor.load_settings(Config({}, tmp_path)) == {"bank": "resume.yaml", "max_lines": 52}
+    assert tailor.bank_path(Config({}, tmp_path)) == tmp_path / "resume.yaml"
+    assert tailor.bank_path(Config({"tailor": {"bank": "bullets.yaml"}}, tmp_path)) == tmp_path / "bullets.yaml"
+
+
+def test_max_lines_must_be_a_whole_number(tmp_path):
+    with pytest.raises(ConfigError, match="tailor.max_lines must be a whole number"):
+        tailor.load_settings(Config({"tailor": {"max_lines": "one page"}}, tmp_path))

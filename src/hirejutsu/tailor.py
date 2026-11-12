@@ -16,10 +16,13 @@ from . import outreach
 from .applicant import Applicant, School
 from .bank import Bank, Bullet, Project, Role
 from .config import Config
+from .errors import ConfigError
 from .models import Job
 from .ranking import STOPWORDS, WORD, has_term
 from .resume import MONTHS, UNTIL_NOW, find_skills, skill_terms, spellings, term_pattern
 
+# About 52 lines fit an A4 page in 10.5 to 11pt, with the headings.
+TAILOR_DEFAULTS = {"bank": "resume.yaml", "max_lines": 52}
 # Most bullets the newest job keeps, then the next ones. Every older job keeps the last number.
 KEEP = (6, 4, 3, 2)
 PROJECT_KEEP = 2
@@ -75,6 +78,18 @@ class Block:
     kind: str
     text: str
     head: str = ""
+
+
+def load_settings(config: Config) -> dict:
+    settings = config.section("tailor", TAILOR_DEFAULTS)
+    if not isinstance(settings["max_lines"], int) or settings["max_lines"] < 1:
+        raise ConfigError("tailor.max_lines must be a whole number of lines, like 52")
+    return settings
+
+
+def bank_path(config: Config) -> Path:
+    """Where your bullet bank is."""
+    return config.path(load_settings(config)["bank"])
 
 
 def resume_for(job: Job, bank: Bank, applicant: Applicant, max_lines: int) -> Resume:
