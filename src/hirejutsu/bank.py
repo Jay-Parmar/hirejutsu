@@ -15,7 +15,22 @@ PROJECT_FIELDS = ("name", "link", "bullets")
 # Schools are written as in applicant.yaml.
 SCHOOL_FIELDS = tuple(item.name for item in fields(School))
 # What separates the items of a list on one line. A comma in brackets, as in "AWS (EKS, RDS)", does not.
-LIST_SEPARATOR = re.compile(r"[,;|•·](?![^(]*\))")
+LIST_SEPARATOR = re.compile(r"[,;|\N{BULLET}\N{MIDDLE DOT}](?![^(]*\))")
+# A mark at the start of a line that makes it a bullet. PDFs often turn Word's bullet into U+F0B7.
+BULLET = re.compile(
+    r"^[-*\N{BULLET}\N{BLACK CIRCLE}\N{WHITE BULLET}\N{TRIANGULAR BULLET}\N{HYPHEN BULLET}\N{BLACK SQUARE}"
+    r"\N{BLACK SMALL SQUARE}\N{EN DASH}\N{EM DASH}\N{CHECK MARK}\U0000f0b7\U0000f0a7]\s*"
+)
+# Resume headings, and the section of the bank their lines go to. "other" is for those it has no place for.
+HEADINGS = {
+    "summaries": r"(professional |career )?(summary|profile)|objective|about( me)?",
+    "skills": r"(technical |key |core )?skills( and tools)?|(core )?competencies|technologies|tech stack",
+    "work": r"(work |professional |relevant )?experience|employment( history)?|(work|career) history|internships?",
+    "projects": r"(personal |selected |side |key |academic )?projects",
+    "education": r"education|academics|academic background|qualifications",
+    "other": r"certifications?|certificates|awards?|achievements|honou?rs( and awards)?|publications|languages"
+             r"|interests|hobbies|volunteering|activities|courses|training|references",
+}
 
 
 @dataclass
@@ -155,3 +170,59 @@ def _bullet(item, where: str) -> Bullet:
     if not bullet.text:
         raise ConfigError(f"A bullet in {where} has no text")
     return bullet
+
+
+def from_resume(resume: str) -> tuple[Bank, list[str]]:
+    """A bank with the lines of a resume put where they seem to belong, and the lines that fit nowhere."""
+    bank, left = Bank(), []
+    for section, lines in _sections(resume):
+        if section == "summaries":
+            bank.summaries += _summary_lines(lines)
+        elif section == "skills":
+            bank.skills.update(_skill_groups(lines))
+        elif section == "other":
+            left += lines
+    return bank, left
+
+
+def _sections(resume: str) -> list[tuple[str, list[str]]]:
+    """The lines of a resume under the heading above them. Lines above the first heading come under ""."""
+    sections: list[tuple[str, list[str]]] = [("", [])]
+    for line in resume.splitlines():
+        # Markdown resumes mark headings with # and bold text with **.
+        line = re.sub(r"^#+\s*|\*\*", "", line.strip())
+        section = _heading(line)
+        if section:
+            sections.append((section, []))
+        elif line:
+            sections[-1][1].append(line)
+    return sections
+
+
+def _heading(line: str) -> str | None:
+    """The section of the bank a resume heading stands for, or None when the line is no heading."""
+    words = " ".join(re.sub(r"[^a-z]", " ", line.lower().replace("&", " and ")).split())
+    return next((section for section, pattern in HEADINGS.items() if re.fullmatch(pattern, words)), None)
+
+
+def _summary_lines(lines: list[str]) -> list[str]:
+    """The lines of a summary joined into one, then each of its bullets."""
+    paragraph = " ".join(line for line in lines if not BULLET.match(line))
+    return ([paragraph] if paragraph else []) + [BULLET.sub("", line) for line in lines if BULLET.match(line)]
+
+
+def _skill_groups(lines: list[str]) -> dict[str, list[str]]:
+    """Skills by group, from lines like "Languages: Python, Go". Without group names they go under ""."""
+    groups: dict[str, list[str]] = {}
+    group = ""
+    for number, line in enumerate(lines):
+        line = BULLET.sub("", line)
+        label, colon, rest = line.partition(":")
+        if colon and len(label.split()) <= 4:
+            group, line = label.strip(), rest
+        elif number == 0 or not lines[number - 1].endswith(","):
+            group = ""
+        groups.setdefault(group, []).extend(split_list(line))
+    if "" in groups and len(groups) > 1:
+        groups["Other"] = groups.pop("")
+    return groups
