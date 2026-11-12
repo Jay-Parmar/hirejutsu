@@ -7,16 +7,20 @@ from hirejutsu.applicant import Applicant
 from hirejutsu.config import Config
 from hirejutsu.contacts import Contact
 from hirejutsu.followups import (
-    FOLLOWUPS_DEFAULTS, Due, Followup, Step, Todo, draft, due_date, found_addresses, make_todo, message, open_followups,
-    working_days_after,
+    FOLLOWUPS_DEFAULTS, Due, Followup, Step, Todo, draft, due_date, found_addresses, make_todo, markdown, message,
+    open_followups, working_days_after,
 )
 from hirejutsu.models import Job, Match, Profile
+from hirejutsu.outreach import mailto
 from hirejutsu.referrals import Network, Referrer
 from hirejutsu.store import Store
 
+DAY = date(2026, 11, 12)
 PRIYA = Referrer("Priya Sharma", "Razorpay", "SDE 2", "https://www.linkedin.com/in/priya")
 RAHUL = Referrer("Rahul Verma", "Razorpay")
 ACME = Job("greenhouse", "1", "Backend Engineer", "Acme", "https://acme.com/jobs/1", id=12)
+RAZORPAY = Job("greenhouse", "2", "Platform Engineer", "Razorpay", "https://razorpay.com/jobs/2", id=7)
+GLOBEX = Job("lever", "3", "Data Engineer", "Globex", "https://jobs.lever.co/globex/3", id=9)
 
 
 def at(day, hour=10):
@@ -306,3 +310,38 @@ def test_a_plain_application_gets_an_email_to_the_address_outreach_found():
 def test_a_follow_up_goes_to_every_address_you_emailed():
     [step] = drafted(Followup("emailed", at(3), "jane@acme.com, jobs@acme.com"))
     assert step.to == "jane@acme.com,jobs@acme.com"
+
+
+def full_todo():
+    """A to-do list with something in every part."""
+    pick = Match(RAZORPAY, 0.5)
+    due = Due(ACME, [Followup("applied", at(3)), Followup("emailed", at(3), "jobs@acme.com")], False)
+    todo = Todo([(2, pick)], [(pick, PRIYA)], [due], [GLOBEX])
+    draft(todo, "Asha Rao", {})
+    return todo
+
+
+def test_markdown_lists_each_part_of_the_to_do_list_in_order():
+    text = markdown(full_todo(), DAY)
+    assert text.startswith("# To do for 2026-11-12\n\n## Apply\n\n"
+                           "- #2 [Platform Engineer at Razorpay](https://razorpay.com/jobs/2) | id 7\n")
+    assert ("## Ask for a referral\n\n- Priya Sharma for [Platform Engineer at Razorpay](https://razorpay.com/jobs/2)"
+            " | id 7\n\nRun `hirejutsu referrals` for the messages.\n") in text
+    assert "## No reply\n\n- [Data Engineer at Globex](https://jobs.lever.co/globex/3) | id 9\n" in text
+    assert text.index("## Ask for a referral") < text.index("## Follow up") < text.index("## No reply")
+
+
+def test_markdown_shows_each_follow_up_with_its_message():
+    todo = full_todo()
+    text = markdown(todo, DAY)
+    assert ("## Follow up\n\n### Backend Engineer at Acme\nhttps://acme.com/jobs/1 | id 12\n\n"
+            "Applied on 3 November. Check the status on the site where you applied.\n\n"
+            "Emailed jobs@acme.com on 3 November.\n\n"
+            "```\nSubject: Re: Backend Engineer role at Acme\n\nHi Acme team,\n\nI wrote to you on 3 November") in text
+    emailed = todo.due[0].steps[1]
+    assert f"[Write email]({mailto('jobs@acme.com', emailed.subject, emailed.text)})" in text
+    assert "After following up: `hirejutsu followups done 12`" in text
+
+
+def test_markdown_says_when_there_is_nothing_to_do():
+    assert markdown(Todo([], [], [], []), DAY) == "# To do for 2026-11-12\n\nNothing to do today.\n"

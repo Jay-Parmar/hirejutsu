@@ -6,7 +6,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from .models import Job, Match
-from .outreach import EMAILED, role
+from .outreach import EMAILED, mailto, role
 from .referrals import ASKED, Network, Referrer, asked
 from .store import Store
 
@@ -65,6 +65,9 @@ class Todo:
     due: list[Due]
     # Applications that went to no reply today.
     quiet: list[Job]
+
+    def __bool__(self) -> bool:
+        return bool(self.picks or self.asks or self.due or self.quiet)
 
 
 def working_days_after(day: date, count: int) -> date:
@@ -224,3 +227,45 @@ def step(due: Due, followup: Followup, name: str, address: str) -> Step:
         return Step(f"{did}. Check the status on the site where you applied, or write to {address}.", address,
                     f"My application for the {role(job)} at {job.company}", message(job, followup, name))
     return Step(f"{did}. Check the status on the site where you applied.")
+
+
+def markdown(todo: Todo, day: date) -> str:
+    lines = [f"# To do for {day.isoformat()}", ""]
+    if not todo:
+        lines += ["Nothing to do today.", ""]
+    if todo.picks:
+        lines += ["## Apply", ""]
+        lines += [f"- #{number} {job_line(match.job)}" for number, match in todo.picks]
+        lines.append("")
+    if todo.asks:
+        lines += ["## Ask for a referral", ""]
+        lines += [f"- {person.name} for {job_line(match.job)}" for match, person in todo.asks]
+        lines += ["", "Run `hirejutsu referrals` for the messages.", ""]
+    if todo.due:
+        lines += ["## Follow up", ""]
+        for due in todo.due:
+            job = due.job
+            lines += [f"### {job.title} at {job.company}", f"{job.url} | id {job.id}", ""]
+            for item in due.steps:
+                lines += step_lines(item)
+            lines += [f"After following up: `hirejutsu followups done {job.id}`", ""]
+    if todo.quiet:
+        lines += ["## No reply", ""]
+        lines += [f"- {job_line(job)}" for job in todo.quiet]
+        lines.append("")
+    return "\n".join(lines)
+
+
+def job_line(job: Job) -> str:
+    return f"[{job.title} at {job.company}]({job.url}) | id {job.id}"
+
+
+def step_lines(item: Step) -> list[str]:
+    """The note, then the message with its subject and a link that writes the email, when there is one."""
+    lines = [item.note, ""]
+    if item.text:
+        subject = [f"Subject: {item.subject}", ""] if item.subject else []
+        lines += ["```", *subject, item.text, "```", ""]
+    if item.to:
+        lines += [f"[Write email]({mailto(item.to, item.subject, item.text)})", ""]
+    return lines
