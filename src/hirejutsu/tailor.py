@@ -8,6 +8,7 @@ import textwrap
 from collections import Counter
 from dataclasses import dataclass
 from functools import cache
+from pathlib import Path
 
 from .applicant import Applicant, School
 from .bank import Bank, Bullet, Project, Role
@@ -322,3 +323,51 @@ def markdown(blocks: list[Block]) -> str:
             text = f"**{block.head}**{text[len(block.head):]}"
         lines.append(MARKS.get(block.kind, "") + text)
     return "\n".join(lines) + "\n"
+
+
+def write_docx(blocks: list[Block], path: Path) -> None:
+    """Save the resume as a Word file of one plain column, without tables, text boxes or images."""
+    from docx.shared import Pt
+
+    document = new_document()
+    for block in blocks:
+        if block.kind == "heading":
+            document.add_paragraph(block.text, style="Heading 1")
+        elif block.kind == "bullet":
+            document.add_paragraph(block.text, style="List Bullet")
+        else:
+            paragraph = document.add_paragraph()
+            if block.head:
+                paragraph.add_run(block.head).bold = True
+            rest = paragraph.add_run(block.text[len(block.head):])
+            if block.kind == "name":
+                rest.bold = True
+                rest.font.size = Pt(16)
+            elif block.kind == "entry":
+                paragraph.paragraph_format.space_before = Pt(3)
+                paragraph.paragraph_format.keep_with_next = True
+    document.save(str(path))
+
+
+def new_document():
+    """An empty A4 Word document in 10.5pt Calibri, with small black headings."""
+    # Imported here, as in resume.py, so that commands which write no Word file start faster.
+    from docx import Document
+    from docx.shared import Cm, Pt, RGBColor
+
+    document = Document()
+    section = document.sections[0]
+    section.page_width, section.page_height = Cm(21), Cm(29.7)
+    section.top_margin = section.bottom_margin = section.left_margin = section.right_margin = Cm(1.8)
+    normal = document.styles["Normal"]
+    normal.font.name = "Calibri"
+    normal.font.size = Pt(10.5)
+    normal.paragraph_format.space_after = Pt(0)
+    normal.paragraph_format.line_spacing = 1
+    heading = document.styles["Heading 1"]
+    heading.font.name = "Calibri"
+    heading.font.size = Pt(12)
+    heading.font.color.rgb = RGBColor(0, 0, 0)
+    heading.paragraph_format.space_before = Pt(8)
+    heading.paragraph_format.space_after = Pt(2)
+    return document
