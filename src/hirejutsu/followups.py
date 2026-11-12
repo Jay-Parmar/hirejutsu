@@ -10,7 +10,7 @@ from string import Template
 
 from .config import Config
 from .models import Job, Match
-from .outreach import EMAILED, mailto, role
+from .outreach import EMAILED, and_list, mailto, role
 from .referrals import ASKED, Network, Referrer, asked
 from .report import web_link
 from .store import Store
@@ -23,6 +23,8 @@ NO_REPLY = re.compile(r"No reply after \d+ days")
 # The id line of a job on a saved outreach page and its surest contact, as outreach.markdown writes them.
 # Guessed addresses can bounce, so only those from the job post or the company's site count.
 SAVED_CONTACT = re.compile(r"\| id (\d+)\n\nWho to write to:\n- ([^\s,]+)[^\n]* \((?:stated|site)\):")
+# How many things of each part of the to-do list the daily report names.
+SHOWN = 3
 
 
 @dataclass
@@ -367,3 +369,35 @@ def _step_html(item: Step) -> str:
 <pre class="draft">{text}</pre>
 <p class="actions"><button type="button" data-copy="{text}">Copy message</button>{email}</p>
 </div>"""
+
+
+def today_lines(todo: Todo) -> list[str]:
+    """Counts and the first few things in each part of the to-do list, for the daily report and message."""
+    lines = []
+    if todo.picks:
+        numbers = [f"#{number}" for number, _ in todo.picks]
+        lines.append(f"Apply to {count(len(numbers), 'pick')}: {first_few(numbers)}")
+    if todo.asks:
+        people = [f"{person.name} at {match.job.company}" for match, person in todo.asks]
+        lines.append(f"Ask {count(len(people), 'person', 'people')} for a referral: {first_few(people)}")
+    if todo.due:
+        jobs = [f"{due.job.title} at {due.job.company}" for due in todo.due]
+        lines.append(f"Follow up on {count(len(jobs), 'job')}: {first_few(jobs)}")
+    if todo.quiet:
+        jobs = [f"{job.title} at {job.company}" for job in todo.quiet]
+        lines.append(f"No reply to {count(len(jobs), 'application')}: {first_few(jobs)}")
+    if lines:
+        lines.append("Run hirejutsu followups for the full list.")
+    return lines
+
+
+def count(number: int, thing: str, things: str = "") -> str:
+    """Like "1 pick" or "3 picks"."""
+    return f"{number} {thing}" if number == 1 else f"{number} {things or thing + 's'}"
+
+
+def first_few(items: list[str]) -> str:
+    """Like "a, b and c", or "a, b, c and 2 more"."""
+    if len(items) > SHOWN:
+        return f"{', '.join(items[:SHOWN])} and {len(items) - SHOWN} more"
+    return and_list(items)

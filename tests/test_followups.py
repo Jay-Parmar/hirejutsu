@@ -9,7 +9,7 @@ from hirejutsu.config import Config
 from hirejutsu.contacts import Contact
 from hirejutsu.followups import (
     FOLLOWUPS_DEFAULTS, Due, Followup, Step, Todo, draft, due_date, found_addresses, html_page, make_todo, markdown,
-    message, open_followups, save_pages, working_days_after,
+    message, open_followups, save_pages, today_lines, working_days_after,
 )
 from hirejutsu.models import Job, Match, Profile
 from hirejutsu.outreach import mailto
@@ -409,3 +409,28 @@ def test_the_pages_are_saved_next_to_the_daily_reports(tmp_path):
     assert paths == [tmp_path / "reports" / "todo-2026-11-12.md", tmp_path / "reports" / "todo-2026-11-12.html"]
     assert paths[0].read_text(encoding="utf-8").startswith("# To do for 2026-11-12")
     assert paths[1].read_text(encoding="utf-8").startswith("<!doctype html>")
+
+
+def test_the_today_part_counts_each_part_and_names_the_first_few():
+    assert today_lines(full_todo()) == [
+        "Apply to 1 pick: #2",
+        "Ask 1 person for a referral: Priya Sharma at Razorpay",
+        "Follow up on 1 job: Backend Engineer at Acme",
+        "No reply to 1 application: Data Engineer at Globex",
+        "Run hirejutsu followups for the full list.",
+    ]
+
+
+def test_the_today_part_names_at_most_three_of_each():
+    picks = [(number, Match(RAZORPAY, 0.5)) for number in range(1, 6)]
+    due = [Due(Job("lever", str(n), f"Engineer {n}", "Acme", f"https://x/{n}", id=n), [], True) for n in range(1, 5)]
+    lines = today_lines(Todo(picks, [(Match(RAZORPAY, 0.5), PRIYA), (Match(RAZORPAY, 0.5), RAHUL)], due, []))
+    assert lines[:3] == [
+        "Apply to 5 picks: #1, #2, #3 and 2 more",
+        "Ask 2 people for a referral: Priya Sharma at Razorpay and Rahul Verma at Razorpay",
+        "Follow up on 4 jobs: Engineer 1 at Acme, Engineer 2 at Acme, Engineer 3 at Acme and 1 more",
+    ]
+
+
+def test_the_today_part_is_empty_with_nothing_to_do():
+    assert today_lines(Todo([], [], [], [])) == []
