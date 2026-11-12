@@ -20,7 +20,8 @@ work:
       - Built payment APIs in Python and Django.
       - Ran the book club.
 """
-ACME = Job("greenhouse", "1", "Backend Engineer", "Acme", "https://acme.com/jobs/1", description="Python and Django.")
+ACME = Job("greenhouse", "1", "Backend Engineer", "Acme", "https://acme.com/jobs/1",
+           description="Python, Django and Kafka.")
 INITECH = Job("lever", "2", "Platform Engineer", "Initech", "https://jobs.lever.co/initech/2", description="Go")
 
 
@@ -57,6 +58,26 @@ def test_tailor_writes_a_resume_and_cover_note_for_a_saved_job(home, capsys):
     assert "- Built payment APIs in Python and Django.\n" in resume
     note = (folder / names[2]).read_text(encoding="utf-8")
     assert "I would like to apply for the Backend Engineer role at Acme. I have 6 years of experience." in note
+
+
+def test_tailor_says_what_it_chose(home, capsys):
+    assert run(home, "1") == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[:5] == [
+        "Backend Engineer at Acme (id 1)",
+        "Skills matched: Backend Development, Python, Django (3 of the job's 4)",
+        "Not on the resume: Apache Kafka",
+        "Senior Engineer at Globex: 2 of 2 bullets",
+        "About 14 of 52 lines",
+    ]
+
+
+def test_tailor_warns_when_the_resume_runs_over_a_page(home, capsys):
+    (home / "config.yaml").write_text("resume: resume.txt\ntailor:\n  max_lines: 10\n", encoding="utf-8")
+    assert run(home, "1") == 0
+    out = capsys.readouterr().out
+    assert "Senior Engineer at Globex: 1 of 2 bullets" in out
+    assert "About 13 lines, more than the 10 of one page. Shorten some bullets in resume.yaml." in out
 
 
 def test_tailor_takes_todays_pick_numbers(home):

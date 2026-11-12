@@ -1,6 +1,9 @@
 """tailor command: a resume and cover note for one job, picked from the bullets in your bank."""
 
 from datetime import datetime
+from pathlib import Path
+
+from rich.text import Text
 
 from .. import tailor
 from ..applicant import load_applicant
@@ -34,5 +37,34 @@ def tailor_jobs(app, args) -> int:
     jobs = named_jobs(app, args)
     for job in jobs:
         resume = tailor.resume_for(job, bank, applicant, settings["max_lines"])
+        print_choice(app.console, resume, settings["max_lines"], path)
         show_saved(app, tailor.save(resume, tailor.cover_note(resume, years), app.config, day), False)
     return 0 if len(jobs) == len(args.ids) else 1
+
+
+def print_choice(console, resume: tailor.Resume, max_lines: int, path: Path) -> None:
+    """The skills of the job the resume shows, the bullets kept under each job and project, and its length."""
+    job = resume.job
+    console.print(Text(f"{job.title} at {job.company} (id {job.id})", style="bold"))
+    asked = list(resume.wanted.skills)
+    matched = tailor.matched(resume)
+    console.print(Text(f"Skills matched: {', '.join(matched) or 'none'} ({len(matched)} of the job's {len(asked)})"))
+    missing = [skill for skill in asked if skill not in matched]
+    if missing:
+        console.print(Text(f"Not on the resume: {', '.join(missing)}"))
+    for entry, role in enumerate(resume.roles):
+        title = f"{role.title} at {role.company}" if role.company else role.title
+        console.print(Text(f"{title}: {_kept(resume, entry)} of {len(role.bullets)} bullets"))
+    for entry, project in enumerate(resume.projects, start=len(resume.roles)):
+        if _kept(resume, entry):
+            console.print(Text(f"Project {project.name}: {_kept(resume, entry)} of {len(project.bullets)} bullets"))
+    used = tailor.lines(tailor.blocks(resume))
+    if used > max_lines:
+        console.print(f"About {used} lines, more than the {max_lines} of one page. "
+                      f"Shorten some bullets in {path.name}.")
+    else:
+        console.print(f"About {used} of {max_lines} lines")
+
+
+def _kept(resume: tailor.Resume, entry: int) -> int:
+    return sum(pick.entry == entry for pick in resume.picks)

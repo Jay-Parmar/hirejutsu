@@ -223,6 +223,13 @@ def skill_groups(bank: Bank, want: Wanted) -> dict[str, list[str]]:
     return {group: sorted(skills, key=lambda skill: _key(skill) not in asked) for group, skills in bank.skills.items()}
 
 
+def matched(resume: Resume) -> list[str]:
+    """The job's skills that the resume shows in its summary, skills or bullets. Tags count too."""
+    text = "\n".join([resume.summary, *(", ".join(skills) for skills in resume.skills.values()),
+                      *(_text(pick.bullet) for pick in resume.picks)])
+    return shown(text, resume.wanted)
+
+
 def shown(text: str, want: Wanted) -> list[str]:
     """The job's skills that text names."""
     return [skill for skill, spelled in want.skills.items() if shows(text, spelled)]
