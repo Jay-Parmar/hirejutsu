@@ -275,3 +275,11 @@ referrals:
   search_key_env: TAVILY_API_KEY
   # Most companies to search in one run.
   max_searches: 5
+
+# The day's to-do list and the follow-ups on what you sent, for "hirejutsu followups".
+followups:
+  # Working days after you apply, email someone or ask for a referral until a follow-up is due.
+  # Saturday and Sunday do not count.
+  after_days: 6
+  # Days after you apply until an application with no answer is noted as no reply.
+  no_reply_days: 21

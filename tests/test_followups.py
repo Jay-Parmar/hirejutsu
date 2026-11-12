@@ -2,10 +2,11 @@ import html
 from datetime import date, datetime, timezone
 
 import pytest
+import yaml
 
 from hirejutsu import outreach
 from hirejutsu.applicant import Applicant
-from hirejutsu.config import Config
+from hirejutsu.config import Config, template
 from hirejutsu.contacts import Contact
 from hirejutsu.followups import (
     FOLLOWUPS_DEFAULTS, Due, Followup, Step, Todo, draft, due_date, found_addresses, html_page, make_todo, markdown,
@@ -434,3 +435,7 @@ def test_the_today_part_names_at_most_three_of_each():
 
 def test_the_today_part_is_empty_with_nothing_to_do():
     assert today_lines(Todo([], [], [], [])) == []
+
+
+def test_starter_config_has_the_followups_defaults():
+    assert yaml.safe_load(template())["followups"] == FOLLOWUPS_DEFAULTS
