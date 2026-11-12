@@ -45,6 +45,14 @@ class Fit:
     missing: list[tuple[str, str]] = field(default_factory=list)
 
 
+def fits(job: Job, resumes: dict[Path, str], skills: list[str]) -> list[Fit]:
+    """How each resume, given as text by path, fits the job, best first."""
+    asked = job_skills(job, skills)
+    found = [resume_fit(path, text, job, asked) for path, text in resumes.items()]
+    # A tie keeps the order of resumes, so your resume comes before a version that fits as well.
+    return sorted(found, key=lambda fit: fit.score, reverse=True)
+
+
 def resume_fit(path: Path, text: str, job: Job, asked: list[tuple[str, str]]) -> Fit:
     """How a resume fits a job, given the skills the job names with the part of the post each is in."""
     lines = [BULLET.sub("", line.strip()) for line in text.splitlines()]

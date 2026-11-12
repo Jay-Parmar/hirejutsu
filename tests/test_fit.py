@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from hirejutsu.fit import SHOWN, job_skills, resume_fit
+from hirejutsu.fit import SHOWN, fits, job_skills, resume_fit
 from hirejutsu.models import Job
 
 RESUME = "Asha Rao\nSkills: Python, Django\n- Built APIs in python with Postgres on AWS\n"
@@ -86,3 +86,9 @@ def test_closer_words_decide_between_resumes_that_show_the_same_skills():
     close = resume_fit(Path("a.txt"), "Python payment services for banks", posting, asked)
     far = resume_fit(Path("b.txt"), "Python games for kids", posting, asked)
     assert close.score > far.score
+
+
+def test_resumes_are_ranked_best_first_and_a_tie_keeps_their_order():
+    resumes = {Path("resume.txt"): "Python", Path("backend.txt"): "Python and Kubernetes", Path("copy.txt"): "Python"}
+    ranked = fits(job("Requirements:\n- Python\n- Kubernetes"), resumes, [])
+    assert [fit.path.name for fit in ranked] == ["backend.txt", "resume.txt", "copy.txt"]
