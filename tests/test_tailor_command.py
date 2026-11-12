@@ -1,0 +1,96 @@
+from datetime import datetime, timezone
+
+import pytest
+
+from hirejutsu.cli import main
+from hirejutsu.models import Job, Match
+from hirejutsu.store import Store
+
+BANK = """
+summaries:
+  - Backend engineer who builds payment APIs in Python.
+skills:
+  Languages: [Go, Python]
+work:
+  - title: Senior Engineer
+    company: Globex
+    start: 2021-04
+    end:
+    bullets:
+      - Built payment APIs in Python and Django.
+      - Ran the book club.
+"""
+ACME = Job("greenhouse", "1", "Backend Engineer", "Acme", "https://acme.com/jobs/1", description="Python and Django.")
+INITECH = Job("lever", "2", "Platform Engineer", "Initech", "https://jobs.lever.co/initech/2", description="Go")
+
+
+@pytest.fixture
+def home(tmp_path):
+    (tmp_path / "resume.txt").write_text("Backend Engineer, Globex, 2018 - 2024\nPython developer", encoding="utf-8")
+    (tmp_path / "config.yaml").write_text("resume: resume.txt\n", encoding="utf-8")
+    (tmp_path / "applicant.yaml").write_text("first_name: Asha\nlast_name: Rao\nemail: asha@example.com\n",
+                                             encoding="utf-8")
+    (tmp_path / "resume.yaml").write_text(BANK, encoding="utf-8")
+    with Store(tmp_path / "hirejutsu.db") as store:
+        store.upsert_jobs([ACME, INITECH], datetime.now(timezone.utc))
+    return tmp_path
+
+
+def run(home, *args):
+    return main(["--home", str(home), "tailor", *args])
+
+
+def today():
+    return datetime.now().astimezone().date().isoformat()
+
+
+def test_tailor_writes_a_resume_and_cover_note_for_a_saved_job(home, capsys):
+    assert run(home, "1") == 0
+    folder = home / "tailored"
+    names = [f"Asha_Rao_Resume_Acme_{today()}.docx", f"Asha_Rao_Resume_Acme_{today()}.md",
+             f"Asha_Rao_Cover_Note_Acme_{today()}.txt", f"Asha_Rao_Cover_Note_Acme_{today()}.docx"]
+    assert sorted(path.name for path in folder.iterdir()) == sorted(names)
+    out = capsys.readouterr().out
+    assert all(f"Saved {folder / name}" in out for name in names)
+    resume = (folder / names[1]).read_text(encoding="utf-8")
+    assert resume.startswith("# Asha Rao\n\nasha@example.com\n")
+    assert "- Built payment APIs in Python and Django.\n" in resume
+    note = (folder / names[2]).read_text(encoding="utf-8")
+    assert "I would like to apply for the Backend Engineer role at Acme. I have 6 years of experience." in note
+
+
+def test_tailor_takes_todays_pick_numbers(home):
+    with Store(home / "hirejutsu.db") as store:
+        store.record_picks(datetime.now().astimezone().date(), [Match(store.get_job(2), 0.5, [])])
+    assert run(home, "-t", "1") == 0
+    assert (home / "tailored" / f"Asha_Rao_Resume_Initech_{today()}.docx").exists()
+
+
+def test_tailor_needs_a_job(home, capsys):
+    assert run(home) == 1
+    assert "hirejutsu tailor 42" in capsys.readouterr().out
+
+
+def test_tailor_without_a_bank_says_where_it_goes(home, capsys):
+    (home / "resume.yaml").unlink()
+    assert run(home, "1") == 1
+    assert f"No bullets at {home / 'resume.yaml'}" in capsys.readouterr().out
+
+
+def test_an_unknown_job_is_reported(home, capsys):
+    assert run(home, "99") == 1
+    assert "No job with id 99" in capsys.readouterr().out
+    assert not (home / "tailored").exists()
+
+
+def test_a_missing_name_is_pointed_out(home, capsys):
+    (home / "applicant.yaml").unlink()
+    assert run(home, "1") == 0
+    assert "hirejutsu applicant --edit" in capsys.readouterr().out
+    assert (home / "tailored" / f"Resume_Acme_{today()}.docx").exists()
+
+
+def test_a_mistake_in_the_bank_is_an_error(home, capsys):
+    (home / "resume.yaml").write_text("work: Acme\n", encoding="utf-8")
+    assert run(home, "1") == 2
+    assert "'work' in" in capsys.readouterr().out
