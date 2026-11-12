@@ -50,3 +50,14 @@ def test_applying_again_after_a_rejection_needs_a_follow_up():
     assert followups_in(("applied", at(2), ""), ("rejected", at(3), ""), ("applied", at(4), "")) == [
         Followup("applied", at(4)),
     ]
+
+
+@pytest.mark.parametrize("status", ["new", "saved"])
+def test_taking_a_job_back_drops_only_its_application(status):
+    assert followups_in(
+        ("applied", at(2), ""), (None, at(3), "Asked Priya Sharma for a referral"), (status, at(4), ""),
+    ) == [Followup("asked", at(3), "Priya Sharma")]
+
+
+def test_applying_twice_waits_from_the_second_time():
+    assert followups_in(("applied", at(2), ""), ("applied", at(5), "")) == [Followup("applied", at(5))]

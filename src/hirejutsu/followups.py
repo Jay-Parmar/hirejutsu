@@ -37,8 +37,11 @@ def open_followups(history: list) -> list[Followup]:
         ask = ASKED.fullmatch(note)
         if status in MOVED_ON:
             found = []
-        elif status == "applied":
-            found.append(Followup("applied", at))
+        elif status:
+            # Applying again starts the wait over, and taking a job back to new or saved drops the application.
+            found = [item for item in found if item.kind != "applied"]
+            if status == "applied":
+                found.append(Followup("applied", at))
         elif note.startswith(EMAILED):
             found.append(Followup("emailed", at, note[len(EMAILED):]))
         elif ask:
