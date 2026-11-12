@@ -72,8 +72,12 @@ def add_companies(config: Config, matches: list[Match]) -> list[tuple[Company, J
     """Add the boards that job board picks name to companies.yaml, so later fetches read them. Returns them."""
     if not config.section("direct", DIRECT_DEFAULTS)["add_companies"]:
         return []
-    companies = load_companies(config)
-    known = {company.key for company in companies} | set(read_user(config.home)[1])
+    try:
+        companies = load_companies(config)
+        known = {company.key for company in companies} | set(read_user(config.home)[1])
+    except HirejutsuError:
+        # A broken companies.yaml is left as it is. Picking the jobs warned about it already.
+        return []
     added: dict[str, tuple[Company, Job]] = {}
     for match in matches:
         job = match.job

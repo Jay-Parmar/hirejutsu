@@ -39,3 +39,11 @@ def test_run_adds_the_careers_page_a_job_board_pick_names(home, capsys):
     assert yaml.safe_load((home / "companies.yaml").read_text(encoding="utf-8"))["lever"] == {"acme": "Acme"}
     report = (home / "reports" / f"{date.today().isoformat()}.md").read_text(encoding="utf-8")
     assert "- Apply on Acme's careers page: https://jobs.lever.co/acme" in report
+
+
+def test_run_leaves_a_broken_companies_file_alone(home, capsys):
+    (home / "companies.yaml").write_text("lever: [\n", encoding="utf-8")
+    assert main(["--home", str(home), "run"]) == 0
+    assert "Added" not in capsys.readouterr().out
+    assert (home / "companies.yaml").read_text(encoding="utf-8") == "lever: [\n"
+    assert (home / "reports" / f"{date.today().isoformat()}.md").exists()
