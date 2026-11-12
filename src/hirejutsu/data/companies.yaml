@@ -444,24 +444,42 @@ workable:
   withings: Withings
   writesonic: Writesonic
 workday:
+  - name: 3M
+    url: https://3m.wd1.myworkdayjobs.com/Search
+  - name: AB InBev
+    url: https://abinbev.wd1.myworkdayjobs.com/ind
+  - name: ABB
+    url: https://abb.wd3.myworkdayjobs.com/External_Career_Page
   - name: Accenture
     url: https://accenture.wd103.myworkdayjobs.com/AccentureCareers
   - name: Adobe
     url: https://adobe.wd5.myworkdayjobs.com/external_experienced
   - name: Ameriprise Financial
     url: https://ameriprise.wd5.myworkdayjobs.com/Ameriprise
+  - name: Amgen
+    url: https://amgen.wd1.myworkdayjobs.com/Careers
   - name: Applied Materials
     url: https://amat.wd1.myworkdayjobs.com/External
+  - name: Aptiv
+    url: https://aptiv.wd5.myworkdayjobs.com/APTIV_CAREERS
   - name: Autodesk
     url: https://autodesk.wd1.myworkdayjobs.com/Ext
+  - name: Baker Hughes
+    url: https://bakerhughes.wd5.myworkdayjobs.com/BakerHughes
   - name: Bank of America
     url: https://ghr.wd1.myworkdayjobs.com/lateral-ba_continuum
   - name: Barclays
     url: https://barclays.wd3.myworkdayjobs.com/External_Career_Site_Barclays
+  - name: BD
+    url: https://bdx.wd1.myworkdayjobs.com/EXTERNAL_CAREER_SITE_INDIA
   - name: Blackbaud
     url: https://blackbaud.wd1.myworkdayjobs.com/ExternalCareers
   - name: BlackRock
     url: https://blackrock.wd1.myworkdayjobs.com/BlackRock_Professional
+  - name: BP
+    url: https://bpinternational.wd3.myworkdayjobs.com/bpCareers
+  - name: Bristol Myers Squibb
+    url: https://bristolmyerssquibb.wd5.myworkdayjobs.com/BMS
   - name: Broadcom
     url: https://broadcom.wd1.myworkdayjobs.com/External_Career
   - name: BrowserStack
@@ -470,8 +488,14 @@ workday:
     url: https://cadence.wd1.myworkdayjobs.com/External_Careers
   - name: Carelon
     url: https://elevancehealth.wd1.myworkdayjobs.com/carelonglobal_in
+  - name: Carrier
+    url: https://carrier.wd5.myworkdayjobs.com/jobs
+  - name: Caterpillar
+    url: https://cat.wd5.myworkdayjobs.com/CaterpillarCareers
   - name: Cencora
     url: https://myhrabc.wd5.myworkdayjobs.com/Global
+  - name: Chevron
+    url: https://chevron.wd5.myworkdayjobs.com/jobs
   - name: Cigna
     url: https://cigna.wd5.myworkdayjobs.com/cignacareers
   - name: Cisco
@@ -486,12 +510,18 @@ workday:
     url: https://crowdstrike.wd5.myworkdayjobs.com/crowdstrikecareers
   - name: Deutsche Bank
     url: https://db.wd3.myworkdayjobs.com/DBWebsite
+  - name: Diageo
+    url: https://diageo.wd3.myworkdayjobs.com/Diageo_Careers
   - name: Disney
     url: https://disney.wd5.myworkdayjobs.com/disneycareerdc
   - name: DWS
     url: https://db.wd3.myworkdayjobs.com/DWSWebsite
   - name: DXC Technology
     url: https://dxctechnology.wd1.myworkdayjobs.com/DXCJobs
+  - name: eBay
+    url: https://ebay.wd5.myworkdayjobs.com/apply
+  - name: Eli Lilly
+    url: https://lilly.wd115.myworkdayjobs.com/LLY
   - name: Equifax
     url: https://equifax.wd5.myworkdayjobs.com/External
   - name: F5
@@ -504,14 +534,24 @@ workday:
     url: https://fractal.wd1.myworkdayjobs.com/careers
   - name: Gartner
     url: https://gartner.wd5.myworkdayjobs.com/EXT
+  - name: GE HealthCare
+    url: https://gehc.wd5.myworkdayjobs.com/GEHC_ExternalSite
+  - name: GE Vernova
+    url: https://gevernova.wd5.myworkdayjobs.com/Vernova_ExternalSite
+  - name: General Mills
+    url: https://genmills.wd1.myworkdayjobs.com/GMI_External_Careers
   - name: Genpact
     url: https://genpact.wd108.myworkdayjobs.com/External_Careers
+  - name: GSK
+    url: https://gsk.wd5.myworkdayjobs.com/GSKCareers
   - name: Guidewire
     url: https://guidewire.wd5.myworkdayjobs.com/external
   - name: Hewlett Packard Enterprise
     url: https://hpe.wd5.myworkdayjobs.com/jobsathpe
   - name: Hitachi
     url: https://hitachi.wd1.myworkdayjobs.com/hitachi
+  - name: Illumina
+    url: https://illumina.wd1.myworkdayjobs.com/illumina-careers
   - name: Intel
     url: https://intel.wd1.myworkdayjobs.com/external
   - name: Invesco
@@ -536,8 +576,12 @@ workday:
     url: https://nab.wd3.myworkdayjobs.com/nab_careers
   - name: Nasdaq
     url: https://nasdaq.wd1.myworkdayjobs.com/Global_External_Site
+  - name: Nike
+    url: https://nike.wd1.myworkdayjobs.com/nke
   - name: Northern Trust
     url: https://ntrs.wd1.myworkdayjobs.com/northerntrust
+  - name: Novartis
+    url: https://novartis.wd3.myworkdayjobs.com/Novartis_Careers
   - name: NVIDIA
     url: https://nvidia.wd5.myworkdayjobs.com/NVIDIAExternalCareerSite
   - name: NXP
@@ -546,8 +590,12 @@ workday:
     url: https://paloaltonetworks.wd5.myworkdayjobs.com/panwexternalcareers
   - name: PayPal
     url: https://paypal.wd1.myworkdayjobs.com/jobs
+  - name: Philips
+    url: https://philips.wd3.myworkdayjobs.com/jobs-and-careers
   - name: Postman
     url: https://postman.wd108.myworkdayjobs.com/careers
+  - name: Priceline
+    url: https://priceline.wd1.myworkdayjobs.com/Priceline
   - name: PTC
     url: https://ptc.wd1.myworkdayjobs.com/PTC
   - name: PwC
@@ -556,6 +604,10 @@ workday:
     url: https://rakuten.wd1.myworkdayjobs.com/RakutenSymphony
   - name: RingCentral
     url: https://ringcentral.wd1.myworkdayjobs.com/RingCentral_Careers
+  - name: Roche
+    url: https://roche.wd3.myworkdayjobs.com/roche-ext
+  - name: Rolls-Royce
+    url: https://rollsroyce.wd3.myworkdayjobs.com/professional
   - name: S&P Global
     url: https://spgi.wd5.myworkdayjobs.com/SPGI_Careers
   - name: Salesforce
@@ -564,14 +616,20 @@ workday:
     url: https://sprinklr.wd1.myworkdayjobs.com/careers
   - name: State Street
     url: https://statestreet.wd1.myworkdayjobs.com/Global
+  - name: Takeda
+    url: https://takeda.wd502.myworkdayjobs.com/External
   - name: Target
     url: https://target.wd5.myworkdayjobs.com/targetcareers
+  - name: Thermo Fisher Scientific
+    url: https://thermofisher.wd5.myworkdayjobs.com/ThermoFisherCareers
   - name: TransUnion
     url: https://transunion.wd5.myworkdayjobs.com/TransUnion
   - name: Trimble
     url: https://trimble.wd1.myworkdayjobs.com/TrimbleCareers
   - name: Visa
     url: https://visa.wd5.myworkdayjobs.com/Visa
+  - name: Walmart
+    url: https://walmart.wd504.myworkdayjobs.com/WalmartExternal
   - name: Wells Fargo
     url: https://wf.wd1.myworkdayjobs.com/WellsFargoJobs
   - name: Wolters Kluwer
