@@ -7,8 +7,8 @@ shows you the 10 best each day. Everything stays on your computer, and it never 
 anywhere for you. On Workday career sites it can type your details into the application form in a
 browser window you control, and you sign in and submit.
 
-- 448 company career pages on Greenhouse, Lever, Ashby, Workday and 7 more applicant tracking
-  systems, plus any company you add
+- 595 company career pages on Greenhouse, Lever, Ashby, Workday and 10 more applicant tracking
+  systems, many of them hiring in India, plus any company you add
 - 9 remote job boards and Hacker News "Who is hiring?"
 - Optional: LinkedIn, Indeed, Naukri, Glassdoor and ZipRecruiter
 - Points picks from job boards to the company's own careers page, where applications get read
