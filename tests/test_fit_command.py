@@ -1,3 +1,4 @@
+import re
 from datetime import datetime, timezone
 
 import pytest
@@ -42,6 +43,21 @@ def test_fit_lists_what_the_job_asks_for_that_your_resume_doesnt_show(home, caps
     assert fit(home, "1") == 0
     out = capsys.readouterr().out
     assert "The job asks for these and your resume doesn't show them\n  Kubernetes (required)\n  Rust (nice to have)\n" in out
+
+
+def test_fit_gives_how_well_your_resume_fits(home, capsys):
+    fit(home, "1")
+    assert re.search(r"\nResume: resume.txt, fit \d\.\d\d\n", capsys.readouterr().out)
+
+
+def test_fit_names_the_resume_version_that_fits_best(home, capsys):
+    (home / "data.txt").write_text("Data Engineer\nSpark and SQL", encoding="utf-8")
+    (home / "platform.txt").write_text("Python, Kubernetes and PostgreSQL on AWS", encoding="utf-8")
+    (home / "config.yaml").write_text("resume: resume.txt\nresumes: [data.txt, platform.txt]\n", encoding="utf-8")
+    assert fit(home, "1") == 0
+    out = capsys.readouterr().out
+    assert re.search(r"\nBest resume: platform.txt, fit \d\.\d\d \(resume.txt \d\.\d\d, data.txt \d\.\d\d\)\n", out)
+    assert "  Kubernetes: Python, Kubernetes and PostgreSQL on AWS\n" in out
 
 
 def test_fit_gives_the_years_the_job_asks_and_yours(home, capsys):

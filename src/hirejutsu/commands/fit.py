@@ -5,7 +5,7 @@ from datetime import datetime
 from rich.text import Text
 
 from ..daily import candidates, ranking_settings
-from ..fit import OTHER, fits, resume_texts
+from ..fit import OTHER, Fit, fits, resume_texts
 from ..models import Job
 from ..ranking import CLOSE_TITLE, _years_asked, breakdown
 from ..resume import load_profile
@@ -21,9 +21,11 @@ def register(sub) -> None:
 def fit(app, args) -> int:
     job = find_job(app.store, args.ids[0], todays_picks(app.store) if args.today else None)
     profile = load_profile(app.config)
-    best = fits(job, resume_texts(app.config, profile), profile.skills)[0]
+    ranked = fits(job, resume_texts(app.config, profile), profile.skills)
+    best = ranked[0]
     console = app.console
     console.print(Text(f"{job.title} at {job.company} (id {job.id})"))
+    console.print(Text(resume_line(ranked)))
     if best.shown:
         console.print("Skills your resume shows")
         for skill, line in best.shown:
@@ -41,6 +43,15 @@ def fit(app, args) -> int:
     title = breakdown(job, candidates(app.store, now), profile, ranking_settings(app.config), now).parts["title"]
     console.print(Text(title_line(title, profile.titles)))
     return 0
+
+
+def resume_line(ranked: list[Fit]) -> str:
+    """Like "Best resume: backend.pdf, fit 0.78 (resume.pdf 0.70)", or how your one resume fits."""
+    best, *others = ranked
+    if not others:
+        return f"Resume: {best.path.name}, fit {best.score:.2f}"
+    rest = ", ".join(f"{other.path.name} {other.score:.2f}" for other in others)
+    return f"Best resume: {best.path.name}, fit {best.score:.2f} ({rest})"
 
 
 def years_line(job: Job, years: float | None) -> str:
