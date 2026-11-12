@@ -15,7 +15,9 @@ greenhouse:
   andurilindustries: Anduril Industries
   anthropic: Anthropic
   apolloio: Apollo.io
+  appian: Appian
   applovin: AppLovin
+  arcesiumllc: Arcesium
   arizeai: Arize AI
   asana: Asana
   assemblyai: AssemblyAI
@@ -37,10 +39,12 @@ greenhouse:
   cloudflare: Cloudflare
   cockroachlabs: Cockroach Labs
   coinbase: Coinbase
+  commvault: Commvault
   contentful: Contentful
   coreweave: CoreWeave
   couchbaseinc: Couchbase
   coupang: Coupang
+  coursera: Coursera
   cresta: Cresta
   cribl: Cribl
   customerio: Customer.io
@@ -73,6 +77,7 @@ greenhouse:
   gravitonresearchcapital: Graviton Research Capital
   groww: Groww
   gusto: Gusto
+  hackerrank: HackerRank
   harnessinc: Harness
   hellofresh: HelloFresh
   helsing: Helsing
@@ -87,6 +92,7 @@ greenhouse:
   janestreet: Jane Street
   jfrog: JFrog
   jumptrading: Jump Trading
+  stage: KKR
   klaviyo: Klaviyo
   lightningai: Lightning AI
   lucidmotors: Lucid Motors
@@ -100,6 +106,7 @@ greenhouse:
   mozilla: Mozilla
   n26: N26
   tripactions: Navan
+  netradyne: Netradyne
   neuralink: Neuralink
   newrelic: New Relic
   observeai: Observe.AI
@@ -130,6 +137,7 @@ greenhouse:
   smartsheet: Smartsheet
   snorkelai: Snorkel AI
   sofi: SoFi
+  solarwinds: SolarWinds
   sourcegraph91: Sourcegraph
   spacex: SpaceX
   speechmatics: Speechmatics
@@ -144,6 +152,7 @@ greenhouse:
   thoughtworks: Thoughtworks
   toast: Toast
   togetherai: Together AI
+  towerresearchcapital: Tower Research Capital
   traderepublicbank: Trade Republic
   truecaller: Truecaller
   turing: Turing
@@ -213,6 +222,7 @@ lever:
   netomi: Netomi
   neuron7: Neuron 7
   ninjavan: Ninja Van
+  nium: Nium
   octoenergy: Octopus Energy
   outreach: Outreach
   pattern: Pattern
@@ -286,6 +296,7 @@ ashby:
   gorgias: Gorgias
   hackerone: HackerOne
   harvey: Harvey
+  headout: Headout
   helpscout: Help Scout
   hippocratic ai: Hippocratic AI
   incident: incident.io
@@ -335,6 +346,7 @@ ashby:
   suno: Suno
   supabase: Supabase
   synthesia: Synthesia
+  tekion: Tekion
   goteleport: Teleport
   temporal: Temporal
   uniswap: Uniswap Labs
@@ -359,6 +371,8 @@ smartrecruiters:
   experian: Experian
   freshworks: Freshworks
   grab: Grab
+  HMGroup: H&M
+  Intuit2: Intuit
   ixigo: ixigo
   Jitterbit: Jitterbit
   LinkedIn3: LinkedIn
@@ -367,15 +381,18 @@ smartrecruiters:
   nagarro1: Nagarro
   NielsenIQ: NielsenIQ
   qadinc: QAD
+  RenesasElectronics: Renesas
   servicenow: ServiceNow
   SopraSteria1: Sopra Steria
   Sutherland: Sutherland
   swiggy: Swiggy
   Ubisoft2: Ubisoft
   version1: Version 1
+  Wabtec: Wabtec
   westerndigital: Western Digital
   Wise: Wise
   Wix2: Wix
+  WNSGlobalServices144: WNS
 recruitee:
   acturis: Acturis
   addepto: Addepto
@@ -401,6 +418,7 @@ recruitee:
   transperfect: TransPerfect
   trustedshops: Trusted Shops
 workable:
+  apna: Apna
   base-com: Base.com
   caddi: CADDi
   control-risks-6: Control Risks
@@ -416,6 +434,7 @@ workable:
   innovaccer-analytics: Innovaccer
   kahoot: Kahoot!
   landytech: Landytech
+  leena-ai: Leena AI
   mercari: Mercari
   mercari-india: Mercari India
   origin-10x: Origin
