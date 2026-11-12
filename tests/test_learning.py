@@ -1,8 +1,10 @@
 from datetime import datetime, timedelta, timezone
 
 import pytest
+import yaml
 
 from hirejutsu.companies import ATSES
+from hirejutsu.config import template
 from hirejutsu.learning import (
     LEARNING_DEFAULTS,
     Application,
@@ -255,3 +257,7 @@ def test_jobs_from_the_better_channel_gain_the_boost():
     moved = Lessons(LEARNING_DEFAULTS, better=("job board", reason)).rerank(matches)
     assert [(match.job.external_id, match.score) for match in moved] == [("b", 0.63), ("a", 0.6)]
     assert moved[0].reasons == [reason, "Remote"]
+
+
+def test_the_starter_config_has_the_learning_defaults():
+    assert yaml.safe_load(template())["learning"] == LEARNING_DEFAULTS

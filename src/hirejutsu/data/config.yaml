@@ -155,6 +155,19 @@ ranking:
   # Currency of min_salary, like INR or USD. Salaries in other currencies are kept.
   salary_currency: ""
 
+# Learning from your applications. Once there are enough of them, they move the picks a little.
+# "hirejutsu stats" shows the answer rates behind it.
+learning:
+  enabled: true
+  # A company that answered none of your applications, when at least min_ignored of them are
+  # wait_days old, loses penalty from its jobs' scores.
+  min_ignored: 3
+  wait_days: 30
+  penalty: 0.1
+  # When career pages or job boards answer at least twice as often as the other, with 10 or more
+  # applications to each, their jobs gain boost.
+  boost: 0.05
+
 # AI second opinion, off by default. When on, your resume and the job details go to the provider.
 ai:
   enabled: false
