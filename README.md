@@ -222,6 +222,9 @@ boxes or images, which applicant tracking systems read well. The cover note name
 your years of experience and two or three of the chosen bullets as you wrote them, in about 150
 words.
 
+`tailor.bank` in the config moves `resume.yaml` elsewhere. `hirejutsu doctor` counts the jobs and
+bullets in it and points out mistakes, like a bullet with a colon that needs quotes.
+
 ## Workday forms
 
 `hirejutsu workday <job link>` fills a Workday job application with your applicant details, so you
