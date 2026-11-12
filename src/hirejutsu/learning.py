@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from .companies import ATSES
+from .config import Config
 from .models import Job, Match
 from .outreach import EMAILED
 from .referrals import ASKED, company_key
@@ -204,6 +205,13 @@ class Lessons:
             return match
         score = min(1.0, max(0.0, match.score + change))
         return Match(match.job, round(score, 3), [*reasons, *match.reasons])
+
+
+def load_lessons(store: Store, config: Config, now: datetime) -> Lessons:
+    """What your applications so far say about the picks."""
+    settings = config.section("learning", LEARNING_DEFAULTS)
+    applications = load_applications(store)
+    return Lessons(settings, ignored_companies(applications, settings, now), better_channel(applications))
 
 
 def ignored_companies(applications: list[Application], settings: dict, now: datetime) -> dict[str, int]:
