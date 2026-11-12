@@ -16,6 +16,7 @@ from .ranking import rank
 
 log = logging.getLogger(__name__)
 
+DIRECT_DEFAULTS = {"add_companies": True}
 # Sites that list other companies' jobs. Hacker News is not one, as companies post their own jobs there.
 JOB_BOARDS = (
     "linkedin", "indeed", "naukri", "glassdoor", "ziprecruiter",
@@ -69,6 +70,8 @@ def careers_reason(job: Job, board: Company) -> str:
 
 def add_companies(config: Config, matches: list[Match]) -> list[tuple[Company, Job]]:
     """Add the boards that job board picks name to companies.yaml, so later fetches read them. Returns them."""
+    if not config.section("direct", DIRECT_DEFAULTS)["add_companies"]:
+        return []
     companies = load_companies(config)
     known = {company.key for company in companies} | set(read_user(config.home)[1])
     added: dict[str, tuple[Company, Job]] = {}

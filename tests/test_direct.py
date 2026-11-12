@@ -121,6 +121,12 @@ def test_a_board_a_job_board_pick_names_is_added_to_your_companies(tmp_path):
     assert read_user(tmp_path) == ([Company("lever", "acme", "Acme")], [])
 
 
+def test_no_board_is_added_with_add_companies_off(tmp_path):
+    pick = Match(job("linkedin", url="https://jobs.lever.co/acme/1"), 0.8)
+    assert add_companies(Config({"direct": {"add_companies": False}}, tmp_path), [pick]) == []
+    assert not (tmp_path / "companies.yaml").exists()
+
+
 def test_a_board_from_a_pick_without_a_company_name_is_named_after_the_board(tmp_path):
     pick = Match(job("indeed", company="", url="https://jobs.lever.co/acme/1"), 0.8)
     assert add_companies(Config({}, tmp_path), [pick]) == [(Company("lever", "acme", "acme"), pick.job)]
