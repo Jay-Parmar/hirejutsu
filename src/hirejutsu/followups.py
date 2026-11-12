@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
 from .models import Job, Match
-from .outreach import EMAILED
+from .outreach import EMAILED, role
 from .referrals import ASKED, Network, Referrer, asked
 from .store import Store
 
@@ -137,3 +137,34 @@ def no_reply(found: list[Followup], settings: dict, today: date) -> bool:
     nudged = application.done.astimezone().date() if application.done else due_date(application, after_days)
     return (today >= application.at.astimezone().date() + timedelta(days=settings["no_reply_days"])
             and today >= working_days_after(nudged, after_days))
+
+
+def day_text(at: datetime) -> str:
+    """The day in your time zone, like "3 November"."""
+    day = at.astimezone()
+    return f"{day.day} {day:%B}"
+
+
+def message(job: Job, followup: Followup, name: str) -> str:
+    """A short, friendly nudge about what you sent, signed with your name."""
+    day = day_text(followup.at)
+    if followup.kind == "asked":
+        greeting = f"Hi {followup.who.split()[0]},"
+        lines = [
+            f"I am following up on my message of {day} about the {role(job)} at {job.company} ({job.url}).",
+            "Would you be open to referring me? I would be happy to send you my resume.",
+            "No worries at all if now is not a good time.",
+        ]
+    else:
+        greeting = f"Hi {job.company} team,"
+        if followup.kind == "emailed":
+            first = f"I wrote to you on {day} about the {role(job)} at {job.company} ({job.url})."
+        else:
+            first = f"I applied for the {role(job)} at {job.company} on {day} ({job.url})."
+        lines = [
+            first,
+            "I am still very interested and would be glad to tell you more about my experience.",
+            "Could you let me know where things stand?",
+        ]
+    sign_off = f"Thanks,\n{name}" if name else "Thanks,"
+    return f"{greeting}\n\n" + "\n".join(lines) + f"\n\n{sign_off}"

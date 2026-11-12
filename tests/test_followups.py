@@ -2,13 +2,16 @@ from datetime import date, datetime, timezone
 
 import pytest
 
-from hirejutsu.followups import FOLLOWUPS_DEFAULTS, Followup, due_date, make_todo, open_followups, working_days_after
+from hirejutsu.followups import (
+    FOLLOWUPS_DEFAULTS, Followup, due_date, make_todo, message, open_followups, working_days_after,
+)
 from hirejutsu.models import Job, Match
 from hirejutsu.referrals import Network, Referrer
 from hirejutsu.store import Store
 
 PRIYA = Referrer("Priya Sharma", "Razorpay", "SDE 2", "https://www.linkedin.com/in/priya")
 RAHUL = Referrer("Rahul Verma", "Razorpay")
+ACME = Job("greenhouse", "1", "Backend Engineer", "Acme", "https://acme.com/jobs/1", id=12)
 
 
 def at(day, hour=10):
@@ -201,3 +204,45 @@ def test_the_to_do_list_ends_with_applications_that_went_to_no_reply_today(store
     assert [stored.id for stored in todo(store, at(23)).quiet] == [1]
     assert [stored.id for stored in todo(store, at(23, 18)).quiet] == [1]
     assert todo(store, at(24)).quiet == []
+
+
+def test_the_follow_up_to_an_email_says_when_you_wrote():
+    assert message(ACME, Followup("emailed", at(3), "jobs@acme.com"), "Asha Rao") == (
+        "Hi Acme team,\n"
+        "\n"
+        "I wrote to you on 3 November about the Backend Engineer role at Acme (https://acme.com/jobs/1).\n"
+        "I am still very interested and would be glad to tell you more about my experience.\n"
+        "Could you let me know where things stand?\n"
+        "\n"
+        "Thanks,\n"
+        "Asha Rao"
+    )
+
+
+def test_the_follow_up_to_a_referral_ask_greets_the_person_you_asked():
+    assert message(ACME, Followup("asked", at(3), "Priya Sharma"), "Asha Rao") == (
+        "Hi Priya,\n"
+        "\n"
+        "I am following up on my message of 3 November about the Backend Engineer role at Acme "
+        "(https://acme.com/jobs/1).\n"
+        "Would you be open to referring me? I would be happy to send you my resume.\n"
+        "No worries at all if now is not a good time.\n"
+        "\n"
+        "Thanks,\n"
+        "Asha Rao"
+    )
+
+
+def test_the_follow_up_to_an_application_says_when_you_applied():
+    text = message(ACME, Followup("applied", at(3)), "")
+    assert text.startswith("Hi Acme team,\n\nI applied for the Backend Engineer role at Acme on 3 November "
+                           "(https://acme.com/jobs/1).\n")
+    assert text.endswith("Could you let me know where things stand?\n\nThanks,")
+
+
+@pytest.mark.parametrize("kind, who", [("applied", ""), ("emailed", "jobs@acme.com"), ("asked", "Priya Sharma")])
+def test_follow_ups_are_three_short_lines_without_dashes(kind, who):
+    text = message(ACME, Followup(kind, at(3), who), "Asha Rao")
+    assert len(text.split("\n\n")[1].splitlines()) == 3
+    assert "-" not in text
+    assert text.isascii()
