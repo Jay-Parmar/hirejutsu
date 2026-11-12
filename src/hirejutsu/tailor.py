@@ -7,7 +7,7 @@ import re
 import textwrap
 from collections import Counter
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime, timezone
 from functools import cache
 from itertools import count
 from pathlib import Path
@@ -355,11 +355,11 @@ def markdown(blocks: list[Block]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def write_docx(blocks: list[Block], path: Path) -> None:
+def write_docx(blocks: list[Block], path: Path, author: str) -> None:
     """Save the resume as a Word file of one plain column, without tables, text boxes or images."""
     from docx.shared import Pt
 
-    document = new_document()
+    document = new_document(author)
     for block in blocks:
         if block.kind == "heading":
             document.add_paragraph(block.text, style="Heading 1")
@@ -379,13 +379,17 @@ def write_docx(blocks: list[Block], path: Path) -> None:
     document.save(str(path))
 
 
-def new_document():
+def new_document(author: str):
     """An empty A4 Word document in 10.5pt Calibri, with small black headings."""
     # Imported here, as in resume.py, so that commands which write no Word file start faster.
     from docx import Document
     from docx.shared import Cm, Pt, RGBColor
 
     document = Document()
+    # The file python-docx starts from says python-docx made it in 2013.
+    properties = document.core_properties
+    properties.author, properties.comments = author, ""
+    properties.created = properties.modified = datetime.now(timezone.utc)
     section = document.sections[0]
     section.page_width, section.page_height = Cm(21), Cm(29.7)
     section.top_margin = section.bottom_margin = section.left_margin = section.right_margin = Cm(1.8)
@@ -428,9 +432,9 @@ def _note(resume: Resume, picks: list[Pick], years: float | None) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
-def write_note_docx(note: str, path: Path) -> None:
+def write_note_docx(note: str, path: Path, author: str) -> None:
     """Save the cover note as a Word file, with its bullets as a list."""
-    document = new_document()
+    document = new_document(author)
     for line in note.rstrip("\n").split("\n"):
         if line.startswith("- "):
             document.add_paragraph(line[2:], style="List Bullet")
@@ -445,10 +449,10 @@ def save(resume: Resume, note: str, config: Config, day: date) -> list[Path]:
     folder.mkdir(parents=True, exist_ok=True)
     paths = new_paths(folder, resume.applicant, resume.job.company, day)
     layout = blocks(resume)
-    write_docx(layout, paths[0])
+    write_docx(layout, paths[0], resume.applicant.name)
     paths[1].write_text(markdown(layout), encoding="utf-8")
     paths[2].write_text(note, encoding="utf-8")
-    write_note_docx(note, paths[3])
+    write_note_docx(note, paths[3], resume.applicant.name)
     return paths
 
 

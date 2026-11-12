@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime, timezone
 
 from docx import Document
 
@@ -29,7 +29,7 @@ JOB = Job("greenhouse", "1", "Backend Engineer", "Acme", "https://acme.com/jobs/
 def write_resume(tmp_path):
     path = tmp_path / "resume.docx"
     blocks = tailor.blocks(tailor.resume_for(JOB, BANK, ASHA, 100))
-    tailor.write_docx(blocks, path)
+    tailor.write_docx(blocks, path, ASHA.name)
     return path, blocks
 
 
@@ -145,3 +145,11 @@ def test_spaces_and_punctuation_in_names_become_underscores(tmp_path):
     job = Job("lever", "2", "Developer", "Acme, Inc. / India", "https://acme.com/jobs/2")
     assert save(tmp_path, applicant, job)[0].name == "Jay_Kumar_Parmar_Resume_Acme_Inc_India_2026-11-12.docx"
     assert save(tmp_path, Applicant(), job)[0].name == "Resume_Acme_Inc_India_2026-11-12.docx"
+
+
+def test_the_word_files_say_you_wrote_them_today(tmp_path):
+    paths = save(tmp_path)
+    for path in (paths[0], paths[3]):
+        properties = Document(str(path)).core_properties
+        assert (properties.author, properties.comments) == ("Asha Rao", "")
+        assert properties.created.date() == datetime.now(timezone.utc).date()
