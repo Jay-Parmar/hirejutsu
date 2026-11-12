@@ -251,7 +251,7 @@ notify:
 alerts:
   # Sources a watch reads. Remotive and the big job boards are never read.
   sources: [greenhouse, lever, ashby, smartrecruiters, recruitee, workable, workday, personio, breezy,
-            bamboohr, teamtailor]
+            bamboohr, teamtailor, darwinbox, keka, zohorecruit]
   # Alert on new jobs that score at least this, from 0 to 1. Empty means a job has to score
   # as well as the day's ranking.top-th best job, so it would make your daily picks.
   min_score:
@@ -262,7 +262,7 @@ alerts:
 outreach:
   # Sources whose picks get an email. Job boards are left out, their listings rarely say who to write to.
   sources: [greenhouse, lever, ashby, smartrecruiters, recruitee, workable, workday, personio, breezy,
-            bamboohr, teamtailor, hackernews]
+            bamboohr, teamtailor, darwinbox, keka, zohorecruit, hackernews]
   # One line about you for every email, like "Last year I cut our API response times in half."
   pitch: ""
   # Search for recruiters with a web search API: tavily, or empty for no search.

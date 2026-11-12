@@ -58,5 +58,10 @@ def test_remote_jobs(tmp_path):
     assert job.location == "India"
 
 
+def test_fetch_reads_the_boards_in_the_company_list(tmp_path):
+    jobs = source(tmp_path, fixture("keka.json")).fetch()
+    assert [job.external_id for job in jobs] == ["145340", "127248"]
+
+
 def test_keka_boards_list_every_job():
     assert Keka.complete

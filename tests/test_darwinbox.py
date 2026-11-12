@@ -65,5 +65,10 @@ def test_probe_asks_only_for_the_count(tmp_path):
     assert client.calls[0][3] == {"page": 1, "limit": 1}
 
 
+def test_fetch_reads_the_boards_in_the_company_list(tmp_path):
+    jobs = source(tmp_path, fixture("darwinbox.json")).fetch()
+    assert [job.external_id for job in jobs] == ["a6abe35311d300", "a6a82e6ef896a9"]
+
+
 def test_darwinbox_boards_list_every_job():
     assert Darwinbox.complete

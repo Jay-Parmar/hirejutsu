@@ -34,6 +34,9 @@ CAREERS_PAGES = {
     "breezy": "https://{}.breezy.hr",
     "bamboohr": "https://{}.bamboohr.com/careers",
     "teamtailor": "https://{}.teamtailor.com/jobs",
+    "darwinbox": "https://{}.darwinbox.in/ms/candidatev2/main/careers",
+    "keka": "https://{}.keka.com/careers",
+    "zohorecruit": "https://{}/jobs/Careers",
 }
 
 

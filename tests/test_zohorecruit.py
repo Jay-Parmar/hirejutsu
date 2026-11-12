@@ -38,5 +38,11 @@ def test_company_name_from_the_feed(tmp_path):
     assert jobs(tmp_path, fixture("zohorecruit.xml"), name="")[0].company == "Zoho Corporation"
 
 
+def test_fetch_reads_the_boards_in_the_company_list(tmp_path):
+    config = board_config(tmp_path, "zohorecruit", {"careers.zohorecruit.in": "Zoho"}, search={"max_age_days": 100000})
+    found = ZohoRecruit(config, FakeClient({FEED: fixture("zohorecruit.xml")})).fetch()
+    assert [job.external_id for job in found] == ["193779000024446019", "193779000024445965"]
+
+
 def test_the_feed_may_leave_jobs_out():
     assert not ZohoRecruit.complete
