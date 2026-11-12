@@ -50,14 +50,15 @@ class Message:
     files: list[Path] = field(default_factory=list)
 
 
-def picks_message(matches: list[Match], day: date, files: list[Path], first: int = 1) -> Message:
+def picks_message(matches: list[Match], day: date, files: list[Path], first: int = 1,
+                  todo: list[str] | None = None) -> Message:
     """Picks numbered from first. Above 1 they were added to picks made earlier that day."""
     picks = "pick" if len(matches) == 1 else "picks"
     more = "more " if first > 1 else ""
     return Message(
         subject=f"hirejutsu: {len(matches)} {more}{picks} for {day.isoformat()}",
-        text=picks_text(matches, files, first),
-        html=picks_html(matches, files, first),
+        text=picks_text(matches, files, first, todo),
+        html=picks_html(matches, files, first, todo),
         link=matches[0].job.url if matches else "",
         files=list(files),
     )
@@ -82,17 +83,19 @@ def details(match: Match) -> str:
     return " | ".join(part for part in (where(match), f"score {match.score:.2f}") if part)
 
 
-def picks_text(matches: list[Match], files: list[Path], first: int = 1) -> str:
+def picks_text(matches: list[Match], files: list[Path], first: int = 1, todo: list[str] | None = None) -> str:
     blocks = [
         f"{number}. {match.job.title} at {match.job.company}\n   {details(match)}\n   {match.job.url}"
         for number, match in enumerate(matches, start=first)
     ]
     if files:
         blocks.append("\n".join(f"Report: {path}" for path in files))
+    if todo:
+        blocks.insert(0, "\n".join(["Today:", *todo]))
     return "\n\n".join(blocks)
 
 
-def picks_html(matches: list[Match], files: list[Path], first: int = 1) -> str:
+def picks_html(matches: list[Match], files: list[Path], first: int = 1, todo: list[str] | None = None) -> str:
     items = "".join(
         f'<li style="margin-bottom:12px"><a href="{escape(match.job.url)}" style="color:#1a56db;font-weight:bold">'
         f"{escape(match.job.title)}</a> at {escape(match.job.company)}<br>"
@@ -100,9 +103,11 @@ def picks_html(matches: list[Match], files: list[Path], first: int = 1) -> str:
         for match in matches
     )
     reports = "".join(f'<p style="color:#555555">Report: {escape(str(path))}</p>' for path in files)
+    lines = "".join(f"<li>{escape(line)}</li>" for line in todo or [])
+    today = f'<p style="font-weight:bold">Today</p><ul>{lines}</ul>' if lines else ""
     return (
         '<div style="font-family:Arial,sans-serif;font-size:14px;color:#222222">'
-        f'<ol start="{first}">{items}</ol>{reports}</div>'
+        f'{today}<ol start="{first}">{items}</ol>{reports}</div>'
     )
 
 

@@ -1,6 +1,7 @@
 from datetime import date
 
 from hirejutsu.models import Job, Match
+from hirejutsu.notify import picks_message
 from hirejutsu.report import html_page, markdown
 
 DAY = date(2026, 11, 12)
@@ -42,3 +43,28 @@ def test_the_html_report_escapes_the_today_part():
 def test_the_html_report_has_no_today_part_with_nothing_to_do():
     assert html_page([PICK], DAY, []) == html_page([PICK], DAY)
     assert '<section class="today">' not in html_page([PICK], DAY)
+
+
+def test_the_message_starts_with_the_today_part():
+    message = picks_message([PICK], DAY, [], todo=TODO)
+    assert message.text.startswith(
+        "Today:\n"
+        "Apply to 1 pick: #1\n"
+        "Follow up on 1 job: Data Engineer at Globex\n"
+        "Run hirejutsu followups for the full list.\n\n"
+        "1. Backend Engineer at Acme\n"
+    )
+    assert ('<p style="font-weight:bold">Today</p><ul><li>Apply to 1 pick: #1</li>'
+            "<li>Follow up on 1 job: Data Engineer at Globex</li>") in message.html
+    assert message.html.index("Today") < message.html.index("Backend Engineer")
+
+
+def test_the_message_escapes_the_today_part():
+    message = picks_message([PICK], DAY, [], todo=["Follow up on 1 job: <b>R&D</b> at Acme"])
+    assert "&lt;b&gt;R&amp;D&lt;/b&gt;" in message.html
+
+
+def test_the_message_has_no_today_part_with_nothing_to_do():
+    message = picks_message([PICK], DAY, [], todo=[])
+    assert message.text.startswith("1. Backend Engineer at Acme")
+    assert "Today" not in message.html
