@@ -167,3 +167,17 @@ def test_the_city_the_skipped_jobs_are_in_suggests_the_location_settings():
 @pytest.mark.parametrize("reason", ["salary", "low pay", "pays too little", "ctc too low"])
 def test_salary_reasons_suggest_min_salary(reason):
     assert suggestion(reason, skipped(), RANKING_DEFAULTS) == "check ranking.min_salary"
+
+
+def test_company_reasons_suggest_leaving_out_those_companies():
+    jobs = [job("a", company="Acme, Inc."), job("b", company="Initech"), job("c", company="Initech")]
+    assert suggestion("bad company", jobs, RANKING_DEFAULTS) == "try ranking.exclude_companies: ['Acme, Inc.', Initech]"
+    assert suggestion("initech", skipped(company="Initech Ltd"), RANKING_DEFAULTS) == (
+        "try ranking.exclude_companies: [Initech Ltd]")
+
+
+def test_companies_left_out_already_are_not_suggested_again():
+    jobs = [job("a", company="Acme"), job("b", company="Initech"), job("c", company="Initech")]
+    settings = {**RANKING_DEFAULTS, "exclude_companies": ["initech"]}
+    assert suggestion("bad company", jobs, settings) == "try ranking.exclude_companies: [Acme]"
+    assert suggestion("initech", skipped(company="Initech"), settings) == ""

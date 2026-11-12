@@ -3,8 +3,11 @@
 import re
 from datetime import datetime, timedelta
 
+import yaml
+
 from .models import Job
 from .ranking import RANKING_DEFAULTS, has_term
+from .referrals import same_company
 from .store import Store
 
 # The note that says why you skipped a job, as skipped_note writes it.
@@ -16,6 +19,7 @@ SUGGEST_AFTER = 3
 SENIORITY = re.compile(r"\b(senior|seniority|years|experience)\b")
 PLACE = re.compile(r"\b(onsite|on-site|on site|office|hybrid|relocation|relocate|location|commute|remote)\b")
 SALARY = re.compile(r"\b(salary|pay|pays|paid|ctc|compensation)\b")
+COMPANY = re.compile(r"\b(company|companies|employer)\b")
 
 
 def skipped_note(reason: str) -> str:
@@ -50,6 +54,10 @@ def suggestion(reason: str, jobs: list[Job], ranking: dict) -> str:
         return "check profile.locations and ranking.remote_from"
     if SALARY.search(reason):
         return "check ranking.min_salary"
+    # A reason like "acme" names the company itself.
+    if COMPANY.search(reason) or all(same_company(reason, job.company) for job in jobs):
+        names = dict.fromkeys(job.company for job in jobs if not excluded(job.company, ranking["exclude_companies"]))
+        return f"try ranking.exclude_companies: {flow(names)}" if names else ""
     return ""
 
 
@@ -60,3 +68,13 @@ def years_tip(over: float | None) -> str:
     if over >= 1:
         return f"try ranking.max_years_over: {over - 1:g}"
     return "check profile.years"
+
+
+def excluded(text: str, terms: list[str] | None) -> bool:
+    """True when one of the terms is in text as a whole word, as ranking checks its exclude settings."""
+    return any(has_term(text.lower(), term.lower()) for term in terms or [])
+
+
+def flow(items) -> str:
+    """Items as a YAML list on one line, quoted where needed, to paste into the config."""
+    return yaml.safe_dump(list(items), default_flow_style=True, width=1000).strip()
