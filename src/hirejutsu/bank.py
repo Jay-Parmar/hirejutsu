@@ -8,6 +8,7 @@ import yaml
 
 from .applicant import School, text
 from .errors import ConfigError
+from .resume import DATE_RANGE, TITLE_SEPARATORS, TITLE_WORDS, UNTIL_NOW
 
 SECTIONS = ("summaries", "skills", "work", "projects", "education")
 ROLE_FIELDS = ("title", "company", "location", "start", "end", "bullets")
@@ -180,6 +181,8 @@ def from_resume(resume: str) -> tuple[Bank, list[str]]:
             bank.summaries += _summary_lines(lines)
         elif section == "skills":
             bank.skills.update(_skill_groups(lines))
+        elif section == "work":
+            bank.work += [_role(heading, bullets) for heading, bullets in _entries_of(lines)]
         elif section == "other":
             left += lines
     return bank, left
@@ -226,3 +229,60 @@ def _skill_groups(lines: list[str]) -> dict[str, list[str]]:
     if "" in groups and len(groups) > 1:
         groups["Other"] = groups.pop("")
     return groups
+
+
+def _entries_of(lines: list[str]) -> list[tuple[str, list[str]]]:
+    """The entries of a section as (heading, bullets). A heading can take two lines and a bullet can wrap."""
+    entries: list[list] = [["", []]]
+    for line in lines:
+        heading, bullets = entries[-1]
+        if BULLET.match(line):
+            bullets.append(BULLET.sub("", line))
+        elif bullets and (line[0].islower() or bullets[-1].endswith(",")):
+            # A bullet that went on to the next line.
+            bullets[-1] += " " + line
+        elif _starts_entry(line, heading, bullets):
+            entries.append([line, []])
+        elif bullets or (DATE_RANGE.search(heading) and (line.endswith(".") or len(line.split()) > 8)):
+            # A bullet without a mark, as text taken from a PDF often has.
+            bullets.append(line)
+        else:
+            entries[-1][0] = f"{heading} | {line}" if heading else line
+    return [(heading, bullets) for heading, bullets in entries if heading or bullets]
+
+
+def _starts_entry(line: str, heading: str, bullets: list[str]) -> bool:
+    """True if a line without a bullet mark begins the next job, project or school."""
+    if bullets:
+        return bool(DATE_RANGE.search(line)) or any(_is_title(part) for part in _parts(line))
+    return bool(DATE_RANGE.search(line) and DATE_RANGE.search(heading))
+
+
+def _role(heading: str, bullets: list[str]) -> Role:
+    """A job from a heading like "Senior Engineer | Acme | Pune | Jan 2021 - Present", and its bullets."""
+    start, end, rest = _dates(heading)
+    parts = _parts(rest)
+    title = next((part for part in parts if _is_title(part)), parts[0] if parts else "")
+    others = [part for part in parts if part != title]
+    company = others[0] if others else ""
+    return Role(title, company, ", ".join(others[1:]), start, end, [Bullet(line) for line in bullets])
+
+
+def _dates(heading: str) -> tuple[str, str, str]:
+    """The start and end of the dates in a heading, and the heading without them. An end at present is ""."""
+    found = DATE_RANGE.search(heading)
+    if not found:
+        return "", "", heading
+    end = "" if re.fullmatch(UNTIL_NOW, found.group(2), re.IGNORECASE) else found.group(2)
+    return found.group(1).strip(" ,"), end.strip(" ,"), f"{heading[:found.start()]} | {heading[found.end():]}"
+
+
+def _parts(heading: str) -> list[str]:
+    """The parts of a heading between separators like | , ( and " at "."""
+    return [part.strip() for part in TITLE_SEPARATORS.split(heading) if part.strip()]
+
+
+def _is_title(part: str) -> bool:
+    """True for a short, capitalized part with a job title word, like "Senior Engineer"."""
+    word = TITLE_WORDS.search(part)
+    return bool(word) and word.group()[0].isupper() and part[0].isupper() and len(part.split()) <= 6
