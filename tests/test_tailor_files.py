@@ -1,10 +1,16 @@
+from datetime import date
+
 from docx import Document
 
 from hirejutsu import tailor
 from hirejutsu.applicant import Applicant, School
 from hirejutsu.bank import Bank, Bullet, Project, Role
+from hirejutsu.config import Config
 from hirejutsu.models import Job
 from hirejutsu.resume import read_text
+
+DAY = date(2026, 11, 12)
+NOTE = "Dear Hiring Manager,\n\nHere is some of the work I have done:\n\n- Built payment APIs in Python.\n"
 
 ASHA = Applicant(first_name="Asha", last_name="Rao", email="asha@example.com", address={"city": "Pune"})
 BANK = Bank(
@@ -94,3 +100,48 @@ def test_the_cover_note_keeps_to_about_150_words():
     note = tailor.cover_note(tailor.resume_for(JOB, bank, ASHA, 100), 6)
     assert note.count("\n- ") == 2
     assert len(note.split()) <= 150
+
+
+def save(tmp_path, applicant=ASHA, job=JOB):
+    return tailor.save(tailor.resume_for(job, BANK, applicant, 100), NOTE, Config({}, tmp_path), DAY)
+
+
+def test_the_files_are_named_for_you_the_company_and_the_day(tmp_path):
+    paths = save(tmp_path)
+    assert [path.name for path in paths] == [
+        "Asha_Rao_Resume_Acme_2026-11-12.docx",
+        "Asha_Rao_Resume_Acme_2026-11-12.md",
+        "Asha_Rao_Cover_Note_Acme_2026-11-12.txt",
+        "Asha_Rao_Cover_Note_Acme_2026-11-12.docx",
+    ]
+    assert {path.parent for path in paths} == {tmp_path / "tailored"}
+    assert paths[1].read_text(encoding="utf-8") == tailor.markdown(tailor.blocks(tailor.resume_for(JOB, BANK, ASHA, 100)))
+    assert paths[2].read_text(encoding="utf-8") == NOTE
+    note = Document(str(paths[3]))
+    assert [(paragraph.style.name, paragraph.text) for paragraph in note.paragraphs] == [
+        ("Normal", "Dear Hiring Manager,"),
+        ("Normal", ""),
+        ("Normal", "Here is some of the work I have done:"),
+        ("Normal", ""),
+        ("List Bullet", "Built payment APIs in Python."),
+    ]
+
+
+def test_files_written_before_are_never_overwritten(tmp_path):
+    first = save(tmp_path)
+    first[2].write_text("my edits", encoding="utf-8")
+    assert [path.name for path in save(tmp_path)] == [
+        "Asha_Rao_Resume_Acme_2026-11-12_2.docx",
+        "Asha_Rao_Resume_Acme_2026-11-12_2.md",
+        "Asha_Rao_Cover_Note_Acme_2026-11-12_2.txt",
+        "Asha_Rao_Cover_Note_Acme_2026-11-12_2.docx",
+    ]
+    assert save(tmp_path)[0].name == "Asha_Rao_Resume_Acme_2026-11-12_3.docx"
+    assert first[2].read_text(encoding="utf-8") == "my edits"
+
+
+def test_spaces_and_punctuation_in_names_become_underscores(tmp_path):
+    applicant = Applicant(first_name="Jay Kumar", last_name="Parmar")
+    job = Job("lever", "2", "Developer", "Acme, Inc. / India", "https://acme.com/jobs/2")
+    assert save(tmp_path, applicant, job)[0].name == "Jay_Kumar_Parmar_Resume_Acme_Inc_India_2026-11-12.docx"
+    assert save(tmp_path, Applicant(), job)[0].name == "Resume_Acme_Inc_India_2026-11-12.docx"

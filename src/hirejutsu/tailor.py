@@ -7,12 +7,15 @@ import re
 import textwrap
 from collections import Counter
 from dataclasses import dataclass
+from datetime import date
 from functools import cache
+from itertools import count
 from pathlib import Path
 
 from . import outreach
 from .applicant import Applicant, School
 from .bank import Bank, Bullet, Project, Role
+from .config import Config
 from .models import Job
 from .ranking import STOPWORDS, WORD, has_term
 from .resume import MONTHS, UNTIL_NOW, find_skills, skill_terms, spellings, term_pattern
@@ -29,6 +32,8 @@ TALL = ("name", "heading")
 MARKS = {"name": "# ", "heading": "## ", "entry": "### ", "bullet": "- "}
 # About the most words in a cover note.
 NOTE_WORDS = 150
+# Where the files go, in the data folder.
+FOLDER = "tailored"
 
 
 @dataclass
@@ -399,3 +404,44 @@ def _note(resume: Resume, picks: list[Pick], years: float | None) -> str:
     lines += ["", "I would be glad to talk more about the role. Thank you for your time.", "", "Best regards,",
               resume.applicant.name]
     return "\n".join(lines).rstrip() + "\n"
+
+
+def write_note_docx(note: str, path: Path) -> None:
+    """Save the cover note as a Word file, with its bullets as a list."""
+    document = new_document()
+    for line in note.rstrip("\n").split("\n"):
+        if line.startswith("- "):
+            document.add_paragraph(line[2:], style="List Bullet")
+        else:
+            document.add_paragraph(line)
+    document.save(str(path))
+
+
+def save(resume: Resume, note: str, config: Config, day: date) -> list[Path]:
+    """Write the resume as .docx and .md and the cover note as .txt and .docx. Returns the files."""
+    folder = config.home / FOLDER
+    folder.mkdir(parents=True, exist_ok=True)
+    paths = new_paths(folder, resume.applicant, resume.job.company, day)
+    layout = blocks(resume)
+    write_docx(layout, paths[0])
+    paths[1].write_text(markdown(layout), encoding="utf-8")
+    paths[2].write_text(note, encoding="utf-8")
+    write_note_docx(note, paths[3])
+    return paths
+
+
+def new_paths(folder: Path, applicant: Applicant, company: str, day: date) -> list[Path]:
+    """The four files to write, numbered from 2 when files of those names exist, so none is overwritten."""
+    resume, note = (_file_name(applicant, kind, company, day) for kind in ("Resume", "Cover_Note"))
+    for number in count(1):
+        end = f"_{number}" if number > 1 else ""
+        paths = [folder / f"{resume}{end}.docx", folder / f"{resume}{end}.md",
+                 folder / f"{note}{end}.txt", folder / f"{note}{end}.docx"]
+        if not any(path.exists() for path in paths):
+            return paths
+
+
+def _file_name(applicant: Applicant, kind: str, company: str, day: date) -> str:
+    """A name like Asha_Rao_Resume_Acme_2026-11-12, with an underscore for spaces and punctuation."""
+    parts = [applicant.first_name, applicant.last_name, kind, company, day.isoformat()]
+    return "_".join(filter(None, (re.sub(r"[^\w-]+", "_", part).strip("_") for part in parts)))
