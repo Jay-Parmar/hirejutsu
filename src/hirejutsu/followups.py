@@ -30,6 +30,11 @@ def working_days_after(day: date, count: int) -> date:
     return day
 
 
+def due_date(followup: Followup, after_days: int) -> date:
+    """The day a follow-up is due: after_days working days after the day you did it, in your time zone."""
+    return working_days_after(followup.at.astimezone().date(), after_days)
+
+
 def open_followups(history: list) -> list[Followup]:
     """What a job's history, as Store.history gives it, asks you to follow up on, oldest first."""
     found = []

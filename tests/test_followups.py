@@ -1,8 +1,8 @@
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 
 import pytest
 
-from hirejutsu.followups import Followup, open_followups, working_days_after
+from hirejutsu.followups import Followup, due_date, open_followups, working_days_after
 
 
 def at(day, hour=10):
@@ -22,6 +22,11 @@ def followups_in(*history):
 ])
 def test_saturday_and_sunday_are_not_working_days(day, count, expected):
     assert working_days_after(day, count) == expected
+
+
+def test_a_follow_up_is_due_working_days_after_your_own_day():
+    # The store keeps times in UTC, where 1 am on a Monday can still be Sunday.
+    assert due_date(Followup("applied", at(9, 1).astimezone(timezone.utc)), 6) == date(2026, 11, 17)
 
 
 def test_applying_emailing_and_asking_each_need_a_follow_up():
