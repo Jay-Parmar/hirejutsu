@@ -12,6 +12,7 @@ from rich.text import Text
 
 from ..desktop import open_url
 from ..errors import HirejutsuError
+from ..learning import Application, by_channel, by_score, by_timing, load_applications
 from ..models import Job, Match
 from ..store import STATUSES, Store
 
@@ -280,7 +281,22 @@ def stats(app, args) -> int:
     top = Counter(company for company, _, _ in applications).most_common(5)
     if top:
         console.print(Text("Top companies: " + ", ".join(f"{company} ({count})" for company, count in top)))
+    print_answers(console, load_applications(app.store))
     return 0
+
+
+def print_answers(console, applications: list[Application]) -> None:
+    """How many applications got an answer, by where, how soon and at what score you applied."""
+    if not applications:
+        return
+    table = Table("Applied", Column("Jobs", justify="right"), Column("Answers", justify="right"),
+                  Column("Rate", justify="right"), title="What gets answers")
+    for groups in (by_channel(applications), by_timing(applications), by_score(applications)):
+        for group in groups:
+            if group.applications:
+                table.add_row(group.label, str(len(group.applications)), str(group.answers), f"{group.rate:.0%}")
+        table.add_section()
+    console.print(table)
 
 
 def export_row(job: Job, history: list) -> list:
