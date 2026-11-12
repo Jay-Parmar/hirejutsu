@@ -1,11 +1,12 @@
 from datetime import datetime, timezone
 
 import pytest
+import yaml
 
 from hirejutsu.companies import ATSES, Company, detect, read_user
-from hirejutsu.config import Config
+from hirejutsu.config import Config, template
 from hirejutsu.daily import ranking_settings
-from hirejutsu.direct import CAREERS_PAGES, JOB_BOARDS, add_companies, careers_page, point
+from hirejutsu.direct import CAREERS_PAGES, DIRECT_DEFAULTS, JOB_BOARDS, add_companies, careers_page, point
 from hirejutsu.models import Job, Match, Profile
 from hirejutsu.sources import available
 
@@ -119,6 +120,10 @@ def test_a_board_a_job_board_pick_names_is_added_to_your_companies(tmp_path):
     pick = Match(job("linkedin", description="Python. Apply at https://jobs.lever.co/acme/1"), 0.8)
     assert add_companies(Config({}, tmp_path), [pick]) == [(Company("lever", "acme", "Acme"), pick.job)]
     assert read_user(tmp_path) == ([Company("lever", "acme", "Acme")], [])
+
+
+def test_starter_config_has_the_direct_defaults():
+    assert yaml.safe_load(template())["direct"] == DIRECT_DEFAULTS
 
 
 def test_no_board_is_added_with_add_companies_off(tmp_path):

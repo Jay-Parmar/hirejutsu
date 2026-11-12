@@ -176,6 +176,13 @@ report:
   # Delete reports older than this many days. 0 keeps them all.
   keep_days: 60
 
+# Picks from job boards like LinkedIn point you to the company's own careers page, where
+# applications are more likely to be read.
+direct:
+  # Add the careers pages named in those picks to companies.yaml, so later fetches read those
+  # companies directly.
+  add_companies: true
+
 # Send the daily picks to you. Nothing is sent until you set enabled: true on a channel.
 # Passwords, tokens and webhook URLs are read from the environment variables named by *_env.
 notify:
