@@ -88,5 +88,16 @@ def test_stats_shows_the_answer_rate_by_the_score_of_the_pick(tmp_path, capsys):
     assert shows(out, "on a career page", "11", "5", "45%")
 
 
+def test_groups_of_fewer_than_five_applications_are_too_few_to_tell(tmp_path, capsys):
+    with Store(tmp_path / "hirejutsu.db") as store:
+        for number in range(5):
+            apply(store, f"page{number}", "greenhouse", "interview" if number < 2 else None)
+        for number in range(4):
+            apply(store, f"board{number}", "remoteok", "interview" if number < 2 else None)
+    out = stats(tmp_path, capsys)
+    assert shows(out, "on a career page", "5", "2", "40%")
+    assert shows(out, "on a job board", "4", "2", "too few to tell")
+
+
 def test_stats_leaves_out_what_gets_answers_without_applications(tmp_path, capsys):
     assert "What gets answers" not in stats(tmp_path, capsys)

@@ -15,6 +15,8 @@ ANSWERS = ("interview", "offer", "rejected")
 # A referral ask or a recruiter email counts for an application when it came before it or at most
 # this many days after.
 NOTE_DAYS = 3
+# Fewer applications than this are too few to tell anything from their answer rate.
+FEW = 5
 CAREER_PAGE = "career page"
 JOB_BOARD = "job board"
 # How soon after a job was posted you applied: the most days of each band, and its name.
@@ -106,6 +108,10 @@ class Group:
     def rate(self) -> float:
         """The share of the applications that got an answer."""
         return self.answers / len(self.applications) if self.applications else 0.0
+
+    @property
+    def too_few(self) -> bool:
+        return len(self.applications) < FEW
 
 
 def channels(applications: list[Application]) -> dict[str, Group]:

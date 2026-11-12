@@ -12,7 +12,7 @@ from rich.text import Text
 
 from ..desktop import open_url
 from ..errors import HirejutsuError
-from ..learning import Application, by_channel, by_score, by_timing, load_applications
+from ..learning import Application, Group, by_channel, by_score, by_timing, load_applications
 from ..models import Job, Match
 from ..store import STATUSES, Store
 
@@ -294,9 +294,14 @@ def print_answers(console, applications: list[Application]) -> None:
     for groups in (by_channel(applications), by_timing(applications), by_score(applications)):
         for group in groups:
             if group.applications:
-                table.add_row(group.label, str(len(group.applications)), str(group.answers), f"{group.rate:.0%}")
+                table.add_row(group.label, str(len(group.applications)), str(group.answers), answer_rate(group))
         table.add_section()
     console.print(table)
+
+
+def answer_rate(group: Group) -> Text:
+    """The share of a group's applications that got an answer, unless the group is too small to tell."""
+    return Text("too few to tell", style="dim") if group.too_few else Text(f"{group.rate:.0%}")
 
 
 def export_row(job: Job, history: list) -> list:
