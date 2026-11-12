@@ -1,0 +1,69 @@
+from datetime import datetime, timezone
+
+from fakes import FakeClient, board_config, fixture
+
+from hirejutsu.companies import Company
+from hirejutsu.sources.darwinbox import Darwinbox
+
+API = "https://atherenergy.darwinbox.in/ms/candidateapi/job/alljobs"
+ATHER = Company("darwinbox", "atherenergy", "Ather Energy")
+
+
+def source(tmp_path, answer):
+    config = board_config(tmp_path, "darwinbox", {"atherenergy": "Ather Energy"}, search={"max_age_days": 100000})
+    return Darwinbox(config, FakeClient({API: answer}))
+
+
+def test_jobs_are_mapped(tmp_path):
+    first, second = source(tmp_path, fixture("darwinbox.json")).board_jobs(ATHER)
+    assert first.source == "darwinbox"
+    assert first.external_id == "a6abe35311d300"
+    assert first.title == "Software Engineer- FS"
+    assert first.company == "Ather Energy"
+    assert first.url == "https://atherenergy.darwinbox.in/ms/candidatev2/main/careers/jobDetails/a6abe35311d300"
+    assert first.location == "Bengaluru, Karnataka, India"
+    assert first.remote is False
+    assert first.description.startswith("Role: Software Engineer - FS\nLocation: IBC Knowledge Park, Bengaluru")
+    assert first.posted_at == datetime(2026, 10, 12, 18, 30, tzinfo=timezone.utc)
+    assert first.employment_type == "Permanent"
+    assert first.department == "Software Engineering"
+    assert first.tags == ["Software Development Engineering (High Tech) (SISD)"]
+    assert (first.salary_min, first.salary_max, first.salary_currency) == (None, None, "")
+    assert second.title == "Senior Application Developer - Android Applications"
+
+
+def test_the_years_asked_end_the_description(tmp_path):
+    job = source(tmp_path, fixture("darwinbox.json")).board_jobs(ATHER)[0]
+    assert job.description.endswith("shape the Ather journey.\nExperience: 3 - 5 Years")
+
+
+def test_remote_jobs_and_pay(tmp_path):
+    data = fixture("darwinbox.json")
+    data["data"][0].update(is_remote=1, salary_min="1800000", salary_max="2600000", salary_currency="INR")
+    job = source(tmp_path, data).board_jobs(ATHER)[0]
+    assert job.remote is True
+    assert (job.salary_min, job.salary_max, job.salary_currency, job.salary_period) == (1800000, 2600000, "INR", "year")
+
+
+def test_big_boards_are_read_a_page_at_a_time(tmp_path):
+    item = fixture("darwinbox.json")["data"][0]
+
+    def answer(payload):
+        start = (payload["page"] - 1) * payload["limit"]
+        ids = range(start, min(start + payload["limit"], 130))
+        return {"status": "success", "data": [{**item, "id": f"job{n}"} for n in ids], "job_counts": 130}
+
+    jobs = source(tmp_path, answer).board_jobs(ATHER)
+    assert len(jobs) == 130
+    assert jobs[-1].external_id == "job129"
+
+
+def test_probe_asks_only_for_the_count(tmp_path):
+    client = FakeClient({API: fixture("darwinbox.json")})
+    config = board_config(tmp_path, "darwinbox", {"atherenergy": "Ather Energy"})
+    assert Darwinbox(config, client).probe(ATHER) == (2, "")
+    assert client.calls[0][3] == {"page": 1, "limit": 1}
+
+
+def test_darwinbox_boards_list_every_job():
+    assert Darwinbox.complete

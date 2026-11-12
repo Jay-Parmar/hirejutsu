@@ -1,0 +1,63 @@
+"""Darwinbox career pages, read through the API their own pages use."""
+
+from ..companies import Company
+from ..models import Job
+from ..text import clean, html_to_text, parse_date
+from . import register
+from .ats import AtsSource, pay_period, tags
+
+PAGE = 100
+REMOTE = {0: False, 1: True}
+
+
+@register
+class Darwinbox(AtsSource):
+    name = "darwinbox"
+    label = "Darwinbox career pages"
+    complete = True
+
+    def api(self, board: Company) -> str:
+        return f"https://{board.slug}.darwinbox.in/ms/candidateapi/job/alljobs"
+
+    def board_jobs(self, board: Company) -> list[Job]:
+        jobs, page = [], 1
+        while True:
+            data = self.client.post_json(self.api(board), {"page": page, "limit": PAGE})
+            items = data.get("data") or []
+            jobs += [self.to_job(board, item) for item in items]
+            if not items or len(jobs) >= data.get("job_counts", 0):
+                return jobs
+            page += 1
+
+    def probe(self, board: Company) -> tuple[int, str]:
+        # The job list gives no company name.
+        return self.client.post_json(self.api(board), {"page": 1, "limit": 1}).get("job_counts") or 0, ""
+
+    def to_job(self, board: Company, item: dict) -> Job:
+        description = html_to_text(item.get("jd"))
+        if item.get("experience"):
+            # The years asked are a field of their own and often missing from the text.
+            description = f"{description}\nExperience: {clean(item['experience'])}".strip()
+        return Job(
+            source=self.name,
+            external_id=item["id"],
+            title=clean(item.get("title") or item.get("designation_name")),
+            company=board.name,
+            url=f"https://{board.slug}.darwinbox.in/ms/candidatev2/main/careers/jobDetails/{item['id']}",
+            location="; ".join(clean(place) for place in item.get("tool_tip_locations") or [] if clean(place)),
+            remote=REMOTE.get(item.get("is_remote")),
+            description=description,
+            # posted_on is when the job went up on the careers page, created_on when it was opened inside.
+            posted_at=parse_date(item.get("posted_on") or item.get("created_on")),
+            salary_min=amount(item.get("salary_min")),
+            salary_max=amount(item.get("salary_max")),
+            salary_currency=item.get("salary_currency") or "",
+            salary_period=pay_period(item.get("salary_timeframe")),
+            employment_type=clean(item.get("emp_type_name")),
+            department=clean(item.get("department_name_only")),
+            tags=tags(item.get("functional_area_name")),
+        )
+
+
+def amount(value) -> float | None:
+    return float(value) if value else None
