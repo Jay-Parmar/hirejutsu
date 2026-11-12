@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
+from .companies import ATSES
 from .models import Job
 from .outreach import EMAILED
 from .referrals import ASKED
@@ -14,6 +15,8 @@ ANSWERS = ("interview", "offer", "rejected")
 # A referral ask or a recruiter email counts for an application when it came before it or at most
 # this many days after.
 NOTE_DAYS = 3
+CAREER_PAGE = "career page"
+JOB_BOARD = "job board"
 
 
 @dataclass
@@ -56,3 +59,8 @@ def application(job: Job, history: list, alerted: bool = False, score: float | N
         alerted=alerted,
         score=score,
     )
+
+
+def channel(source: str) -> str:
+    """Career page for jobs from the company career page sources, job board for the rest."""
+    return CAREER_PAGE if source in ATSES else JOB_BOARD

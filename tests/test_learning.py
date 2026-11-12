@@ -2,7 +2,8 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from hirejutsu.learning import load_applications
+from hirejutsu.companies import ATSES
+from hirejutsu.learning import channel, load_applications
 from hirejutsu.models import Job, Match
 from hirejutsu.outreach import sent_note
 from hirejutsu.referrals import asked_note
@@ -96,3 +97,13 @@ def test_an_application_keeps_the_score_the_job_was_picked_with(store):
         store.set_status(job_id, "applied", at=days_ago(29))
     scores = {application.job.external_id: application.score for application in load_applications(store)}
     assert scores == {"picked": 0.64, "found": None}
+
+
+@pytest.mark.parametrize("source", ATSES)
+def test_jobs_from_the_ats_sources_come_from_career_pages(source):
+    assert channel(source) == "career page"
+
+
+@pytest.mark.parametrize("source", ["linkedin", "naukri", "indeed", "remoteok", "weworkremotely", "hackernews"])
+def test_jobs_from_the_big_and_remote_boards_come_from_job_boards(source):
+    assert channel(source) == "job board"
