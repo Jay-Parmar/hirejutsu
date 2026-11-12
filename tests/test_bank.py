@@ -1,4 +1,7 @@
+import pytest
+
 from hirejutsu.bank import Bank, Bullet, Role, load_bank
+from hirejutsu.errors import ConfigError
 
 BANK = """
 summaries:
@@ -65,3 +68,43 @@ work:
         Bullet("Cut query times by 40%.", ["PostgreSQL", "performance"]),
         Bullet("Ran the on-call rota.", ["on-call"]),
     ]
+
+
+def test_bad_yaml_is_reported(tmp_path):
+    with pytest.raises(ConfigError, match="resume.yaml"):
+        load_bank(write(tmp_path, "work: [\n"))
+
+
+def test_an_unknown_section_is_reported(tmp_path):
+    with pytest.raises(ConfigError, match="Unknown section 'experience'"):
+        load_bank(write(tmp_path, "experience: []\n"))
+
+
+def test_sections_must_be_lists(tmp_path):
+    with pytest.raises(ConfigError, match="'work' in .*resume.yaml must be a list"):
+        load_bank(write(tmp_path, "work: Acme\n"))
+
+
+def test_an_unknown_setting_names_the_entry(tmp_path):
+    with pytest.raises(ConfigError, match="Unknown setting 'titel' in 'work' entry 2 in .*resume.yaml"):
+        load_bank(write(tmp_path, "work:\n  - {title: Engineer}\n  - {titel: Developer}\n"))
+
+
+def test_a_job_needs_a_title(tmp_path):
+    with pytest.raises(ConfigError, match="'work' entry 1 in .*resume.yaml needs a title"):
+        load_bank(write(tmp_path, "work:\n  - {company: Acme, bullets: [Built it.]}\n"))
+
+
+def test_empty_entries_and_bullets_are_skipped(tmp_path):
+    bank = load_bank(write(tmp_path, "work:\n  - title:\n    company:\n  - title: Engineer\n    bullets:\n      -\n"))
+    assert bank.work == [Role("Engineer")]
+
+
+def test_a_bullet_with_a_colon_needs_quotes(tmp_path):
+    with pytest.raises(ConfigError, match="in a bullet of 'work' entry 1 in .*resume.yaml. Put quotes"):
+        load_bank(write(tmp_path, "work:\n  - title: Engineer\n    bullets:\n      - Led the team: five people\n"))
+
+
+def test_a_bullet_with_tags_needs_text(tmp_path):
+    with pytest.raises(ConfigError, match="A bullet in 'work' entry 1 in .*resume.yaml has no text"):
+        load_bank(write(tmp_path, "work:\n  - title: Engineer\n    bullets:\n      - tags: [SQL]\n"))
