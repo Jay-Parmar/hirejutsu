@@ -14,6 +14,7 @@ browser window you control, and you sign in and submit.
 - Points picks from job boards to the company's own careers page, where applications get read
 - Reads PDF, DOCX, TXT and MD resumes for skills, titles and years of experience
 - Shows what each job asks that your resume doesn't, and which of your resume versions fits best
+- Builds a one-page resume and cover note for a job from your own bullets, without inventing any
 - Skips jobs you can't get: far more years than you have, a language you don't speak, a shorter
   notice period than yours or a work permit you don't have
 - Leaves out reposted, evergreen and taken down postings, and notes when a job you applied to
@@ -114,7 +115,8 @@ hirejutsu doctor
 ```
 
 `doctor` looks at Python, the config, your resume, your applicant details, the sources, the last
-fetch, the schedule, notifications, AI, recruiter emails and referrals, and says what to fix.
+fetch, the schedule, notifications, AI, recruiter emails, referrals and your bullet bank, and says
+what to fix.
 
 ## Resume
 
