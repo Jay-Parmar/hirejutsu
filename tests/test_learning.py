@@ -4,6 +4,7 @@ import pytest
 
 from hirejutsu.learning import load_applications
 from hirejutsu.models import Job
+from hirejutsu.outreach import sent_note
 from hirejutsu.referrals import asked_note
 from hirejutsu.store import Store
 
@@ -63,3 +64,15 @@ def test_a_referral_ask_counts_when_made_before_or_soon_after_applying(store):
     store.add_note(found["none"], "recruiter called", at=days_ago(19))
     asked = {application.job.external_id: application.asked for application in load_applications(store)}
     assert asked == {"before": True, "soon": True, "late": False, "none": False}
+
+
+def test_a_recruiter_email_counts_when_sent_before_or_soon_after_applying(store):
+    store.upsert_jobs([job("soon"), job("late"), job("asked")], days_ago(30))
+    found = ids(store)
+    for job_id in found.values():
+        store.set_status(job_id, "applied", at=days_ago(20))
+    store.add_note(found["soon"], sent_note(["jane@acme.com"]), at=days_ago(19))
+    store.add_note(found["late"], sent_note(["jane@acme.com"]), at=days_ago(5))
+    store.add_note(found["asked"], asked_note("Priya Sharma"), at=days_ago(19))
+    emailed = {application.job.external_id: application.emailed for application in load_applications(store)}
+    assert emailed == {"soon": True, "late": False, "asked": False}

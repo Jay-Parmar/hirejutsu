@@ -4,13 +4,15 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from .models import Job
+from .outreach import EMAILED
 from .referrals import ASKED
 from .store import Store
 
 # Statuses that mean you applied, and the ones among them that mean the company answered.
 APPLIED = ("applied", "interview", "offer", "rejected")
 ANSWERS = ("interview", "offer", "rejected")
-# A referral ask counts for an application when it came before it or at most this many days after.
+# A referral ask or a recruiter email counts for an application when it came before it or at most
+# this many days after.
 NOTE_DAYS = 3
 
 
@@ -22,8 +24,9 @@ class Application:
     applied: datetime
     # The first interview, offer or rejection. None while there is none.
     answered: datetime | None = None
-    # You asked someone for a referral around the time you applied.
+    # You asked someone for a referral, or emailed a recruiter, around the time you applied.
     asked: bool = False
+    emailed: bool = False
 
 
 def load_applications(store: Store) -> list[Application]:
@@ -37,4 +40,8 @@ def application(job: Job, history: list) -> Application:
     answered = next((at for status, at, _ in history if status in ANSWERS), None)
     until = applied + timedelta(days=NOTE_DAYS)
     notes = [note for _, at, note in history if note and at <= until]
-    return Application(job, applied, answered, asked=any(ASKED.fullmatch(note) for note in notes))
+    return Application(
+        job, applied, answered,
+        asked=any(ASKED.fullmatch(note) for note in notes),
+        emailed=any(note.startswith(EMAILED) for note in notes),
+    )
