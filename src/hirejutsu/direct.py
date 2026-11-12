@@ -2,9 +2,9 @@
 
 from urllib.parse import quote
 
-from .companies import Company
+from .companies import Company, workday_url
 
-# Where each ATS lists a company's open jobs, by board name.
+# Where each ATS lists a company's open jobs, by board name. Workday boards have workday_url.
 CAREERS_PAGES = {
     "greenhouse": "https://job-boards.greenhouse.io/{}",
     "lever": "https://jobs.lever.co/{}",
@@ -21,4 +21,6 @@ CAREERS_PAGES = {
 
 def careers_page(company: Company) -> str:
     """The web address of a board's careers page."""
+    if company.ats == "workday":
+        return workday_url(company.slug)
     return CAREERS_PAGES[company.ats].format(quote(company.slug))
