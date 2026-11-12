@@ -325,12 +325,13 @@ in the config to read only your own companies.
 Zoho Recruit boards are read from the careers page's RSS feed. Some companies turn it off, and it
 can leave out some of the jobs the page shows.
 
-To keep the daily fetch to about two minutes, these sources keep only jobs posted within
+To keep the daily fetch to a few minutes, these sources keep only jobs posted within
 `search.max_age_days` and, when you have keywords or target titles, jobs whose title shares a
 word with them ("Backend Engineer" also keeps "Engineering Manager"). Set `title_filter: false`
 for a source to keep every job. Greenhouse, SmartRecruiters, Workday and BambooHR need one more
 request per job for its description. They read up to `max_details` (300) new jobs per fetch,
-newest first, and the rest on the next fetch.
+newest first, and the rest on the next fetch. Workday takes the longest, as it lists 20 jobs a
+request; a lower `max_pages` for `workday` makes it quicker.
 
 ## Remote job boards
 
