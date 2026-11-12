@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from hirejutsu.companies import ATSES
-from hirejutsu.learning import channel, load_applications
+from hirejutsu.learning import Application, by_channel, channel, load_applications
 from hirejutsu.models import Job, Match
 from hirejutsu.outreach import sent_note
 from hirejutsu.referrals import asked_note
@@ -30,6 +30,17 @@ def store(tmp_path):
 
 def ids(store):
     return {stored.external_id: stored.id for stored in store.find_jobs()}
+
+
+def applied_to(name, source="lever", answer_after=None, **fields):
+    """An application made ten days ago to a job first seen that day, answered answer_after days later."""
+    answered = None if answer_after is None else days_ago(10 - answer_after)
+    return Application(job(name, source, first_seen=days_ago(10)), days_ago(10), answered, **fields)
+
+
+def counts(groups):
+    """Each group's label with its number of applications and answers."""
+    return {group.label: (len(group.applications), group.answers) for group in groups}
 
 
 def test_each_application_knows_when_you_applied_and_when_they_answered(store):
@@ -107,3 +118,24 @@ def test_jobs_from_the_ats_sources_come_from_career_pages(source):
 @pytest.mark.parametrize("source", ["linkedin", "naukri", "indeed", "remoteok", "weworkremotely", "hackernews"])
 def test_jobs_from_the_big_and_remote_boards_come_from_job_boards(source):
     assert channel(source) == "job board"
+
+
+def test_applications_group_by_where_and_how_you_applied():
+    applications = [
+        applied_to("a", "greenhouse", answer_after=3, asked=True),
+        applied_to("b", "workday", emailed=True),
+        applied_to("c", "remoteok", answer_after=5, asked=True, emailed=True, alerted=True),
+    ]
+    assert counts(by_channel(applications)) == {
+        "on a career page": (2, 1),
+        "on a job board": (1, 1),
+        "with a referral ask": (2, 2),
+        "with a recruiter email": (2, 1),
+        "from a fresh alert": (1, 1),
+    }
+
+
+def test_a_group_knows_its_answer_rate():
+    [career, board, *_] = by_channel([applied_to("a", answer_after=1), applied_to("b"), applied_to("c")])
+    assert round(career.rate, 2) == 0.33
+    assert board.rate == 0.0

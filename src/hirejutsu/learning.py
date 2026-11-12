@@ -64,3 +64,38 @@ def application(job: Job, history: list, alerted: bool = False, score: float | N
 def channel(source: str) -> str:
     """Career page for jobs from the company career page sources, job board for the rest."""
     return CAREER_PAGE if source in ATSES else JOB_BOARD
+
+
+@dataclass
+class Group:
+    """Applications that have something in common, like where you applied."""
+
+    label: str
+    applications: list[Application]
+
+    @property
+    def answers(self) -> int:
+        return sum(1 for application in self.applications if application.answered)
+
+    @property
+    def rate(self) -> float:
+        """The share of the applications that got an answer."""
+        return self.answers / len(self.applications) if self.applications else 0.0
+
+
+def channels(applications: list[Application]) -> dict[str, Group]:
+    """The applications made on career pages and on job boards, by channel."""
+    groups = {name: Group(f"on a {name}", []) for name in (CAREER_PAGE, JOB_BOARD)}
+    for application in applications:
+        groups[channel(application.job.source)].applications.append(application)
+    return groups
+
+
+def by_channel(applications: list[Application]) -> list[Group]:
+    """Applications by where and how you applied. One can be in more than one group."""
+    return [
+        *channels(applications).values(),
+        Group("with a referral ask", [application for application in applications if application.asked]),
+        Group("with a recruiter email", [application for application in applications if application.emailed]),
+        Group("from a fresh alert", [application for application in applications if application.alerted]),
+    ]
