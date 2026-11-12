@@ -212,6 +212,9 @@ What it fills:
 - Voluntary Disclosures and Self Identify: only what you filled in under `gender`, `ethnicity`,
   `veteran_status` and `disability`.
 
+With `resumes` set, it uploads the version that fits the job best when the link is a job hirejutsu
+saved, and your main resume otherwise. Add `--resume <file>` to upload another one.
+
 It never changes a field that already has a value, never ticks a box that asks you to agree or
 consent, never clicks Save and Continue or Submit, and never signs in, creates an account or
 solves a captcha.
