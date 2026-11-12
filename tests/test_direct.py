@@ -104,6 +104,11 @@ def test_a_careers_page_named_in_the_description_is_linked(tmp_path):
     assert pointed(tmp_path, [pick])[0].reasons == ["Apply on Acme's careers page: https://acme.recruitee.com"]
 
 
+def test_a_pick_without_a_company_name_gets_the_link_too(tmp_path):
+    pick = Match(job("indeed", company="", url="https://jobs.lever.co/acme/0b5a6c1e"), 0.8)
+    assert pointed(tmp_path, [pick])[0].reasons == ["Apply on the company's careers page: https://jobs.lever.co/acme"]
+
+
 def test_a_description_that_names_two_boards_is_not_linked(tmp_path):
     text = "Python. See https://jobs.lever.co/acme and https://job-boards.greenhouse.io/globex"
     pick = Match(job("linkedin", description=text), 0.8)

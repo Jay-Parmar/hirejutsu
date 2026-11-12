@@ -46,7 +46,12 @@ def _pointed(match: Match, copies: dict[str, Job], companies: list[Company]) -> 
     board = listed_board(job, companies) or named_board(job)
     if not board:
         return match
-    return Match(job, match.score, [f"Apply on {job.company}'s careers page: {careers_page(board)}", *match.reasons])
+    return Match(job, match.score, [careers_reason(job, board), *match.reasons])
+
+
+def careers_reason(job: Job, board: Company) -> str:
+    """Like "Apply on Acme's careers page: https://jobs.lever.co/acme"."""
+    return f"Apply on {job.company or 'the company'}'s careers page: {careers_page(board)}"
 
 
 def career_copies(matches: list[Match], jobs: list[Job], profile: Profile, settings: dict,
