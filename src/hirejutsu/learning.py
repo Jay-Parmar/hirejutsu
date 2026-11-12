@@ -17,6 +17,13 @@ ANSWERS = ("interview", "offer", "rejected")
 NOTE_DAYS = 3
 CAREER_PAGE = "career page"
 JOB_BOARD = "job board"
+# How soon after a job was posted you applied: the most days of each band, and its name.
+TIMING = [
+    (1, "within a day of posting"),
+    (3, "2 to 3 days after posting"),
+    (7, "4 to 7 days after posting"),
+    (None, "8 or more days after posting"),
+]
 
 
 @dataclass
@@ -34,6 +41,17 @@ class Application:
     alerted: bool = False
     # The job's score when it was picked. None when it never was.
     score: float | None = None
+
+    @property
+    def days_after_posting(self) -> int:
+        """Days from when the job was posted, or first seen if that was earlier, to when you applied."""
+        posted = min(when for when in (self.job.posted_at, self.job.first_seen) if when)
+        return max(0, days_between(posted, self.applied))
+
+
+def days_between(start: datetime, end: datetime) -> int:
+    """Calendar days in your time zone from start to end."""
+    return (end.astimezone().date() - start.astimezone().date()).days
 
 
 def load_applications(store: Store) -> list[Application]:
@@ -99,3 +117,13 @@ def by_channel(applications: list[Application]) -> list[Group]:
         Group("with a recruiter email", [application for application in applications if application.emailed]),
         Group("from a fresh alert", [application for application in applications if application.alerted]),
     ]
+
+
+def by_timing(applications: list[Application]) -> list[Group]:
+    """Applications by how many days after the job was posted you applied."""
+    groups = {name: Group(name, []) for _, name in TIMING}
+    for application in applications:
+        days = application.days_after_posting
+        name = next(name for most, name in TIMING if most is None or days <= most)
+        groups[name].applications.append(application)
+    return list(groups.values())

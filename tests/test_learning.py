@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from hirejutsu.companies import ATSES
-from hirejutsu.learning import Application, by_channel, channel, load_applications
+from hirejutsu.learning import Application, by_channel, by_timing, channel, load_applications
 from hirejutsu.models import Job, Match
 from hirejutsu.outreach import sent_note
 from hirejutsu.referrals import asked_note
@@ -32,10 +32,11 @@ def ids(store):
     return {stored.external_id: stored.id for stored in store.find_jobs()}
 
 
-def applied_to(name, source="lever", answer_after=None, **fields):
+def applied_to(name, source="lever", answer_after=None, posted_at=None, **fields):
     """An application made ten days ago to a job first seen that day, answered answer_after days later."""
     answered = None if answer_after is None else days_ago(10 - answer_after)
-    return Application(job(name, source, first_seen=days_ago(10)), days_ago(10), answered, **fields)
+    found = job(name, source, first_seen=days_ago(10), posted_at=posted_at)
+    return Application(found, days_ago(10), answered, **fields)
 
 
 def counts(groups):
@@ -139,3 +140,28 @@ def test_a_group_knows_its_answer_rate():
     [career, board, *_] = by_channel([applied_to("a", answer_after=1), applied_to("b"), applied_to("c")])
     assert round(career.rate, 2) == 0.33
     assert board.rate == 0.0
+
+
+def test_applications_group_by_how_soon_after_posting_you_applied():
+    applications = [
+        applied_to("seen"),
+        applied_to("next", posted_at=days_ago(11), answer_after=4),
+        applied_to("two", posted_at=days_ago(12)),
+        applied_to("three", posted_at=days_ago(13)),
+        applied_to("week", posted_at=days_ago(17), answer_after=2),
+        applied_to("late", posted_at=days_ago(18)),
+        applied_to("future", posted_at=days_ago(9)),
+    ]
+    assert counts(by_timing(applications)) == {
+        "within a day of posting": (3, 1),
+        "2 to 3 days after posting": (2, 0),
+        "4 to 7 days after posting": (1, 1),
+        "8 or more days after posting": (1, 0),
+    }
+
+
+def test_a_job_counts_from_when_it_was_first_seen_when_that_was_before_its_post_date(store):
+    store.upsert_jobs([job("a", posted_at=days_ago(2))], days_ago(9))
+    store.set_status(ids(store)["a"], "applied", at=days_ago(1))
+    [application] = load_applications(store)
+    assert application.days_after_posting == 8
