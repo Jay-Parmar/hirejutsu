@@ -21,6 +21,10 @@ def test_a_job_names_skills_from_the_list_and_your_own():
     assert found == [("Python", "other"), ("Django", "other"), ("frobnicate", "other"), ("PostgreSQL", "other")]
 
 
+def test_empty_skills_in_the_config_are_left_out():
+    assert job_skills(job("We use Python."), ["", "  "]) == [("Python", "other")]
+
+
 def test_skills_under_a_required_heading_come_first():
     description = "You will build services in Go and Kafka\nRequirements:\n- Python and SQL\nAbout us:\n- We run on AWS"
     assert job_skills(job(description), []) == [

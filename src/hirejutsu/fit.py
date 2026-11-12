@@ -149,7 +149,8 @@ def job_skills(job: Job, skills: list[str]) -> list[tuple[str, str]]:
 
     Skills in a required part come first and those only in a nice to have part last.
     """
-    names = list(dict.fromkeys([*find_skills(f"{job.title}\n{job.description}"), *map(_name, skills)]))
+    yours = [_name(skill) for skill in skills if skill.strip()]
+    names = list(dict.fromkeys([*find_skills(f"{job.title}\n{job.description}"), *yours]))
     spelled = {name: spellings(name) for name in names}
     found = dict.fromkeys(_named(job.title, spelled), OTHER)
     part = OTHER
