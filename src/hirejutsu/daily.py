@@ -3,7 +3,7 @@
 from collections import Counter
 from datetime import datetime, timedelta
 
-from . import ai, direct, referrals
+from . import ai, direct, fit, referrals
 from .config import Config
 from .eligibility import applicant_notice, notice_days
 from .http import Client
@@ -52,6 +52,7 @@ def pick_today(store: Store, config: Config, profile: Profile, now: datetime, cl
         matches = pick_more(shortlist, earlier, settings["top"], settings["per_company"])
     # Picks from job boards point you to the company's own site, where applications get read.
     matches = direct.point(matches, jobs, profile, settings, now, config)
+    matches = fit.add_best_resume(matches, profile, config)
     store.record_picks(now.date(), matches)
     return matches
 

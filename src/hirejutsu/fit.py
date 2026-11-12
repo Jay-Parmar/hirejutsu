@@ -7,7 +7,7 @@ from pathlib import Path
 
 from .config import Config
 from .errors import HirejutsuError
-from .models import Job, Profile
+from .models import Job, Match, Profile
 from .ranking import NEUTRAL, RANKING_DEFAULTS, _similarity, _terms, _vector
 from .resume import find_skills, read_version, resume_paths, spellings, term_pattern
 
@@ -50,6 +50,16 @@ class Fit:
     shown: list[tuple[str, str]] = field(default_factory=list)
     # The job's skills the resume doesn't show, each with the part of the post it is in.
     missing: list[tuple[str, str]] = field(default_factory=list)
+
+
+def add_best_resume(matches: list[Match], profile: Profile, config: Config) -> list[Match]:
+    """Each match with a reason naming the resume that fits it best and what the job asks that it doesn't show."""
+    resumes = resume_texts(config, profile, strict=False)
+    named = []
+    for match in matches:
+        line = reason(fits(match.job, resumes, profile.skills)[0], versions=len(resumes) > 1)
+        named.append(Match(match.job, match.score, [*match.reasons, line]) if line else match)
+    return named
 
 
 def resume_texts(config: Config, profile: Profile, strict: bool = True) -> dict[Path, str]:
