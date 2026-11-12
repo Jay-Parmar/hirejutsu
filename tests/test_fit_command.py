@@ -52,6 +52,14 @@ def test_fit_gives_the_years_the_job_asks_and_yours(home, capsys):
     assert "Years: the job doesn't say, you have 6\n" in out
 
 
+def test_fit_compares_the_title_with_your_target_titles(home, capsys):
+    fit(home, "1")
+    fit(home, "2")
+    out = capsys.readouterr().out
+    assert "Title: close to your target titles (Backend Engineer)\n" in out
+    assert "Title: not close to your target titles (Backend Engineer)\n" in out
+
+
 def test_fit_says_when_the_job_names_no_skills(home, capsys):
     assert fit(home, "2") == 0
     assert "No skills found in the job." in capsys.readouterr().out

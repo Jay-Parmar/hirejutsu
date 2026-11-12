@@ -1,10 +1,13 @@
 """fit command."""
 
+from datetime import datetime
+
 from rich.text import Text
 
+from ..daily import candidates, ranking_settings
 from ..fit import OTHER, fits, resume_texts
 from ..models import Job
-from ..ranking import _years_asked
+from ..ranking import CLOSE_TITLE, _years_asked, breakdown
 from ..resume import load_profile
 from .track import add_ids, find_job, todays_picks
 
@@ -34,6 +37,9 @@ def fit(app, args) -> int:
     else:
         console.print("No skills found in the job.")
     console.print(years_line(job, profile.years))
+    now = datetime.now().astimezone()
+    title = breakdown(job, candidates(app.store, now), profile, ranking_settings(app.config), now).parts["title"]
+    console.print(Text(title_line(title, profile.titles)))
     return 0
 
 
@@ -47,3 +53,11 @@ def years_line(job: Job, years: float | None) -> str:
         wanted = f"the job asks {low}+" if high is None else f"the job asks {low}-{high}"
     have = "your resume doesn't say" if years is None else f"you have {years:g}"
     return f"Years: {wanted}, {have}"
+
+
+def title_line(similarity: float, titles: list[str]) -> str:
+    """Whether the job title is close to the titles you want, as ranking judges it."""
+    if not titles:
+        return "Title: you have no target titles"
+    close = "close to" if similarity >= CLOSE_TITLE else "not close to"
+    return f"Title: {close} your target titles ({', '.join(titles)})"
