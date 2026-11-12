@@ -1,5 +1,6 @@
 """Following up on what you sent about a job, and the day's to-do list. Nothing here sends anything."""
 
+import re
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
@@ -12,6 +13,7 @@ FOLLOWUPS_DEFAULTS = {"after_days": 6, "no_reply_days": 21}
 # A job that moved to one of these needs no follow-up.
 MOVED_ON = ("interview", "offer", "rejected", "skipped")
 FOLLOWED_UP = "Followed up"
+NO_REPLY = re.compile(r"No reply after \d+ days")
 
 
 @dataclass
@@ -65,7 +67,7 @@ def open_followups(history: list, after_days: int) -> list[Followup]:
     found = []
     for status, at, note in history:
         ask = ASKED.fullmatch(note)
-        if status in MOVED_ON:
+        if status in MOVED_ON or NO_REPLY.fullmatch(note):
             found = []
         elif status:
             # Applying again starts the wait over, and taking a job back to new or saved drops the application.
@@ -90,7 +92,8 @@ def follow_up(found: list[Followup], at: datetime, after_days: int) -> None:
 
 
 def make_todo(store: Store, picks: list[Match], network: Network, settings: dict, now: datetime) -> Todo:
-    """The to-do list for the day of now, which picked the jobs in picks."""
+    """The to-do list for the day of now, which picked the jobs in picks. Notes no reply where it is due first."""
+    note_no_replies(store, settings, now)
     today = now.astimezone().date()
     due = []
     for job_id, history in store.histories().items():
@@ -110,3 +113,22 @@ def referral_asks(store: Store, picks: list[Match], network: Network) -> list[tu
             done = asked(store, match.job.id)
             asks += [(match, person) for person in network.at(match.job.company) if person.name.lower() not in done]
     return asks
+
+
+def note_no_replies(store: Store, settings: dict, now: datetime) -> None:
+    """Note on each application that waited too long for an answer that it got none. Its status stays applied."""
+    today = now.astimezone().date()
+    for job_id, history in store.histories().items():
+        if no_reply(open_followups(history, settings["after_days"]), settings, today):
+            store.add_note(job_id, f"No reply after {settings['no_reply_days']} days", now)
+
+
+def no_reply(found: list[Followup], settings: dict, today: date) -> bool:
+    """True once you applied no_reply_days ago, and its follow-up was done or due after_days working days ago."""
+    application = next((item for item in found if item.kind == "applied"), None)
+    if application is None:
+        return False
+    after_days = settings["after_days"]
+    nudged = application.done.astimezone().date() if application.done else due_date(application, after_days)
+    return (today >= application.at.astimezone().date() + timedelta(days=settings["no_reply_days"])
+            and today >= working_days_after(nudged, after_days))

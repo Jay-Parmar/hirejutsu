@@ -146,3 +146,50 @@ def test_the_to_do_list_has_referral_asks_to_send_for_todays_picks(store):
     picks = [Match(stored, 0.5) for stored in store.find_jobs()]
     asks = todo(store, at(12), picks, Network([PRIYA, RAHUL])).asks
     assert [(match.job.id, person.name) for match, person in asks] == [(1, "Rahul Verma")]
+
+
+def notes(store, job_id):
+    return [note for _, _, note in store.history(job_id)]
+
+
+def test_an_application_without_an_answer_for_21_days_is_noted_as_no_reply(store):
+    store.upsert_jobs([job("1"), job("2")], at(1))
+    store.set_status(1, "applied", at=at(2))
+    store.set_status(2, "applied", at=at(3))
+    todo(store, at(23))
+    assert notes(store, 1) == ["", "No reply after 21 days"]
+    assert notes(store, 2) == [""]
+    assert store.get_job(1).status == "applied"
+
+
+def test_no_reply_is_noted_once_and_ends_the_follow_ups(store):
+    store.upsert_jobs([job("1")], at(1))
+    store.set_status(1, "applied", at=at(2))
+    store.add_note(1, "Emailed jobs@acme.com", at=at(16))
+    todo(store, at(23))
+    assert todo(store, at(30)).due == []
+    assert notes(store, 1).count("No reply after 21 days") == 1
+
+
+def test_a_late_follow_up_gets_time_for_an_answer(store):
+    store.upsert_jobs([job("1")], at(1))
+    store.set_status(1, "applied", at=at(2))
+    store.add_note(1, "Followed up", at=at(20))
+    todo(store, at(27))
+    assert notes(store, 1) == ["", "Followed up"]
+    todo(store, at(30))
+    assert notes(store, 1)[-1] == "No reply after 21 days"
+
+
+def test_the_days_before_no_reply_come_from_the_settings(store):
+    store.upsert_jobs([job("1")], at(1))
+    store.set_status(1, "applied", at=at(2))
+    make_todo(store, [], Network([]), {**FOLLOWUPS_DEFAULTS, "no_reply_days": 10}, at(18))
+    assert notes(store, 1)[-1] == "No reply after 10 days"
+
+
+def test_only_applications_go_to_no_reply(store):
+    store.upsert_jobs([job("1")], at(1))
+    store.add_note(1, "Emailed jobs@acme.com", at=at(2))
+    todo(store, at(30))
+    assert notes(store, 1) == ["Emailed jobs@acme.com"]
