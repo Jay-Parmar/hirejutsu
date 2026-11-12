@@ -496,6 +496,18 @@ hirejutsu explain 42
 
 The id is shown by `run`, `today` and `top`.
 
+### What gets answers
+
+Once you have applied to enough jobs, the answers you got move the picks a little:
+
+- A company that answered none of your applications, when 3 or more of them are at least 30 days
+  old, loses 0.1 from its jobs' scores, and the reason says "No answer to 3 applications here".
+- When career pages or job boards answer you at least twice as often as the other, with 10 or
+  more applications to each, their jobs gain 0.05 and the reason gives both answer rates.
+
+Until then the picks stay as they are. The `learning` section of the config changes the numbers,
+and `enabled: false` turns it off. `hirejutsu stats` shows the answer rates behind it.
+
 ## Tracking applications
 
 Apply on the company's site, then record it here. A typical morning:
