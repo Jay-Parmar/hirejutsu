@@ -16,6 +16,11 @@ def test_without_versions_there_is_only_your_resume(tmp_path):
     assert resume_paths(Config({"resumes": None}, tmp_path)) == [tmp_path / "resume.pdf"]
 
 
+def test_versions_are_a_list(tmp_path):
+    with pytest.raises(HirejutsuError, match=r"must be a list of files, like \[backend.pdf, data.pdf\]"):
+        resume_paths(Config({"resumes": "backend.pdf"}, tmp_path))
+
+
 def test_a_version_is_read_like_the_resume(tmp_path):
     (tmp_path / "backend.md").write_text("# Backend\nGo and Kubernetes", encoding="utf-8")
     assert read_version(tmp_path / "backend.md") == "# Backend\nGo and Kubernetes"

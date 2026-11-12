@@ -231,6 +231,8 @@ def resume_path(config: Config) -> Path:
 def resume_paths(config: Config) -> list[Path]:
     """Your resume and then the other versions of it listed under resumes, as full paths."""
     names = config.get("resumes", [])
+    if not isinstance(names, list):
+        raise HirejutsuError("'resumes' in the config must be a list of files, like [backend.pdf, data.pdf]")
     return [config.path(name) for name in [config.get("resume", "resume.pdf"), *names]]
 
 
