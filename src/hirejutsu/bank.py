@@ -9,7 +9,7 @@ import yaml
 
 from .applicant import School, text
 from .errors import ConfigError
-from .resume import DATE_RANGE, TITLE_SEPARATORS, TITLE_WORDS, UNTIL_NOW
+from .resume import DATE_RANGE, TITLE_SEPARATORS, TITLE_WORDS, UNTIL_NOW, read_text
 
 SECTIONS = ("summaries", "skills", "work", "projects", "education")
 ROLE_FIELDS = ("title", "company", "location", "start", "end", "bullets")
@@ -179,6 +179,25 @@ def _bullet(item, where: str) -> Bullet:
     if not bullet.text:
         raise ConfigError(f"A bullet in {where} has no text")
     return bullet
+
+
+def read_resume(path: Path) -> str:
+    """The text of a resume. The list paragraphs of a Word file get the bullet mark their text lacks."""
+    resume = read_text(path)
+    if path.suffix.lower() != ".docx":
+        return resume
+    # Imported here, as in resume.py, so that other commands start faster.
+    from docx import Document
+
+    listed = {paragraph.text for paragraph in Document(str(path)).paragraphs if paragraph.text and _listed(paragraph)}
+    return "\n".join(f"- {line}" if line in listed else line for line in resume.splitlines())
+
+
+def _listed(paragraph) -> bool:
+    """True for a paragraph in a list. Word gives those a List style, Google Docs only a number format."""
+    properties = paragraph._p.pPr
+    style = paragraph.style.name if paragraph.style else ""
+    return style.startswith("List") or (properties is not None and properties.numPr is not None)
 
 
 def from_resume(resume: str) -> tuple[Bank, list[str]]:

@@ -7,8 +7,8 @@ from rich.text import Text
 
 from .. import tailor
 from ..applicant import load_applicant
-from ..bank import from_resume, load_bank, starter_text
-from ..resume import load_profile, read_text, resume_path
+from ..bank import from_resume, load_bank, read_resume, starter_text
+from ..resume import load_profile, resume_path
 from .report import show_saved
 from .track import add_ids, named_jobs
 
@@ -54,7 +54,7 @@ def start_bank(app, path: Path) -> int:
     if path.exists():
         app.console.print(f"{path} is there already, so it was left as it is.")
         return 1
-    bank, left = from_resume(read_text(resume_path(app.config)))
+    bank, left = from_resume(read_resume(resume_path(app.config)))
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(starter_text(bank, left), encoding="utf-8")
     bullets = sum(len(entry.bullets) for entry in [*bank.work, *bank.projects])

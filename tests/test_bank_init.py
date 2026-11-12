@@ -1,7 +1,8 @@
+from docx import Document
 from fakes import fixture
 
 from hirejutsu.applicant import School
-from hirejutsu.bank import Bank, Bullet, Project, Role, from_resume, load_bank, starter_text
+from hirejutsu.bank import Bank, Bullet, Project, Role, from_resume, load_bank, read_resume, starter_text
 
 
 def test_the_summary_and_skills_of_a_resume_go_to_the_bank():
@@ -79,6 +80,29 @@ def test_bullets_without_marks_follow_a_dated_heading():
                                      "Led the move from MySQL to PostgreSQL"]),
         ("Engineer", "Globex", ["Wrote Django views for the shop."]),
     ]
+
+
+def test_the_list_paragraphs_of_a_word_resume_are_bullets(tmp_path):
+    document = Document()
+    for line, style in [
+        ("Experience", "Heading 1"), ("Senior Engineer | Acme | Jan 2021 - Present", None),
+        ("Built payment services in Go.", "List Bullet"), ("Mentored four engineers", "List Bullet"),
+        ("Engineer | Globex | 2018 - 2020", None), ("Wrote Django views", "List Bullet"),
+    ]:
+        document.add_paragraph(line, style=style)
+    path = tmp_path / "resume.docx"
+    document.save(str(path))
+    bank, _ = from_resume(read_resume(path))
+    assert [(role.title, role.company, [bullet.text for bullet in role.bullets]) for role in bank.work] == [
+        ("Senior Engineer", "Acme", ["Built payment services in Go.", "Mentored four engineers"]),
+        ("Engineer", "Globex", ["Wrote Django views"]),
+    ]
+
+
+def test_other_resumes_are_read_as_they_are(tmp_path):
+    path = tmp_path / "resume.txt"
+    path.write_text("Experience\nEngineer | Acme | 2018 - 2020\nWrote Django views\n", encoding="utf-8")
+    assert read_resume(path) == "Experience\nEngineer | Acme | 2018 - 2020\nWrote Django views\n"
 
 
 def test_projects_go_to_the_bank_with_their_links():
