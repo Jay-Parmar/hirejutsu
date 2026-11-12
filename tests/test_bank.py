@@ -136,6 +136,29 @@ def test_a_project_needs_a_name(tmp_path):
         load_bank(write(tmp_path, "projects:\n  - {link: https://asha.dev, bullets: [Built it.]}\n"))
 
 
+def test_skills_can_be_one_plain_list(tmp_path):
+    assert load_bank(write(tmp_path, "skills: [Python, Go]\n")).skills == {"": ["Python", "Go"]}
+
+
+def test_a_skill_group_can_be_one_line(tmp_path):
+    bank = load_bank(write(tmp_path, "skills:\n  Cloud: AWS (EKS, RDS), Docker, .NET\n"))
+    assert bank.skills == {"Cloud": ["AWS (EKS, RDS)", "Docker", ".NET"]}
+
+
+def test_skills_must_be_a_list_or_groups(tmp_path):
+    with pytest.raises(ConfigError, match="'skills' in .*resume.yaml must be a list, or groups like"):
+        load_bank(write(tmp_path, "skills: 42\n"))
+
+
+def test_one_summary_can_be_written_as_text(tmp_path):
+    assert load_bank(write(tmp_path, "summaries: Backend engineer.\n")).summaries == ["Backend engineer."]
+
+
+def test_summaries_must_be_lines(tmp_path):
+    with pytest.raises(ConfigError, match="'summaries' in .*resume.yaml must be a list"):
+        load_bank(write(tmp_path, "summaries: {short: Engineer.}\n"))
+
+
 def test_schools_have_no_bullets(tmp_path):
     with pytest.raises(ConfigError, match="Unknown setting 'bullets' in 'education' entry 1"):
         load_bank(write(tmp_path, "education:\n  - {school: Pune University, bullets: [Topped the class.]}\n"))
