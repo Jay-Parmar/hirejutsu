@@ -547,8 +547,9 @@ A group of fewer than 5 applications is too few to tell. When you skip a job, sa
 `hirejutsu skip 12 --reason "too senior"` or when `review` asks. `stats` lists the common reasons
 of the last 30 days and, for clear ones, a setting to try. It never changes your config.
 
-Career pages on Greenhouse, Lever, Ashby, Recruitee, Workable, Personio, Breezy HR, BambooHR and
-Teamtailor list every open job, so hirejutsu notices when one is taken down and no longer picks it.
+Career pages on Greenhouse, Lever, Ashby, Recruitee, Workable, Personio, Breezy HR, BambooHR,
+Teamtailor, Darwinbox and Keka list every open job, so hirejutsu notices when one is taken down and
+no longer picks it.
 If you saved it, applied or have an interview, `fetch` names it and `show` gives the date it closed,
 but its status stays as it is.
 
