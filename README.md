@@ -504,7 +504,7 @@ Apply on the company's site, then record it here. A typical morning:
 hirejutsu run              # fetch and pick today's jobs
 hirejutsu review           # go through the picks: applied, skip, later or open
 hirejutsu applied -t 1 3 7 # or mark picks #1, #3 and #7 as applied in one go
-hirejutsu stats            # statuses, applications per week, response rate
+hirejutsu stats            # statuses, response rate and what gets answers
 ```
 
 Commands take job ids from the ID column, or today's pick numbers (the # column) with `-t`.
@@ -522,6 +522,12 @@ hirejutsu export           # CSV of tracked jobs in the data folder
 
 `status` takes new, saved, applied, interview, offer, rejected or skipped. Jobs you mark are left
 out of later picks.
+
+`stats` also shows what gets answers: how many of your applications led to an interview, offer or
+rejection, by where and how soon you applied and by the pick's score, and how long answers took.
+A group of fewer than 5 applications is too few to tell. When you skip a job, say why with
+`hirejutsu skip 12 --reason "too senior"` or when `review` asks. `stats` lists the common reasons
+of the last 30 days and, for clear ones, a setting to try. It never changes your config.
 
 Career pages on Greenhouse, Lever, Ashby, Recruitee, Workable, Personio, Breezy HR, BambooHR and
 Teamtailor list every open job, so hirejutsu notices when one is taken down and no longer picks it.
