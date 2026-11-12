@@ -6,11 +6,13 @@ import sys
 
 from . import ai, notify, outreach, referrals, schedule
 from .applicant import applicant_path, load_applicant
+from .bank import load_bank
 from .config import CONFIG_NAME, load_config
 from .errors import HirejutsuError
 from .resume import load_profile, read_version, resume_paths
 from .sources import load_sources
 from .sources.boards import Board
+from .tailor import bank_path
 
 OK, WARN, FAIL = "ok", "warn", "fail"
 FEW_SKILLS = 5
@@ -25,7 +27,7 @@ def run_checks(app) -> list[tuple[str, str, str]]:
         return results
     checks = (
         check_resume, check_applicant, check_sources, check_last_fetch, check_schedule, check_notify, check_ai,
-        check_outreach, check_referrals,
+        check_outreach, check_referrals, check_tailor,
     )
     for check in checks:
         try:
@@ -171,3 +173,16 @@ def check_referrals(app) -> tuple[str, str, str]:
     count = "1 connection" if len(connections) == 1 else f"{len(connections)} connections"
     at = "1 company" if companies == 1 else f"{companies} companies"
     return OK, "referrals", ", ".join([f"{count} at {at}", *found])
+
+
+def check_tailor(app) -> tuple[str, str, str]:
+    path = bank_path(app.config)
+    if not path.exists():
+        return WARN, "tailor", f"no {path.name}, run 'hirejutsu tailor --init' to start it from your resume"
+    bank = load_bank(path)
+    bullets = sum(len(entry.bullets) for entry in [*bank.work, *bank.projects])
+    if not bullets:
+        return WARN, "tailor", f"no bullets in {path.name} yet, add yours under work"
+    jobs = "1 job" if len(bank.work) == 1 else f"{len(bank.work)} jobs"
+    count = "1 bullet" if bullets == 1 else f"{bullets} bullets"
+    return OK, "tailor", f"{jobs} and {count} in {path.name}"
