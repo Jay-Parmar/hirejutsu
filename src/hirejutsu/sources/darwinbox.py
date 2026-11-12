@@ -21,6 +21,11 @@ def group_company(board: Company) -> str:
     return board.slug.partition("/")[2]
 
 
+def careers_page(board: Company) -> str:
+    """The page that lists a board's open jobs."""
+    return f"https://{host(board)}/ms/candidatev2/{group_company(board) or 'main'}/careers"
+
+
 @register
 class Darwinbox(AtsSource):
     name = "darwinbox"
