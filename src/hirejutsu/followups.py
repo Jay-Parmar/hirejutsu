@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
-from .models import Job
+from .models import Job, Match
 from .outreach import EMAILED
 from .referrals import ASKED
 from .store import Store
@@ -39,6 +39,8 @@ class Due:
 class Todo:
     """The day's to-do list, in the order to work through it."""
 
+    # Today's picks you have not marked yet, with their pick numbers.
+    picks: list[tuple[int, Match]]
     due: list[Due]
 
 
@@ -85,8 +87,8 @@ def follow_up(found: list[Followup], at: datetime, after_days: int) -> None:
         item.done = at
 
 
-def make_todo(store: Store, settings: dict, now: datetime) -> Todo:
-    """The to-do list for the day of now."""
+def make_todo(store: Store, picks: list[Match], settings: dict, now: datetime) -> Todo:
+    """The to-do list for the day of now, which picked the jobs in picks."""
     today = now.astimezone().date()
     due = []
     for job_id, history in store.histories().items():
@@ -94,4 +96,5 @@ def make_todo(store: Store, settings: dict, now: datetime) -> Todo:
         waiting = [item for item in found if not item.done and due_date(item, settings["after_days"]) <= today]
         if waiting:
             due.append(Due(store.get_job(job_id), waiting))
-    return Todo(sorted(due, key=lambda item: item.followups[0].at))
+    unmarked = [(number, match) for number, match in enumerate(picks, start=1) if match.job.status == "new"]
+    return Todo(unmarked, sorted(due, key=lambda item: item.followups[0].at))

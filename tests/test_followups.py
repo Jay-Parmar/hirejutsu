@@ -3,7 +3,7 @@ from datetime import date, datetime, timezone
 import pytest
 
 from hirejutsu.followups import FOLLOWUPS_DEFAULTS, Followup, due_date, make_todo, open_followups, working_days_after
-from hirejutsu.models import Job
+from hirejutsu.models import Job, Match
 from hirejutsu.store import Store
 
 
@@ -26,8 +26,8 @@ def store(tmp_path):
         yield store
 
 
-def todo(store, now):
-    return make_todo(store, FOLLOWUPS_DEFAULTS, now)
+def todo(store, now, picks=()):
+    return make_todo(store, list(picks), FOLLOWUPS_DEFAULTS, now)
 
 
 @pytest.mark.parametrize("day, count, expected", [
@@ -125,3 +125,11 @@ def test_the_follow_up_waiting_longest_comes_first(store):
     store.add_note(1, "Emailed jobs@acme.com", at=at(5))
     store.set_status(2, "applied", at=at(3))
     assert [due.job.id for due in todo(store, at(16)).due] == [2, 1]
+
+
+def test_the_to_do_list_starts_with_todays_picks_not_marked_yet(store):
+    store.upsert_jobs([job("1"), job("2"), job("3")], at(1))
+    store.set_status(1, "applied", at=at(12, 9))
+    store.set_status(3, "saved", at=at(12, 9))
+    picks = [Match(stored, 0.5) for stored in store.find_jobs()]
+    assert [(number, match.job.id) for number, match in todo(store, at(12), picks).picks] == [(2, 2)]
