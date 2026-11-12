@@ -31,8 +31,8 @@ def user_file(home):
 def test_list_counts_companies_per_ats(tmp_path, client, capsys):
     assert run(tmp_path) == 0
     out = capsys.readouterr().out
-    assert "512 companies" in out
-    assert "greenhouse" in out and "169" in out
+    assert "510 companies" in out
+    assert "greenhouse" in out and "168" in out
     assert "Stripe" in out
 
 

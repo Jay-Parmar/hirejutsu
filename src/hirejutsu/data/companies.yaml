@@ -114,7 +114,6 @@ greenhouse:
   okx: OKX
   otterai: Otter.ai
   pagerduty: PagerDuty
-  parloa: Parloa
   payhawkio: Payhawk
   payoneer: Payoneer
   pendo: Pendo
@@ -176,7 +175,6 @@ lever:
   360learning: 360Learning
   acceldata: Acceldata
   thinkahead: AHEAD
-  aircall: Aircall
   beghouconsulting: Beghou Consulting
   brevo: Brevo
   brightedge: BrightEdge
@@ -187,7 +185,6 @@ lever:
   cred: CRED
   crypto: Crypto.com
   cyderes: Cyderes
-  dlocal: dLocal
   dozee: Dozee
   drivetrain: Drivetrain
   dnb: Dun & Bradstreet
@@ -239,7 +236,6 @@ lever:
   shopback-2: ShopBack
   shyftlabs: ShyftLabs
   sonarsource: Sonar
-  sophos: Sophos
   spotify: Spotify
   Sprinto: Sprinto
   stable-money1: Stable Money
@@ -318,6 +314,7 @@ ashby:
   nubank: Nubank
   openai: OpenAI
   oyster: Oyster
+  parloa: Parloa
   paxos: Paxos
   perplexity: Perplexity
   physicalintelligence: Physical Intelligence
@@ -341,6 +338,7 @@ ashby:
   smallest: Smallest AI
   snowflake: Snowflake
   snyk: Snyk
+  sophos: Sophos
   span: Span
   spotdraft: SpotDraft
   suno: Suno
