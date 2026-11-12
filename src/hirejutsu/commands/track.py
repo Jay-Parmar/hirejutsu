@@ -291,7 +291,8 @@ def print_answers(console, applications: list[Application]) -> None:
     if not applications:
         return
     table = Table("Applied", Column("Jobs", justify="right"), Column("Answers", justify="right"),
-                  Column("Rate", justify="right"), title="What gets answers")
+                  Column("Rate", justify="right"), title="What gets answers",
+                  caption="An answer is an interview, offer or rejection")
     for groups in (by_channel(applications), by_timing(applications), by_score(applications)):
         for group in groups:
             if group.applications:

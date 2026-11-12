@@ -115,5 +115,11 @@ def test_the_median_of_a_few_answers_is_too_few_to_tell(tmp_path, capsys):
     assert "Median days until an answer: 4.5 (from 2 answers, too few to tell)" in stats(tmp_path, capsys)
 
 
+def test_stats_says_what_counts_as_an_answer(tmp_path, capsys):
+    with Store(tmp_path / "hirejutsu.db") as store:
+        apply(store, "a")
+    assert "An answer is an interview, offer or rejection" in stats(tmp_path, capsys)
+
+
 def test_stats_leaves_out_what_gets_answers_without_applications(tmp_path, capsys):
     assert "What gets answers" not in stats(tmp_path, capsys)
