@@ -1,3 +1,4 @@
+import logging
 from datetime import datetime, timezone
 
 import pytest
@@ -63,3 +64,12 @@ def test_the_careers_page_comes_before_who_you_know(store, tmp_path):
     store.upsert_jobs([job("indeed")], NOW)
     pick_today(store, list_acme(tmp_path), PROFILE, NOW)
     assert store.picks(NOW.date())[0].reasons[:2] == [CAREERS_REASON, "You know Priya Sharma (SDE 2) here"]
+
+
+def test_a_broken_companies_file_does_not_stop_the_picks(store, tmp_path, caplog):
+    (tmp_path / "companies.yaml").write_text("lever: [\n", encoding="utf-8")
+    store.upsert_jobs([job("linkedin", url="https://jobs.lever.co/acme/1")], NOW)
+    with caplog.at_level(logging.WARNING, logger="hirejutsu.direct"):
+        matches = pick_today(store, Config({}, tmp_path), PROFILE, NOW)
+    assert matches[0].reasons[0] == CAREERS_REASON
+    assert "Cannot read" in caplog.text

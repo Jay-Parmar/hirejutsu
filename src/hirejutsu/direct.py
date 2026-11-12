@@ -1,12 +1,16 @@
 """Pointing picks from job boards at the company's own careers page, where applications get read."""
 
+import logging
 from datetime import datetime
 from urllib.parse import quote
 
 from .companies import ATSES, Company, detect, find_boards, load_companies, same_company, workday_url
 from .config import Config
+from .errors import HirejutsuError
 from .models import Job, Match, Profile
 from .ranking import rank
+
+log = logging.getLogger(__name__)
 
 # Sites that list other companies' jobs. Hacker News is not one, as companies post their own jobs there.
 JOB_BOARDS = (
@@ -32,7 +36,12 @@ def point(matches: list[Match], jobs: list[Job], profile: Profile, settings: dic
           config: Config) -> list[Match]:
     """The picks, with those from job boards swapped for their career page copy or led by the careers page."""
     copies = career_copies(matches, jobs, profile, settings, now)
-    companies = load_companies(config)
+    try:
+        companies = load_companies(config)
+    except HirejutsuError as exc:
+        # The daily picks must not fail over a mistake in companies.yaml.
+        log.warning("Linking careers pages without the companies list: %s", exc)
+        companies = []
     return [_pointed(match, copies, companies) for match in matches]
 
 
