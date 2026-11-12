@@ -34,11 +34,16 @@ def show_todo(app, args) -> int:
     return 0
 
 
-def build_todo(app, now: datetime) -> followups.Todo:
-    """The to-do list for the day of now."""
+def build_todo(app, now: datetime, strict: bool = True) -> followups.Todo:
+    """The to-do list for the day of now. With strict off, a mistake in people.yaml is only logged."""
     settings = app.config.section("followups", followups.FOLLOWUPS_DEFAULTS)
-    network = referrals.load_network(app.config)
+    network = referrals.load_network(app.config, strict)
     return followups.make_todo(app.store, app.store.picks(now.date()), network, settings, now)
+
+
+def today_part(app, now: datetime) -> list[str]:
+    """The short to-do lines that start the daily report and message."""
+    return followups.today_lines(build_todo(app, now, strict=False))
 
 
 def print_todo(console, todo: followups.Todo) -> None:

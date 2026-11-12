@@ -79,6 +79,7 @@ def test_a_second_run_keeps_the_earlier_picks_and_shows_the_whole_day(home, monk
     assert "1. https://x/0 via demo" in out
     assert "4. https://x/3 via demo" in out
     assert report_titles(home) == [
+        "## Today",
         "## 1. Python Engineer 0 at Company 0",
         "## 2. Python Engineer 1 at Company 1",
         "## 3. Python Engineer 2 at Company 2",
