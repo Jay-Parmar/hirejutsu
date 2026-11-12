@@ -3,6 +3,7 @@
 Everything here picks and orders what you wrote. Nothing is rewritten or added.
 """
 
+import re
 from collections import Counter
 from dataclasses import dataclass
 from functools import cache
@@ -10,7 +11,7 @@ from functools import cache
 from .bank import Bank, Bullet, Role
 from .models import Job
 from .ranking import STOPWORDS, WORD, has_term
-from .resume import find_skills, skill_terms, spellings, term_pattern
+from .resume import UNTIL_NOW, find_skills, skill_terms, spellings, term_pattern
 
 # Most bullets the newest job keeps, then the next ones. Every older job keeps the last number.
 KEEP = (6, 4, 3, 2)
@@ -31,6 +32,25 @@ class Pick:
     entry: int
     bullet: Bullet
     fit: tuple[int, int]
+
+
+@dataclass
+class Resume:
+    """What goes on a resume for one job, in order."""
+
+    job: Job
+    wanted: Wanted
+    summary: str
+    skills: dict[str, list[str]]
+    roles: list[Role]
+    picks: list[Pick]
+
+
+def resume_for(job: Job, bank: Bank) -> Resume:
+    """A resume for the job from your bank: the bullets and summary that fit it best, and its skills first."""
+    want = wanted(job, bank)
+    roles = by_date(bank.work)
+    return Resume(job, want, summary(bank, want), skill_groups(bank, want), roles, role_picks(roles, want))
 
 
 def wanted(job: Job, bank: Bank) -> Wanted:
@@ -65,6 +85,21 @@ def words(text: str) -> list[str]:
         if len(word) > 2 and word[0].isalpha() and word not in STOPWORDS and word not in names:
             found.append(word[:-1] if word.endswith("s") and not word.endswith("ss") else word)
     return found
+
+
+def by_date(roles: list[Role]) -> list[Role]:
+    """Jobs newest first: current ones, then by the years they ended and began. Jobs that tie keep their order."""
+    return sorted(roles, key=lambda role: (_current(role), _year(role.end), _year(role.start)), reverse=True)
+
+
+def _current(role: Role) -> bool:
+    """True for a job without an end date, or one that ends at present."""
+    return not role.end or re.fullmatch(UNTIL_NOW, role.end, re.IGNORECASE) is not None
+
+
+def _year(value: str) -> int:
+    found = re.search(r"(?:19|20)\d\d", value)
+    return int(found.group()) if found else 0
 
 
 def role_picks(roles: list[Role], want: Wanted) -> list[Pick]:

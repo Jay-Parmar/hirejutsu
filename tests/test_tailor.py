@@ -78,3 +78,21 @@ def test_words_the_job_uses_more_than_once_count_after_skills():
     picks = [tailor.Pick(0, bullet, tailor.fit(bullet, wanted)) for bullet in bullets]
     assert [pick.fit for pick in picks] == [(0, 2), (1, 0)]
     assert texts(tailor.best(picks, 1)) == ["Wrote Django views."]
+
+
+def test_jobs_go_newest_first_with_current_ones_on_top():
+    roles = [
+        Role("Intern", start="2016", end="2017"), Role("Lead", start="2019", end="Present"),
+        Role("Engineer", start="2017-07", end="Dec 2020"), Role("Senior Engineer", start="Jan 2021"),
+        Role("Developer", start="2017", end="2020"),
+    ]
+    assert [role.title for role in tailor.by_date(roles)] == ["Senior Engineer", "Lead", "Engineer", "Developer", "Intern"]
+
+
+def test_the_newest_job_keeps_the_most_bullets_wherever_the_bank_lists_it():
+    bullets = [Bullet(f"Wrote Python service {m}.") for m in range(8)]
+    bank = Bank(work=[Role("Engineer", start="2015", end="2018", bullets=bullets),
+                      Role("Senior Engineer", start="2018", bullets=bullets)])
+    resume = tailor.resume_for(job(PAYMENTS), bank)
+    assert [role.title for role in resume.roles] == ["Senior Engineer", "Engineer"]
+    assert [pick.entry for pick in resume.picks] == [0] * 6 + [1] * 4
