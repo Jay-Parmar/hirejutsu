@@ -60,3 +60,37 @@ def test_the_word_file_is_an_a4_page_that_reads_back_the_same(tmp_path):
     title = document.paragraphs[7].runs[0]
     assert (title.text, title.bold) == ("Senior Engineer", True)
     assert read_text(path).splitlines() == [block.text for block in blocks]
+
+
+def test_the_cover_note_names_the_role_and_quotes_the_best_bullets():
+    assert tailor.cover_note(tailor.resume_for(JOB, BANK, ASHA, 100), 6.5) == (
+        "Dear Hiring Manager,\n"
+        "\n"
+        "I would like to apply for the Backend Engineer role at Acme. I have 6+ years of experience. "
+        "Here is some of the work I have done:\n"
+        "\n"
+        "- Built payment APIs in Python.\n"
+        "- Moved reports to PostgreSQL.\n"
+        "- Streams events through Kafka.\n"
+        "\n"
+        "I would be glad to talk more about the role. Thank you for your time.\n"
+        "\n"
+        "Best regards,\n"
+        "Asha Rao\n"
+    )
+
+
+def test_the_cover_note_quotes_the_bullets_that_fit_best_first():
+    bank = Bank(work=[Role("Engineer", bullets=[Bullet("Ran the book club."), Bullet("Wrote Python and Kafka code."),
+                                                Bullet("Tuned PostgreSQL."), Bullet("Hosted the hackathon.")])])
+    note = tailor.cover_note(tailor.resume_for(JOB, bank, ASHA, 100), None)
+    assert "years" not in note
+    assert "\n- Wrote Python and Kafka code.\n- Tuned PostgreSQL.\n- Ran the book club.\n" in note
+
+
+def test_the_cover_note_keeps_to_about_150_words():
+    long = "and ran the services that took card payments for many shops " * 4
+    bank = Bank(work=[Role("Engineer", bullets=[Bullet(f"Built Python service {n} {long}") for n in range(3)])])
+    note = tailor.cover_note(tailor.resume_for(JOB, bank, ASHA, 100), 6)
+    assert note.count("\n- ") == 2
+    assert len(note.split()) <= 150

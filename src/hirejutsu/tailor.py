@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
 
+from . import outreach
 from .applicant import Applicant, School
 from .bank import Bank, Bullet, Project, Role
 from .models import Job
@@ -26,6 +27,8 @@ BULLET_LINE = 95
 TALL = ("name", "heading")
 # How each kind of paragraph starts in the Markdown copy.
 MARKS = {"name": "# ", "heading": "## ", "entry": "### ", "bullet": "- "}
+# About the most words in a cover note.
+NOTE_WORDS = 150
 
 
 @dataclass
@@ -371,3 +374,28 @@ def new_document():
     heading.paragraph_format.space_before = Pt(8)
     heading.paragraph_format.space_after = Pt(2)
     return document
+
+
+def cover_note(resume: Resume, years: float | None) -> str:
+    """A short note for the application: the role, your years and your two or three best bullets, word for word."""
+    # Of the bullets that fit as well, the one higher on the resume comes first.
+    picks = sorted(resume.picks, key=lambda pick: pick.fit, reverse=True)
+    note = _note(resume, picks[:3], years)
+    return note if len(note.split()) <= NOTE_WORDS else _note(resume, picks[:2], years)
+
+
+def _note(resume: Resume, picks: list[Pick], years: float | None) -> str:
+    """The cover note with these bullets."""
+    job = resume.job
+    opening = [f"I would like to apply for the {outreach.role(job)} at {job.company}."]
+    experience = outreach.years_text(years)
+    if experience:
+        opening.append(f"I have {experience} of experience.")
+    if picks:
+        opening.append("Here is some of the work I have done:")
+    lines = ["Dear Hiring Manager,", "", " ".join(opening)]
+    if picks:
+        lines += ["", *(f"- {pick.bullet.text}" for pick in picks)]
+    lines += ["", "I would be glad to talk more about the role. Thank you for your time.", "", "Best regards,",
+              resume.applicant.name]
+    return "\n".join(lines).rstrip() + "\n"
