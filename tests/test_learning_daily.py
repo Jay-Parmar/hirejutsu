@@ -54,6 +54,15 @@ def test_jobs_from_the_channel_that_answers_more_move_up(store, tmp_path):
     assert matches[0].reasons[0] == "Job boards answered 50% of your applications, career pages 10%"
 
 
+def test_learning_enabled_false_leaves_the_picks_alone(store, tmp_path):
+    apply(store, "Globex", 3)
+    store.upsert_jobs([job("a", "Globex", "python django"), job("b", "Initech")], NOW)
+    config = Config({"learning": {"enabled": False, "penalty": 0.5}}, tmp_path)
+    matches = pick_today(store, config, PROFILE, NOW)
+    assert picked(matches) == ["a", "b"]
+    assert "No answer to 3 applications here" not in matches[0].reasons
+
+
 @pytest.mark.parametrize("count, answered, days", [(0, 0, 40), (2, 0, 40), (3, 1, 40), (3, 0, 20)])
 def test_the_picks_stay_the_same_until_there_is_enough_to_learn_from(store, tmp_path, count, answered, days):
     apply(store, "Company 1", count, days, answered)

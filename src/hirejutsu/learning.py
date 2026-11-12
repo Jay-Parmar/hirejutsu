@@ -11,6 +11,7 @@ from .referrals import ASKED, company_key
 from .store import Store
 
 LEARNING_DEFAULTS = {
+    "enabled": True,
     "min_ignored": 3,
     "wait_days": 30,
     "penalty": 0.1,
@@ -208,8 +209,10 @@ class Lessons:
 
 
 def load_lessons(store: Store, config: Config, now: datetime) -> Lessons:
-    """What your applications so far say about the picks."""
+    """What your applications so far say about the picks. Nothing when learning is off."""
     settings = config.section("learning", LEARNING_DEFAULTS)
+    if not settings["enabled"]:
+        return Lessons(settings)
     applications = load_applications(store)
     return Lessons(settings, ignored_companies(applications, settings, now), better_channel(applications))
 
