@@ -4,7 +4,10 @@ from hirejutsu.models import Job, Match
 from hirejutsu.report import html_page
 
 DAY = date(2026, 11, 12)
-LINK = '<a href="https://jobs.lever.co/acme" target="_blank" rel="noopener noreferrer">https://jobs.lever.co/acme</a>'
+LINK = (
+    '<a href="https://jobs.lever.co/acme" target="_blank" rel="noopener noreferrer" '
+    'style="overflow-wrap: anywhere">https://jobs.lever.co/acme</a>'
+)
 
 
 def page(reason):

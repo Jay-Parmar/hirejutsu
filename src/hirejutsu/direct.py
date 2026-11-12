@@ -137,4 +137,6 @@ def reason_html(reason: str) -> str:
 
 
 def _link_html(url: str) -> str:
-    return f'<a href="{escape(url)}" target="_blank" rel="noopener noreferrer">{escape(url)}</a>'
+    link = escape(url)
+    # A long address may break anywhere, so the page does not scroll sideways on a phone.
+    return f'<a href="{link}" target="_blank" rel="noopener noreferrer" style="overflow-wrap: anywhere">{link}</a>'
