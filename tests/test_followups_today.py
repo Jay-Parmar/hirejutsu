@@ -140,3 +140,9 @@ def test_rebuilding_todays_report_keeps_the_today_part(home, posts):
     today = datetime.now().astimezone().date()
     report = (home / "reports" / f"{today.isoformat()}.md").read_text(encoding="utf-8")
     assert "## Today\n\n- Apply to 1 pick: #1\n" in report
+
+
+def test_sending_todays_picks_again_keeps_the_today_part(home, posts):
+    assert main(["--home", str(home), "run", "--no-notify"]) == 0
+    assert main(["--home", str(home), "notify"]) == 0
+    assert "Today:\nApply to 1 pick: #1\n" in posts[0]["content"]
