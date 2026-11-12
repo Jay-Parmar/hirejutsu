@@ -14,6 +14,8 @@ ROLE_FIELDS = ("title", "company", "location", "start", "end", "bullets")
 @dataclass
 class Bullet:
     text: str
+    # Words the bullet shows without naming them. They count when matching a job and are never printed.
+    tags: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -53,6 +55,14 @@ def _entries(data: dict, key: str, names: tuple) -> list[dict]:
     entries = []
     for item in data.get(key) or []:
         entry = {name: text(value) for name, value in item.items() if name in names and name != "bullets"}
-        entry["bullets"] = [Bullet(text(line)) for line in item.get("bullets") or []]
+        entry["bullets"] = [_bullet(line) for line in item.get("bullets") or []]
         entries.append(entry)
     return entries
+
+
+def _bullet(item) -> Bullet:
+    """A bullet written as text, or as text with tags."""
+    if not isinstance(item, dict):
+        return Bullet(text(item))
+    tags = item.get("tags") or []
+    return Bullet(text(item.get("text")), [text(tag) for tag in ([tags] if isinstance(tags, str) else tags)])

@@ -49,3 +49,19 @@ def test_the_bank_holds_summaries_skills_and_jobs(tmp_path):
 
 def test_an_empty_file_is_an_empty_bank(tmp_path):
     assert load_bank(write(tmp_path, "")) == Bank()
+
+
+def test_a_bullet_can_have_tags(tmp_path):
+    bank = load_bank(write(tmp_path, """
+work:
+  - title: Engineer
+    bullets:
+      - text: Cut query times by 40%.
+        tags: [PostgreSQL, performance]
+      - text: Ran the on-call rota.
+        tags: on-call
+"""))
+    assert bank.work[0].bullets == [
+        Bullet("Cut query times by 40%.", ["PostgreSQL", "performance"]),
+        Bullet("Ran the on-call rota.", ["on-call"]),
+    ]
