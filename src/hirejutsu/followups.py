@@ -67,7 +67,7 @@ class Todo:
 
     # Today's picks you have not marked yet, with their pick numbers.
     picks: list[tuple[int, Match]]
-    # People you know at today's picks that you have not asked for a referral for them.
+    # People you know at today's picks that you have not asked to refer you yet.
     asks: list[tuple[Match, Referrer]]
     due: list[Due]
     # Applications that went to no reply today.
@@ -92,7 +92,7 @@ def due_date(followup: Followup, after_days: int) -> date:
 
 
 def open_followups(history: list, after_days: int) -> list[Followup]:
-    """What a job's history, as Store.history gives it, asks you to follow up on, oldest first."""
+    """What you did about a job that still needs a follow-up or an answer, oldest first, from Store.history."""
     found = []
     for status, at, note in history:
         ask = ASKED.fullmatch(note)
@@ -121,7 +121,7 @@ def follow_up(found: list[Followup], at: datetime, after_days: int) -> None:
 
 
 def make_todo(store: Store, picks: list[Match], network: Network, settings: dict, now: datetime) -> Todo:
-    """The to-do list for the day of now, which picked the jobs in picks. Notes no reply where it is due first."""
+    """The to-do list for the day of now, given its picks. First notes no reply on applications that waited too long."""
     note_no_replies(store, settings, now)
     today = now.astimezone().date()
     due, quiet = [], []
@@ -331,7 +331,8 @@ def _job_html(job: Job) -> str:
 def _command_html(command: str) -> str:
     """A command and a button that copies it."""
     command = escape(command)
-    return f'<span class="command"><code>{command}</code><button type="button" data-copy="{command}">Copy</button></span>'
+    button = f'<button type="button" data-copy="{command}">Copy</button>'
+    return f'<span class="command"><code>{command}</code>{button}</span>'
 
 
 def _pick_html(number: int, match: Match) -> str:
