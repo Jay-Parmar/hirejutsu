@@ -46,6 +46,8 @@ class Todo:
     # People you know at today's picks that you have not asked for a referral for them.
     asks: list[tuple[Match, Referrer]]
     due: list[Due]
+    # Applications that went to no reply today.
+    quiet: list[Job]
 
 
 def working_days_after(day: date, count: int) -> date:
@@ -95,14 +97,17 @@ def make_todo(store: Store, picks: list[Match], network: Network, settings: dict
     """The to-do list for the day of now, which picked the jobs in picks. Notes no reply where it is due first."""
     note_no_replies(store, settings, now)
     today = now.astimezone().date()
-    due = []
+    due, quiet = [], []
     for job_id, history in store.histories().items():
         found = open_followups(history, settings["after_days"])
         waiting = [item for item in found if not item.done and due_date(item, settings["after_days"]) <= today]
         if waiting:
             due.append(Due(store.get_job(job_id), waiting))
+        if any(NO_REPLY.fullmatch(note) and at.astimezone().date() == today for _, at, note in history):
+            quiet.append(store.get_job(job_id))
     unmarked = [(number, match) for number, match in enumerate(picks, start=1) if match.job.status == "new"]
-    return Todo(unmarked, referral_asks(store, picks, network), sorted(due, key=lambda item: item.followups[0].at))
+    due.sort(key=lambda item: item.followups[0].at)
+    return Todo(unmarked, referral_asks(store, picks, network), due, quiet)
 
 
 def referral_asks(store: Store, picks: list[Match], network: Network) -> list[tuple[Match, Referrer]]:

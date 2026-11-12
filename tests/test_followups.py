@@ -193,3 +193,11 @@ def test_only_applications_go_to_no_reply(store):
     store.add_note(1, "Emailed jobs@acme.com", at=at(2))
     todo(store, at(30))
     assert notes(store, 1) == ["Emailed jobs@acme.com"]
+
+
+def test_the_to_do_list_ends_with_applications_that_went_to_no_reply_today(store):
+    store.upsert_jobs([job("1"), job("2")], at(1))
+    store.set_status(1, "applied", at=at(2))
+    assert [stored.id for stored in todo(store, at(23)).quiet] == [1]
+    assert [stored.id for stored in todo(store, at(23, 18)).quiet] == [1]
+    assert todo(store, at(24)).quiet == []
