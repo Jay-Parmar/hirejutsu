@@ -130,6 +130,7 @@ def test_watch_adds_new_matches_to_the_days_report(home, capsys):
     assert "Added to today's picks as #3 to #4." in capsys.readouterr().out
     report = (home / "reports" / f"{date.today().isoformat()}.md").read_text(encoding="utf-8")
     assert [line for line in report.splitlines() if line.startswith("## ")] == [
+        "## Today",
         "## 1. Backend Engineer at Acme",
         "## 2. Backend Engineer at Beta",
         "## 3. Backend Engineer at Gamma",
@@ -211,3 +212,13 @@ def test_watch_names_tracked_jobs_that_were_taken_down(home, monkeypatch, capsys
     monkeypatch.setattr(Lever, "listings", {"Acme": {"lever:other"}}, raising=False)
     assert hj(home, "watch") == 0
     assert "Taken down: Backend Engineer at Acme (applied today)" in capsys.readouterr().out
+
+
+def test_watch_keeps_the_today_part_in_the_days_report(home, capsys):
+    post("Acme", 3)
+    post("Beta", 2)
+    morning(home, capsys)
+    post("Gamma", 5, location="Bengaluru")
+    assert hj(home, "watch") == 0
+    report = (home / "reports" / f"{date.today().isoformat()}.md").read_text(encoding="utf-8")
+    assert "## Today\n\n- Apply to 3 picks" in report

@@ -10,7 +10,7 @@ from ..report import report_settings, save_reports
 from ..resume import load_profile
 from .fetch import fetch_jobs, print_closed, print_results
 from .notify import print_sent
-from .report import show_saved
+from .report import show_saved, todays_part
 
 
 def register(sub) -> None:
@@ -43,7 +43,7 @@ def watch(app, args) -> int:
     first = len(day) - len(matches) + 1
     numbers = f"#{first}" if first == len(day) else f"#{first} to #{len(day)}"
     app.console.print(f"Added to today's picks as {numbers}.")
-    show_saved(app, save_reports(day, app.config, now.date(), formats), False)
+    show_saved(app, save_reports(day, app.config, now.date(), formats, todays_part(app, now.date())), False)
     print_sent(app.console, send_all(app.config, app.client, alert_message(matches, now)))
     return 0
 
