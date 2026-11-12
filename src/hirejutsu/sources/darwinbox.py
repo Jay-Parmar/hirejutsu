@@ -12,7 +12,13 @@ REMOTE = {0: False, 1: True}
 
 def host(board: Company) -> str:
     """Boards on darwinbox.in go by their subdomain, boards on other Darwinbox domains by their host."""
-    return board.slug if "." in board.slug else f"{board.slug}.darwinbox.in"
+    name = board.slug.partition("/")[0]
+    return name if "." in name else f"{name}.darwinbox.in"
+
+
+def group_company(board: Company) -> str:
+    """The company id of a board shared by a group of companies, written after a slash as in godigit/a651fd."""
+    return board.slug.partition("/")[2]
 
 
 @register
@@ -21,13 +27,16 @@ class Darwinbox(AtsSource):
     label = "Darwinbox career pages"
     complete = True
 
-    def api(self, board: Company) -> str:
-        return f"https://{host(board)}/ms/candidateapi/job/alljobs"
+    def search(self, board: Company, page: int, limit: int = PAGE) -> dict:
+        payload = {"page": page, "limit": limit}
+        if group_company(board):
+            payload["companyId"] = group_company(board)
+        return self.client.post_json(f"https://{host(board)}/ms/candidateapi/job/alljobs", payload)
 
     def board_jobs(self, board: Company) -> list[Job]:
         jobs, page = [], 1
         while True:
-            data = self.client.post_json(self.api(board), {"page": page, "limit": PAGE})
+            data = self.search(board, page)
             items = data.get("data") or []
             jobs += [self.to_job(board, item) for item in items]
             if not items or len(jobs) >= data.get("job_counts", 0):
@@ -36,19 +45,20 @@ class Darwinbox(AtsSource):
 
     def probe(self, board: Company) -> tuple[int, str]:
         # The job list gives no company name.
-        return self.client.post_json(self.api(board), {"page": 1, "limit": 1}).get("job_counts") or 0, ""
+        return self.search(board, 1, limit=1).get("job_counts") or 0, ""
 
     def to_job(self, board: Company, item: dict) -> Job:
         description = html_to_text(item.get("jd"))
         if item.get("experience"):
             # The years asked are a field of their own and often missing from the text.
             description = f"{description}\nExperience: {clean(item['experience'])}".strip()
+        site = group_company(board) or "main"
         return Job(
             source=self.name,
             external_id=item["id"],
             title=clean(item.get("title") or item.get("designation_name")),
             company=board.name,
-            url=f"https://{host(board)}/ms/candidatev2/main/careers/jobDetails/{item['id']}",
+            url=f"https://{host(board)}/ms/candidatev2/{site}/careers/jobDetails/{item['id']}",
             location="; ".join(clean(place) for place in item.get("tool_tip_locations") or [] if clean(place)),
             remote=REMOTE.get(item.get("is_remote")),
             description=description,

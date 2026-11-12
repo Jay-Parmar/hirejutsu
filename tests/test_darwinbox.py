@@ -102,3 +102,20 @@ def test_boards_on_darwinbox_com_are_named_by_their_host(tmp_path):
     assert job.url == "https://visteon-panorama.darwinbox.com/ms/candidatev2/main/careers/jobDetails/a6abe35311d300"
     url = "https://visteon-panorama.darwinbox.com/ms/candidatev2/main/careers/allJobs"
     assert detect(url) == ("darwinbox", "visteon-panorama.darwinbox.com")
+
+
+def test_a_group_company_board_asks_for_its_company(tmp_path):
+    api = "https://godigit.darwinbox.in/ms/candidateapi/job/alljobs"
+    client = FakeClient({api: fixture("darwinbox.json")})
+    source = Darwinbox(board_config(tmp_path, "darwinbox", {"godigit/a651fdd75445d1": "Digit"}), client)
+    job = source.board_jobs(Company("darwinbox", "godigit/a651fdd75445d1", "Digit"))[0]
+    assert client.calls[0][3] == {"page": 1, "limit": 100, "companyId": "a651fdd75445d1"}
+    assert job.url == "https://godigit.darwinbox.in/ms/candidatev2/a651fdd75445d1/careers/jobDetails/a6abe35311d300"
+
+
+@pytest.mark.parametrize("url, board", [
+    ("https://godigit.darwinbox.in/ms/candidatev2/a651fdd75445d1/careers/home", "godigit/a651fdd75445d1"),
+    ("https://upgrad.darwinbox.in/ms/candidate/main/careers", "upgrad"),
+])
+def test_group_company_links_name_the_company(url, board):
+    assert detect(url) == ("darwinbox", board)
