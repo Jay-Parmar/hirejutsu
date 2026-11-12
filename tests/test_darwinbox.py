@@ -1,8 +1,11 @@
 from datetime import datetime, timezone
 
+import pytest
 from fakes import FakeClient, board_config, fixture
 
-from hirejutsu.companies import Company
+from hirejutsu.app import App
+from hirejutsu.cli import main
+from hirejutsu.companies import Company, detect
 from hirejutsu.sources.darwinbox import Darwinbox
 
 API = "https://atherenergy.darwinbox.in/ms/candidateapi/job/alljobs"
@@ -72,3 +75,20 @@ def test_fetch_reads_the_boards_in_the_company_list(tmp_path):
 
 def test_darwinbox_boards_list_every_job():
     assert Darwinbox.complete
+
+
+@pytest.mark.parametrize("url", [
+    "https://atherenergy.darwinbox.in/ms/candidatev2/main/careers/allJobs",
+    "https://atherenergy.darwinbox.in/ms/candidatev2/main/careers/jobDetails/a6abe35311d300",
+    "https://atherenergy.darwinbox.in/ms/candidate/careers",
+])
+def test_careers_links_name_the_board(url):
+    assert detect(url) == ("darwinbox", "atherenergy")
+
+
+def test_a_board_is_added_from_its_careers_page(tmp_path, monkeypatch, capsys):
+    client = FakeClient({API: fixture("darwinbox.json")})
+    monkeypatch.setattr(App, "client", property(lambda app: client))
+    url = "https://atherenergy.darwinbox.in/ms/candidatev2/main/careers/allJobs"
+    assert main(["--home", str(tmp_path), "companies", "add", url, "--name", "Ather Energy"]) == 0
+    assert "Added Ather Energy (darwinbox:atherenergy) with 2 open jobs" in capsys.readouterr().out

@@ -37,6 +37,7 @@ SUBDOMAINS = {
     "bamboohr.com": "bamboohr",
     "teamtailor.com": "teamtailor",
     "workable.com": "workable",
+    "darwinbox.in": "darwinbox",
 }
 RESERVED = {"www", "app", "api", "apply", "jobs"}
 LOCALE = re.compile(r"[a-z]{2}-[a-z]{2}", re.I)
