@@ -1,5 +1,6 @@
 # Built-in companies for the career page sources, by ATS and board name.
-# Every board was live with at least one open job on 2026-10-17.
+# Every board was live with at least one open job on 2026-11-12, except 25 Workable boards
+# last checked on 2026-10-17.
 # Add or remove companies in companies.yaml in your data folder, not here.
 
 greenhouse:
