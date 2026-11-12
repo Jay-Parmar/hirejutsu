@@ -8,6 +8,7 @@ from importlib import resources
 from pathlib import Path
 from string import Template
 
+from .config import Config
 from .models import Job, Match
 from .outreach import EMAILED, mailto, role
 from .referrals import ASKED, Network, Referrer, asked
@@ -273,6 +274,18 @@ def step_lines(item: Step) -> list[str]:
     if item.to:
         lines += [f"[Write email]({mailto(item.to, item.subject, item.text)})", ""]
     return lines
+
+
+def save_pages(todo: Todo, config: Config, day: date) -> list[Path]:
+    """Write the to-do list to todo-YYYY-MM-DD.md and .html in the reports folder. Returns the files."""
+    folder = config.reports_dir
+    folder.mkdir(parents=True, exist_ok=True)
+    paths = []
+    for suffix, render in (("md", markdown), ("html", html_page)):
+        path = folder / f"todo-{day.isoformat()}.{suffix}"
+        path.write_text(render(todo, day), encoding="utf-8")
+        paths.append(path)
+    return paths
 
 
 def html_page(todo: Todo, day: date) -> str:

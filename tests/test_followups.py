@@ -9,7 +9,7 @@ from hirejutsu.config import Config
 from hirejutsu.contacts import Contact
 from hirejutsu.followups import (
     FOLLOWUPS_DEFAULTS, Due, Followup, Step, Todo, draft, due_date, found_addresses, html_page, make_todo, markdown,
-    message, open_followups, working_days_after,
+    message, open_followups, save_pages, working_days_after,
 )
 from hirejutsu.models import Job, Match, Profile
 from hirejutsu.outreach import mailto
@@ -402,3 +402,10 @@ def test_html_page_loads_nothing_from_the_internet():
     page = html_page(full_todo(), DAY)
     for loads in ("src=", "url(", "<link", "@import"):
         assert loads not in page
+
+
+def test_the_pages_are_saved_next_to_the_daily_reports(tmp_path):
+    paths = save_pages(full_todo(), Config({}, tmp_path), DAY)
+    assert paths == [tmp_path / "reports" / "todo-2026-11-12.md", tmp_path / "reports" / "todo-2026-11-12.html"]
+    assert paths[0].read_text(encoding="utf-8").startswith("# To do for 2026-11-12")
+    assert paths[1].read_text(encoding="utf-8").startswith("<!doctype html>")
