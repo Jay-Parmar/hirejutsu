@@ -296,6 +296,26 @@ on, at your own risk. hirejutsu only reads job listings, a few searches a day, a
 or applies for you. If a site starts refusing requests (usually a temporary rate limit on your
 IP address), `hirejutsu fetch` shows the error and skips that site's other searches for the run.
 
+## Apply on the company site
+
+An application on the company's own site is more likely to be read than one sent through a job
+board: in CareerPlug's data, career pages brought 13% of applicants but 26% of hires, while job
+boards brought 61% of applicants and 42% of hires. So when a pick comes from LinkedIn, Indeed,
+Naukri, Glassdoor, ZipRecruiter or a remote job board other than Hacker News, hirejutsu points you to
+the company's careers page:
+
+- If hirejutsu also read the same job (same company and title) from the company's career page and
+  it passes your filters, that copy becomes the pick, with the same score and reasons.
+- Otherwise, if hirejutsu reads the company's career page, built in or added by you, the first
+  reason links it, like "Apply on Acme's careers page: https://jobs.lever.co/acme".
+- Otherwise, if the job's link or description points to a careers page, the first reason links that
+  one, and the company is added to `companies.yaml` so later fetches read its jobs directly. `run`
+  prints what it added, like "Added Acme (lever:acme) from a pick on LinkedIn."
+
+Set `add_companies: false` under `direct` in the config to keep your companies as they are. A board
+you removed with `companies remove` is never added back. The links in the reasons are clickable in
+the HTML report.
+
 ## Daily picks
 
 ```
