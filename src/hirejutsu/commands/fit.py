@@ -7,7 +7,7 @@ from rich.text import Text
 from ..daily import candidates, ranking_settings
 from ..fit import OTHER, Fit, fits, resume_texts
 from ..models import Job
-from ..ranking import CLOSE_TITLE, _years_asked, breakdown
+from ..ranking import CLOSE_TITLE, breakdown, years_asked
 from ..resume import load_profile
 from .track import add_ids, find_job, todays_picks
 
@@ -56,7 +56,7 @@ def resume_line(ranked: list[Fit]) -> str:
 
 def years_line(job: Job, years: float | None) -> str:
     """Like "Years: the job asks 5+, you have 6"."""
-    asked = _years_asked(f"{job.title}\n{job.description}".lower())
+    asked = years_asked(f"{job.title}\n{job.description}".lower())
     if asked is None:
         wanted = "the job doesn't say"
     else:

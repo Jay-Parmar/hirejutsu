@@ -8,7 +8,7 @@ from pathlib import Path
 from .config import Config
 from .errors import HirejutsuError
 from .models import Job, Match, Profile
-from .ranking import NEUTRAL, RANKING_DEFAULTS, _similarity, _terms, _vector
+from .ranking import NEUTRAL, RANKING_DEFAULTS, cosine, tfidf_vector, word_counts
 from .resume import find_skills, read_version, resume_paths, spellings, term_pattern
 
 log = logging.getLogger(__name__)
@@ -117,10 +117,10 @@ def _score(asked: list[tuple[str, str]], missing: list[tuple[str, str]], text: s
     """The share of the job's skills a resume shows mixed with how close its words are, as ranking mixes them."""
     total = sum(PART_WEIGHTS[part] for _, part in asked)
     skills = 1 - sum(PART_WEIGHTS[part] for _, part in missing) / total if total else NEUTRAL
-    ours, theirs = _terms(text.lower()), _terms(job_text.lower())
+    ours, theirs = word_counts(text.lower()), word_counts(job_text.lower())
     # With no other jobs to learn from, every word weighs the same.
     same = dict.fromkeys([*ours, *theirs], 1.0)
-    words = _similarity(_vector(ours, same), _vector(theirs, same))
+    words = cosine(tfidf_vector(ours, same), tfidf_vector(theirs, same))
     weights = RANKING_DEFAULTS["weights"]
     return (weights["skills"] * skills + weights["text"] * words) / (weights["skills"] + weights["text"])
 
