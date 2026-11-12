@@ -69,7 +69,7 @@ def careers_reason(job: Job, board: Company) -> str:
 
 
 def add_companies(config: Config, matches: list[Match]) -> list[tuple[Company, Job]]:
-    """Add the boards that job board picks name to companies.yaml, so later fetches read them. Returns them."""
+    """Add the boards that job board picks name to companies.yaml, and return each with the job that named it."""
     if not config.section("direct", DIRECT_DEFAULTS)["add_companies"]:
         return []
     try:
