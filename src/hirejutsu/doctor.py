@@ -8,7 +8,7 @@ from . import ai, notify, outreach, referrals, schedule
 from .applicant import applicant_path, load_applicant
 from .config import CONFIG_NAME, load_config
 from .errors import HirejutsuError
-from .resume import load_profile
+from .resume import load_profile, read_version, resume_paths
 from .sources import load_sources
 from .sources.boards import Board
 
@@ -53,9 +53,11 @@ def check_config(app) -> tuple[str, str, str]:
 
 def check_resume(app) -> tuple[str, str, str]:
     profile = load_profile(app.config)
+    versions = [read_version(path) for path in resume_paths(app.config)[1:]]
     years = f", {profile.years:g} years" if profile.years else ""
     titles = f", {', '.join(profile.titles)}" if profile.titles else ""
-    detail = f"{len(profile.skills)} skills{titles}{years}"
+    more = f", {len(versions)} more {'version' if len(versions) == 1 else 'versions'}" if versions else ""
+    detail = f"{len(profile.skills)} skills{titles}{years}{more}"
     if len(profile.skills) < FEW_SKILLS:
         return WARN, "resume", f"{detail}. Add skills under profile.skills, see 'hirejutsu resume'"
     return OK, "resume", detail
