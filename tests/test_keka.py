@@ -3,7 +3,9 @@ from datetime import datetime, timezone
 import pytest
 from fakes import FakeClient, board_config, fixture
 
-from hirejutsu.companies import Company
+from hirejutsu.app import App
+from hirejutsu.cli import main
+from hirejutsu.companies import Company, detect
 from hirejutsu.sources.keka import Keka
 
 JOBS = "https://jupiter.keka.com/careers/api/jobs/default/active"
@@ -65,3 +67,23 @@ def test_fetch_reads_the_boards_in_the_company_list(tmp_path):
 
 def test_keka_boards_list_every_job():
     assert Keka.complete
+
+
+@pytest.mark.parametrize("url", [
+    "https://jupiter.keka.com/careers/",
+    "https://jupiter.keka.com/careers/jobdetails/145340",
+])
+def test_careers_links_name_the_board(url):
+    assert detect(url) == ("keka", "jupiter")
+
+
+def test_the_keka_home_page_is_not_a_board():
+    assert detect("https://www.keka.com/careers") is None
+
+
+def test_a_board_is_added_from_its_careers_page(tmp_path, monkeypatch, capsys):
+    client = FakeClient({JOBS: fixture("keka.json")})
+    monkeypatch.setattr(App, "client", property(lambda app: client))
+    url = "https://jupiter.keka.com/careers/"
+    assert main(["--home", str(tmp_path), "companies", "add", url, "--name", "Jupiter"]) == 0
+    assert "Added Jupiter (keka:jupiter) with 2 open jobs" in capsys.readouterr().out
