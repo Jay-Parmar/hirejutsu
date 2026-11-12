@@ -76,3 +76,13 @@ def test_a_recruiter_email_counts_when_sent_before_or_soon_after_applying(store)
     store.add_note(found["asked"], asked_note("Priya Sharma"), at=days_ago(19))
     emailed = {application.job.external_id: application.emailed for application in load_applications(store)}
     assert emailed == {"soon": True, "late": False, "asked": False}
+
+
+def test_an_application_knows_when_the_job_came_from_a_fresh_alert(store):
+    store.upsert_jobs([job("alerted"), job("picked")], days_ago(30))
+    found = ids(store)
+    store.record_alerts([found["alerted"]], days_ago(30))
+    for job_id in found.values():
+        store.set_status(job_id, "applied", at=days_ago(29))
+    alerted = {application.job.external_id: application.alerted for application in load_applications(store)}
+    assert alerted == {"alerted": True, "picked": False}
