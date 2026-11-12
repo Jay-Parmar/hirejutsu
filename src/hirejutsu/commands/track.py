@@ -26,6 +26,7 @@ EXPORT_COLUMNS = [
 ]
 REVIEW_PROMPT = "[a]pplied [s]kip [l]ater [o]pen [n]ext [q]uit "
 REVIEW_STATUSES = {"a": "applied", "s": "skipped", "l": "saved"}
+REASON_PROMPT = "Reason (optional): "
 
 
 def register(sub) -> None:
@@ -369,7 +370,9 @@ def review_picks(app, picks: list[Match], ask) -> int:
             break
         if choice in REVIEW_STATUSES:
             status = REVIEW_STATUSES[choice]
+            reason = ask_reason(ask) if status == "skipped" else ""
             app.store.set_status(match.job.id, status)
+            note_reason(app.store, match.job.id, reason)
             console.print(f"Marked as {status}.")
             done[status] += 1
     summary = ", ".join(f"{count} {status}" for status, count in done.items())
@@ -387,6 +390,14 @@ def ask_choice(console, ask) -> str:
         if choice in ("a", "s", "l", "o", "n", "q"):
             return choice
         console.print("Type a, s, l, o, n or q.")
+
+
+def ask_reason(ask) -> str:
+    """Why you skip a pick, or "" when you give no reason. End of input means no reason."""
+    try:
+        return ask(REASON_PROMPT)
+    except EOFError:
+        return ""
 
 
 def print_pick(console, number: int, total: int, match: Match) -> None:
