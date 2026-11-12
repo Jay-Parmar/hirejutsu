@@ -8,6 +8,7 @@ from .referrals import ASKED
 
 # A job that moved to one of these needs no follow-up.
 MOVED_ON = ("interview", "offer", "rejected", "skipped")
+FOLLOWED_UP = "Followed up"
 
 
 @dataclass
@@ -19,6 +20,8 @@ class Followup:
     at: datetime
     # The addresses you emailed, or the person you asked.
     who: str = ""
+    # When you followed up.
+    done: datetime | None = None
 
 
 def working_days_after(day: date, count: int) -> date:
@@ -35,7 +38,7 @@ def due_date(followup: Followup, after_days: int) -> date:
     return working_days_after(followup.at.astimezone().date(), after_days)
 
 
-def open_followups(history: list) -> list[Followup]:
+def open_followups(history: list, after_days: int) -> list[Followup]:
     """What a job's history, as Store.history gives it, asks you to follow up on, oldest first."""
     found = []
     for status, at, note in history:
@@ -51,4 +54,13 @@ def open_followups(history: list) -> list[Followup]:
             found.append(Followup("emailed", at, note[len(EMAILED):]))
         elif ask:
             found.append(Followup("asked", at, ask.group(1)))
+        elif note == FOLLOWED_UP:
+            follow_up(found, at, after_days)
     return found
+
+
+def follow_up(found: list[Followup], at: datetime, after_days: int) -> None:
+    """Mark the follow-ups that were due by then as done."""
+    for item in found:
+        if not item.done and due_date(item, after_days) <= at.astimezone().date():
+            item.done = at

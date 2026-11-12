@@ -11,7 +11,7 @@ def at(day, hour=10):
 
 
 def followups_in(*history):
-    return open_followups(list(history))
+    return open_followups(list(history), 6)
 
 
 @pytest.mark.parametrize("day, count, expected", [
@@ -66,3 +66,9 @@ def test_taking_a_job_back_drops_only_its_application(status):
 
 def test_applying_twice_waits_from_the_second_time():
     assert followups_in(("applied", at(2), ""), ("applied", at(5), "")) == [Followup("applied", at(5))]
+
+
+def test_following_up_marks_what_was_due_as_done():
+    assert followups_in(
+        ("applied", at(2), ""), (None, at(5), "Asked Priya Sharma for a referral"), (None, at(10), "Followed up"),
+    ) == [Followup("applied", at(2), done=at(10)), Followup("asked", at(5), "Priya Sharma")]
