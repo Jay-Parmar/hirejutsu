@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 
 import pytest
 
+from hirejutsu.alerts import pick_alerts
 from hirejutsu.config import Config
 from hirejutsu.daily import pick_today
 from hirejutsu.models import Job, Profile
@@ -43,3 +44,10 @@ def test_a_version_that_cant_be_read_does_not_stop_the_picks(store, tmp_path, ca
         matches = pick_today(store, config, PROFILE, NOW)
     assert matches[0].reasons[-1] == "Missing from your resume: Go, Kubernetes"
     assert "gone.pdf" in caplog.text
+
+
+def test_alerts_name_what_your_resume_misses_too(tmp_path):
+    with Store(tmp_path / "alerts.db") as store:
+        store.upsert_jobs([Job("lever", "1", "Python Engineer", "Acme", "https://x/1", description=DESCRIPTION)], NOW)
+        matches = pick_alerts(store, Config({}, tmp_path), PROFILE, NOW, since=NOW)
+    assert matches[0].reasons[-1] == "Missing from your resume: Go, Kubernetes"

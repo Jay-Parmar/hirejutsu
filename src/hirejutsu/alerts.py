@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from . import referrals
+from . import fit, referrals
 from .companies import ATSES, read_starred, same_company
 from .config import Config
 from .daily import candidates, pick_more, rank_all, ranking_settings
@@ -49,6 +49,7 @@ def pick_alerts(store: Store, config: Config, profile: Profile, now: datetime, s
         and (match.score >= needed or is_starred(match.job.company, starred))
     ]
     matches = pick_more(fresh, store.picks(now.date()), alerts["max_per_run"], settings["per_company"])
+    matches = fit.add_best_resume(matches, profile, config)
     store.record_picks(now.date(), matches)
     store.record_alerts([match.job.id for match in matches], now)
     return matches
