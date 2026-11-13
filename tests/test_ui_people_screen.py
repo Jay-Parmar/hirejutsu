@@ -188,6 +188,26 @@ def test_the_alumni_search_says_why_it_cannot_run(page, home, monkeypatch):
         "referrals.search is tavily, but TAVILY_API_KEY is not set, so there is no search for alumni.")
 
 
+def test_search_for_alumni_finds_people_from_your_school_in_the_background(page, home, web, monkeypatch):
+    monkeypatch.setenv("TAVILY_API_KEY", "tvly-test")
+    (home / "config.yaml").write_text("resume: resume.txt\nreferrals:\n  search: tavily\n", encoding="utf-8")
+    with (home / "applicant.yaml").open("a", encoding="utf-8") as file:
+        file.write("education:\n  - {school: Rungta College of Engineering and Technology}\n")
+    web.routes["https://api.tavily.com/search"] = fixture("tavily_alumni.json")
+    page.reload()
+    expect(page.locator(".looker p")).to_have_text(
+        "Looks for people who went to your school or worked where you did, at up to 5 of the companies. Each takes "
+        "a Tavily search.")
+    page.get_by_role("button", name="Search for alumni").click()
+    expect(page.locator(".toast span")).to_have_text("Search for alumni: Found 1 person at the 3 companies searched.")
+    rohan = person(page, "Rohan Mehta")
+    expect(rohan.locator("h3")).to_have_text("Rohan Mehta, Software Engineer")
+    expect(rohan.locator(".how")).to_have_text("Went to Rungta College of Engineering and Technology too")
+    assert rohan.locator(".draft pre").inner_text().startswith(
+        "Hi Rohan,\n\nLike you, I went to Rungta College of Engineering and Technology.\n")
+    expect(page.locator(".looker p")).to_have_text(re.compile(r"Tavily search\. Last done at \d\d:\d\d\.$"))
+
+
 def test_a_day_without_picks_leads_to_run(page, home):
     with Store(home / "hirejutsu.db") as store, store.conn:
         store.conn.execute("DELETE FROM picks")
