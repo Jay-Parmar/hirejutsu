@@ -1,4 +1,4 @@
-from hirejutsu.fill import posting
+from hirejutsu.fill import form_page, posting
 from hirejutsu.workday import job_page
 
 LEVER_ID = "9a746e68-0858-4190-9144-54b19a2cbf2c"
@@ -43,3 +43,22 @@ def test_other_links_are_no_form_hirejutsu_knows():
         "https://jobs.ashbyhq.com/acme",
     ):
         assert posting(link) is None
+
+
+def test_lever_and_ashby_forms_have_a_page_of_their_own():
+    assert form_page(f"https://jobs.lever.co/acme/{LEVER_ID}?lever-source=x", "lever") == (
+        f"https://jobs.lever.co/acme/{LEVER_ID}/apply?lever-source=x"
+    )
+    assert form_page(f"https://jobs.ashbyhq.com/acme/{ASHBY_ID}/", "ashby") == (
+        f"https://jobs.ashbyhq.com/acme/{ASHBY_ID}/application"
+    )
+
+
+def test_a_link_to_the_form_page_stays_as_it_is():
+    for link, system in (
+        (f"https://jobs.lever.co/acme/{LEVER_ID}/apply", "lever"),
+        (f"https://jobs.ashbyhq.com/acme/{ASHBY_ID}/application", "ashby"),
+        ("https://job-boards.greenhouse.io/acme/jobs/4012345", "greenhouse"),
+        (WORKDAY, "workday"),
+    ):
+        assert form_page(link, system) == link

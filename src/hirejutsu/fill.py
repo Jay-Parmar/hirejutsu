@@ -13,6 +13,8 @@ from .workday import job_page
 LEVER_HOSTS = ("jobs.lever.co", "jobs.eu.lever.co")
 ASHBY_HOST = "jobs.ashbyhq.com"
 WORKDAY_HOSTS = (".myworkdayjobs.com", ".myworkdaysite.com")
+# Lever and Ashby show the form on a page of its own, after the job's link.
+FORM_PAGES = {"lever": "/apply", "ashby": "/application"}
 
 
 def posting(link: str) -> tuple[str, str] | None:
@@ -36,6 +38,16 @@ def posting(link: str) -> tuple[str, str] | None:
     else:
         return None
     return found if found[1] else None
+
+
+def form_page(link: str, system: str) -> str:
+    """The link of the page with the job's form. Greenhouse and Workday show it on the job's own page."""
+    url = urlparse(link)
+    end = FORM_PAGES.get(system, "")
+    path = url.path.rstrip("/")
+    if not end or path.endswith(end):
+        return link
+    return url._replace(path=path + end).geturl()
 
 
 def after(path: list[str], name: str) -> str:
