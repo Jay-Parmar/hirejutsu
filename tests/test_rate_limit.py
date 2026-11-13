@@ -1,10 +1,12 @@
+import json
 import threading
 from datetime import datetime, timedelta, timezone
 
 import pytest
 import requests
 
-from hirejutsu.http import DEFAULTS, Client, Pauses, SitePaused, Throttle, asked_wait
+from hirejutsu.app import App
+from hirejutsu.http import DEFAULTS, PAUSES_NAME, Client, Pauses, SitePaused, Throttle, asked_wait
 
 
 class Clock:
@@ -219,3 +221,50 @@ def test_a_site_is_asked_again_once_its_pause_is_over():
         pauses.check("example.com")
     moment[0] += timedelta(minutes=16)
     pauses.check("example.com")
+
+
+def saved(path):
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def test_a_pause_is_remembered_by_the_next_run(tmp_path):
+    path = tmp_path / PAUSES_NAME
+    Pauses(path, now=lambda: NOON).add("example.com", 82600)
+    later = Pauses(path, now=lambda: NOON + timedelta(hours=3))
+    with pytest.raises(SitePaused):
+        later.check("example.com")
+    assert later.current() == {"example.com": NOON + timedelta(seconds=82600)}
+
+
+def test_a_pause_that_is_over_is_dropped_from_the_file(tmp_path):
+    path = tmp_path / PAUSES_NAME
+    Pauses(path, now=lambda: NOON).add("example.com", None)
+    later = Pauses(path, now=lambda: NOON + timedelta(hours=1))
+    later.check("example.com")
+    later.add("other.example", None)
+    assert list(saved(path)) == ["other.example"]
+
+
+def test_pauses_saved_by_another_run_are_kept(tmp_path):
+    path = tmp_path / PAUSES_NAME
+    one, other = Pauses(path, now=lambda: NOON), Pauses(path, now=lambda: NOON)
+    one.add("jobs.example", None)
+    other.add("boards.example", None)
+    assert sorted(saved(path)) == ["boards.example", "jobs.example"]
+
+
+def test_a_broken_pauses_file_is_read_as_empty(tmp_path):
+    path = tmp_path / PAUSES_NAME
+    path.write_text("{not json", encoding="utf-8")
+    pauses = Pauses(path, now=lambda: NOON)
+    pauses.check("example.com")
+    assert pauses.current() == {}
+
+
+def test_a_client_without_a_data_folder_keeps_its_pauses_to_itself():
+    assert Client().pauses.path is None
+
+
+def test_the_app_keeps_its_pauses_in_the_data_folder(tmp_path):
+    assert Client.from_settings(DEFAULTS, tmp_path).pauses.path == tmp_path / PAUSES_NAME
+    assert App(tmp_path).client.pauses.path == tmp_path / PAUSES_NAME

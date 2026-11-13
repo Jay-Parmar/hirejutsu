@@ -1,9 +1,12 @@
 """HTTP client shared by all sources."""
 
+import json
+import logging
 import threading
 import time
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
+from pathlib import Path
 from urllib.parse import urlsplit
 
 import requests
@@ -24,6 +27,10 @@ MAX_RETRY_AFTER = 60
 PAUSE = 15 * 60
 # No site is left alone for longer than this, whatever it asks.
 LONGEST_PAUSE = 2 * 24 * 3600
+# The file in the data folder that lists the sites being left alone.
+PAUSES_NAME = "paused-sites.json"
+
+log = logging.getLogger(__name__)
 
 
 def asked_wait(response: requests.Response, now: datetime | None = None) -> float | None:
@@ -73,18 +80,24 @@ class SitePaused(requests.RequestException):
 
 
 class Pauses:
-    """The sites that asked hirejutsu to slow down, and until when each one is left alone."""
+    """The sites that asked hirejutsu to slow down, and until when each one is left alone.
 
-    def __init__(self, now=None):
+    With a path they are kept in that file, so that later runs leave those sites alone too.
+    """
+
+    def __init__(self, path: Path | None = None, now=None):
+        self.path = path
         self.now = now or (lambda: datetime.now(timezone.utc))
-        self.until: dict[str, datetime] = {}
         self.lock = threading.Lock()
+        self.until = self._saved()
 
     def add(self, site: str, seconds: float | None) -> datetime:
         """Leave the site alone for as long as it asked, within PAUSE and LONGEST_PAUSE. Returns until when."""
         until = self.now() + timedelta(seconds=min(max(seconds or 0, PAUSE), LONGEST_PAUSE))
         with self.lock:
-            self.until[site] = until
+            # Another run may have saved pauses of its own since this one read the file.
+            self.until = self._running({**self._saved(), **self.until, site: until})
+            self._save()
         return until
 
     def check(self, site: str) -> None:
@@ -93,23 +106,54 @@ class Pauses:
         if until and until > self.now():
             raise SitePaused(site, until)
 
+    def current(self) -> dict[str, datetime]:
+        """The sites being left alone now, by name, with until when."""
+        return dict(sorted(self._running(self.until).items()))
+
+    def _running(self, pauses: dict[str, datetime]) -> dict[str, datetime]:
+        now = self.now()
+        return {site: until for site, until in pauses.items() if until > now}
+
+    def _saved(self) -> dict[str, datetime]:
+        """The pauses in the file that are not over yet. A missing or broken file has none."""
+        if self.path is None:
+            return {}
+        try:
+            saved = json.loads(self.path.read_text(encoding="utf-8"))
+            return self._running({site: datetime.fromisoformat(until) for site, until in saved.items()})
+        except (OSError, ValueError, TypeError, AttributeError):
+            return {}
+
+    def _save(self) -> None:
+        if self.path is None:
+            return
+        text = json.dumps({site: until.isoformat() for site, until in sorted(self.until.items())}, indent=2)
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self.path.write_text(text + "\n", encoding="utf-8")
+        except OSError as exc:
+            # The pause still holds for this run.
+            log.warning("Could not save %s: %s", self.path, exc)
+
 
 class Client:
     """Small wrapper around requests with retries and one session per thread."""
 
-    def __init__(self, timeout: float = 20, retries: int = 2, user_agent: str = "", per_second: float = 2):
+    def __init__(self, timeout: float = 20, retries: int = 2, user_agent: str = "", per_second: float = 2,
+                 pauses: Path | None = None):
         self.timeout = timeout
         self.retries = retries
         self.user_agent = user_agent or f"hirejutsu/{__version__}"
         self.throttle = Throttle(per_second)
-        self.pauses = Pauses()
+        self.pauses = Pauses(pauses)
         self.sleep = time.sleep
         self._local = threading.local()
 
     @classmethod
-    def from_settings(cls, settings: dict) -> "Client":
+    def from_settings(cls, settings: dict, home: Path | None = None) -> "Client":
+        """A client with the http settings. With the data folder, it remembers there which sites to leave alone."""
         return cls(timeout=settings["timeout"], retries=settings["retries"], user_agent=settings["user_agent"],
-                   per_second=settings["per_second"])
+                   per_second=settings["per_second"], pauses=home / PAUSES_NAME if home else None)
 
     @property
     def session(self) -> requests.Session:
