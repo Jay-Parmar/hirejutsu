@@ -250,6 +250,13 @@ def test_a_question_that_fits_two_answers_is_left():
     assert page.value(1) == ""
 
 
+def test_yes_or_no_only_goes_in_a_text_box_that_asks_yes_or_no():
+    address = 'What is the address from which you plan on working? If you would need to relocate, type "relocating".'
+    page = FakePage([Field(1, ("q1",), address), Field(2, ("q2",), "Are you willing to relocate?")])
+    fill_form(page, "greenhouse", replace(DETAILS, answers=ANSWERS))
+    assert [item.value for item in page.fields()] == ["", "Yes"]
+
+
 def test_nothing_that_asks_you_to_agree_is_answered():
     agree = "I understand and agree to the terms of the Agreement to Arbitrate set forth above."
     page = FakePage([

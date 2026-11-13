@@ -11,7 +11,7 @@ from urllib.parse import parse_qs, urlparse
 
 from .applicant import Applicant
 from .companies import GREENHOUSE_HOSTS
-from .forms import ANSWERABLE, UPLOADS, Field, Report, Want, answer_key, fill_values, find
+from .forms import ANSWERABLE, UPLOADS, Field, Report, Want, answer_key, fill_values, find, words
 from .workday import job_page
 
 NAMES = {"greenhouse": "Greenhouse", "lever": "Lever", "ashby": "Ashby", "workday": "Workday"}
@@ -25,6 +25,8 @@ RESUME = ("resume", "_systemfield_resume")
 # A box that asks for a cover letter. Forms without one take it in the box for anything else to add.
 COVER_LETTER = r".*cover letter"
 ANYTHING_ELSE = r"additional information$"
+# How a question that wants a yes or a no starts.
+YES_OR_NO = r"(are|do|does|did|have|has|is|will|would|can|could)\b"
 
 
 def posting(link: str) -> tuple[str, str] | None:
@@ -147,5 +149,12 @@ def fill_questions(page, answers: dict, report: Report) -> None:
     for question in page.fields():
         key = answer_key(question.label)
         answer = answers.get(key, "") if key else ""
-        if answer and question.kind in ANSWERABLE:
+        if answer and question.kind in ANSWERABLE and suits(answer, question):
             fill_values(page, [Want(answer, question.ids, re.escape(question.label) + "$")], report)
+
+
+def suits(answer: str, question: Field) -> bool:
+    """False for a yes or a no in a box for text whose question asks for more, like an address."""
+    if question.kind in ("text", "textarea") and words(answer) in ("yes", "no"):
+        return re.match(YES_OR_NO, question.label, re.IGNORECASE) is not None
+    return True
