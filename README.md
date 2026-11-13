@@ -20,6 +20,7 @@ browser window you control, and you sign in and submit.
 - Leaves out reposted, evergreen and taken down postings, and notes when a job you applied to
   closes
 - Explains every pick, writes a daily HTML report and tracks what you applied to
+- Works as an app in a window of its own, to go through your picks without a terminal
 - Keeps a daily to-do list of jobs to apply to, people to ask and follow-ups due, with drafts
 - Writes an interview prep pack: your evidence for what they ask, the gaps, topics and questions
 - Shows which ways of applying get answers and stops wasting picks on companies that never reply
