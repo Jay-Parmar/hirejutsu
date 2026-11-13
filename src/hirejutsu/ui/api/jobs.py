@@ -69,12 +69,19 @@ def details(request: Request) -> dict:
 
 def form(app: App, job: Job) -> str:
     """The name of the form the job's application is on, like Lever, or "" when hirejutsu fill can't fill it."""
+    found = form_link(app, job)[1]
+    return NAMES[found[0]] if found else ""
+
+
+def form_link(app: App, job: Job) -> tuple[str, tuple[str, str] | None]:
+    """The link hirejutsu fill opens for the job, and what posting says of it: the form and the job's id there."""
     try:
-        found = posting(saved_link(app.config, job))
+        link = saved_link(app.config, job)
     except HirejutsuError:
         # A companies file that can't be read still leaves the job's own link.
-        found = posting(job.url)
-    return NAMES[found[0]] if found else ""
+        link = job.url
+    # Only a web link opens in the window, as only those open from the app.
+    return link, posting(link) if web_link(link) != "#" else None
 
 
 @route("GET", "/api/jobs/<int:id>/match")

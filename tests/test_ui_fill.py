@@ -255,6 +255,15 @@ def test_a_job_on_another_site_is_refused_with_its_link(client, windows):
     assert (client.get("/api/task"), windows.opened) == ({"task": None}, [])
 
 
+def test_only_a_web_link_opens_in_the_window(client, windows, home):
+    with Store(home / "hirejutsu.db") as store:
+        store.upsert_jobs([Job("remoteok", "56", "Engineer", "Initech", "file:///C:/careers.html?gh_jid=56")],
+                          datetime.now(timezone.utc))
+    assert refused(client, "/api/jobs/4/fill") == (
+        400, {"error": "file:///C:/careers.html?gh_jid=56 is not a job on Greenhouse, Lever, Ashby or Workday"})
+    assert (client.get("/api/task"), windows.opened) == ({"task": None}, [])
+
+
 def test_fill_needs_your_details(client, windows, home):
     (home / "applicant.yaml").unlink()
     assert refused(client, "/api/jobs/1/fill") == (400, {"error": "Add your details for forms first, in Your details"})

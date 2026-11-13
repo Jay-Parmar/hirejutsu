@@ -8,7 +8,7 @@ from ...applicant import Applicant, applicant_path, load_applicant
 from ...commands.fill import letter_text, resume_skills
 from ...commands.workday import summary, wait_closed
 from ...errors import HirejutsuError
-from ...fill import NAMES, fill_form, form_page, posting, saved_link, tailored, wait_for_form
+from ...fill import NAMES, fill_form, form_page, tailored, wait_for_form
 from ...fit import fits, resume_texts
 from ...followups import count
 from ...forms import UPLOADS, Report, WindowClosed
@@ -17,7 +17,7 @@ from ...resume import load_profile, resume_path
 from ...workday import STEPS, fill_step, load_settings, steps
 from ..routes import ApiError, Request, route
 from ..tasks import Task
-from .jobs import find
+from .jobs import find, form_link
 
 
 @route("POST", "/api/jobs/<int:id>/fill")
@@ -29,8 +29,7 @@ def fill_job(request: Request) -> dict:
         raise ApiError("Add your details for forms first, in Your details")
     details = load_applicant(config)
     settings = load_settings(config)
-    link = saved_link(config, job)
-    found = posting(link)
+    link, found = form_link(request.app, job)
     if found is None:
         raise ApiError(f"{link} is not a job on Greenhouse, Lever, Ashby or Workday")
     # Without Playwright no window opens, which is better said now than once the task has started.

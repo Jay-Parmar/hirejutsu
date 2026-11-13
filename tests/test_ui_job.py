@@ -98,12 +98,13 @@ def test_the_form_is_the_one_on_the_link_fill_opens(home):
         Job("workday", "acme:R1", "Engineer", "Acme", workday),
         Job("ashby", "a1", "Engineer", "Acme", "https://jobs.ashbyhq.com/acme/a1"),
         Job("linkedin", "55", "Engineer", "Globex", "https://www.linkedin.com/jobs/view/55"),
+        Job("remoteok", "56", "Engineer", "Initech", "file:///C:/careers.html?gh_jid=56"),
     ]
     with Store(home / "hirejutsu.db") as store:
         store.upsert_jobs(jobs, NOW)
     with AppClient(home) as client:
-        forms = [client.get(f"/api/jobs/{number}")["form"] for number in range(3, 8)]
-    assert forms == ["Greenhouse", "", "Workday", "Ashby", ""]
+        forms = [client.get(f"/api/jobs/{number}")["form"] for number in range(3, 9)]
+    assert forms == ["Greenhouse", "", "Workday", "Ashby", "", ""]
 
 
 def test_a_companies_file_that_cannot_be_read_still_leaves_the_jobs_own_link(home):
