@@ -3,7 +3,7 @@ from pathlib import Path
 from hirejutsu.bank import Bank, Bullet, Project, Role
 from hirejutsu.fit import Fit
 from hirejutsu.models import Job
-from hirejutsu.prep import Evidence, evidence, gaps
+from hirejutsu.prep import Evidence, evidence, gaps, stories
 
 JOB = Job("greenhouse", "1", "Backend Engineer", "Acme", "https://acme.com/jobs/1", "Bengaluru",
           description="Requirements:\n- Python and Django\n- PostgreSQL\nNice to have:\n- Kafka", id=42)
@@ -66,3 +66,34 @@ def test_what_neither_a_bullet_nor_your_resume_shows_is_a_gap():
              Evidence("Kubernetes", "required"), Evidence("Go", "other", line="Skills: Python, Go"),
              Evidence("Rust", "nice to have")]
     assert gaps(found) == [Evidence("Kubernetes", "required"), Evidence("Rust", "nice to have")]
+
+
+def bullets(*texts):
+    return [(text, "Engineer at Globex") for text in texts]
+
+
+def test_stories_go_to_the_skills_your_bullets_show_required_ones_first():
+    found = [
+        Evidence("Python", "required", bullets("Built APIs in Python.")),
+        Evidence("SQL", "required", bullets("Tuned SQL queries.", "Wrote SQL reports.")),
+        Evidence("Kubernetes", "required"),
+        Evidence("Go", "other", bullets("Wrote Go services.", "Ran Go jobs.", "Taught Go.")),
+        Evidence("Docker", "other", line="Skills: Docker"),
+        Evidence("Rust", "nice to have", bullets("Wrote a Rust parser.")),
+    ]
+    assert stories(found) == [("SQL", "Tuned SQL queries."), ("Python", "Built APIs in Python."),
+                              ("Go", "Wrote Go services."), ("Rust", "Wrote a Rust parser.")]
+
+
+def test_there_are_at_most_five_stories():
+    found = [Evidence(f"Skill {number}", "other", bullets(f"Did {number}.")) for number in range(7)]
+    assert [skill for skill, _ in stories(found)] == ["Skill 0", "Skill 1", "Skill 2", "Skill 3", "Skill 4"]
+
+
+def test_skills_only_your_resume_shows_make_up_three_stories():
+    found = [Evidence("Go", "required", line="Skills: Python, Go"),
+             Evidence("Python", "other", bullets("Built APIs in Python.")),
+             Evidence("Docker", "other", line="Used Docker daily"), Evidence("Rust", "nice to have", line="Rust")]
+    assert stories(found) == [("Python", "Built APIs in Python."), ("Go", "Skills: Python, Go"),
+                              ("Docker", "Used Docker daily")]
+    assert stories([Evidence("Go", "required")]) == []

@@ -4,12 +4,15 @@ from dataclasses import dataclass, field
 
 from . import tailor
 from .bank import Bank, Bullet, Role
-from .fit import Fit
+from .fit import PART_WEIGHTS, Fit
 from .models import Job
 from .resume import spellings
 
 # Most bullets shown for one skill, the ones that fit the job best.
 MAX_BULLETS = 3
+# A story to prepare for each skill your bullets show, at most MOST_STORIES, and for skills only your
+# resume shows when there are fewer than FEWEST_STORIES.
+FEWEST_STORIES, MOST_STORIES = 3, 5
 
 
 @dataclass
@@ -45,6 +48,18 @@ def evidence(job: Job, asked: list[tuple[str, str]], fit: Fit, bank: Bank) -> li
 def gaps(found: list[Evidence]) -> list[Evidence]:
     """The skills the job asks for that neither your bullets nor your resume show."""
     return [item for item in found if not item.bullets and not item.line]
+
+
+def stories(found: list[Evidence]) -> list[tuple[str, str]]:
+    """The skills to prepare a short story for, each with the bullet or resume line to build it on.
+
+    Skills your bullets show come first, required ones before the rest and then those with more bullets. Skills
+    only your resume shows fill up to FEWEST_STORIES.
+    """
+    strong = sorted((item for item in found if item.bullets),
+                    key=lambda item: (PART_WEIGHTS[item.part], len(item.bullets)), reverse=True)[:MOST_STORIES]
+    weak = [item for item in found if item.line][:max(0, FEWEST_STORIES - len(strong))]
+    return [(item.skill, item.bullets[0][0] if item.bullets else item.line) for item in strong + weak]
 
 
 def _bullets(bank: Bank) -> list[tuple[Bullet, str]]:
