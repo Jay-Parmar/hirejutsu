@@ -5,7 +5,7 @@ import pytest
 from hirejutsu.bank import Bank, Bullet, Project, Role
 from hirejutsu.fit import Fit
 from hirejutsu.models import Job
-from hirejutsu.prep import Evidence, evidence, gaps, stories, topics
+from hirejutsu.prep import Evidence, evidence, gaps, questions, stories, topics
 
 JOB = Job("greenhouse", "1", "Backend Engineer", "Acme", "https://acme.com/jobs/1", "Bengaluru",
           description="Requirements:\n- Python and Django\n- PostgreSQL\nNice to have:\n- Kafka", id=42)
@@ -155,3 +155,19 @@ def test_system_design_is_not_a_topic_otherwise(description):
 
 def test_system_design_is_named_once():
     assert topics(posting("Distributed systems."), [("System Design", "required")]) == {"Practices": ["System Design"]}
+
+
+def test_the_questions_to_ask_are_about_the_team_success_and_the_next_steps():
+    assert questions(posting("", "Account Manager")) == [
+        "What is the team working on, and what would I work on first?",
+        "How would you measure success in this role after the first three months?",
+        "What are the next steps, and when can I expect to hear back?",
+    ]
+
+
+@pytest.mark.parametrize("title", ["Backend Engineer", "Senior Software Developer", "SDE 2", "Engineering Manager",
+                                   "DevOps Lead"])
+def test_engineering_roles_also_ask_about_releases_and_on_call(title):
+    asked = questions(posting("", title))
+    assert asked[2] == "How does the team release changes, and how does on-call work?"
+    assert len(asked) == 4

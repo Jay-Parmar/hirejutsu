@@ -40,6 +40,8 @@ DESIGN_WORDS = re.compile(
     r"|(?<!information )architect(?:ure|ures|ing|ed)|distributed (?:systems?|computing|services|databases?))\b",
     re.IGNORECASE,
 )
+# Title words of an engineering role, where releases and on-call are worth asking about.
+ENGINEERING = re.compile(r"\b(?:engineer\w*|developers?|programmers?|architects?|sre|sde|swe|devops)\b", re.IGNORECASE)
 
 
 @dataclass
@@ -123,6 +125,17 @@ def headings() -> dict[str, str]:
         elif line.strip():
             found[line.split("|")[0].strip().lstrip("!")] = heading
     return found
+
+
+def questions(job: Job) -> list[str]:
+    """Questions to ask them: the team, success in the first months, releases for engineering roles, next steps."""
+    asked = [
+        "What is the team working on, and what would I work on first?",
+        "How would you measure success in this role after the first three months?",
+    ]
+    if ENGINEERING.search(job.title):
+        asked.append("How does the team release changes, and how does on-call work?")
+    return asked + ["What are the next steps, and when can I expect to hear back?"]
 
 
 def _bullets(bank: Bank) -> list[tuple[Bullet, str]]:
