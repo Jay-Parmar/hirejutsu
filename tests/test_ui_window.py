@@ -45,6 +45,49 @@ def test_no_browser_is_found_when_neither_is_installed(windows, monkeypatch):
     assert window.find_browser() is None
 
 
+URL = "http://127.0.0.1:8765/?token=abc"
+
+
+@pytest.fixture
+def started(monkeypatch):
+    """The browsers started, as the arguments of each."""
+    found = []
+    monkeypatch.setattr(window.subprocess, "Popen", lambda args, **options: found.append(args) or "the browser")
+    return found
+
+
+@pytest.fixture
+def opened(monkeypatch):
+    """The links opened in the default browser."""
+    found = []
+    monkeypatch.setattr(window.webbrowser, "open", found.append)
+    return found
+
+
+def test_the_app_opens_in_a_window_of_its_own_with_a_profile_of_its_own(windows, tmp_path, started, opened):
+    edge = install(windows["PROGRAMFILES"] / EDGE)
+    profile = tmp_path / "home" / "app-browser"
+    assert window.open_window(URL, profile) == "the browser"
+    assert started == [[str(edge), f"--app={URL}", f"--user-data-dir={profile}", "--no-first-run",
+                        "--no-default-browser-check"]]
+    assert opened == []
+
+
+def test_without_edge_or_chrome_the_app_opens_in_the_default_browser(windows, tmp_path, started, opened):
+    assert window.open_window(URL, tmp_path / "app-browser") is None
+    assert (started, opened) == ([], [URL])
+
+
+def test_a_browser_that_does_not_start_leaves_it_to_the_default_browser(windows, tmp_path, monkeypatch, opened):
+    def broken(args, **options):
+        raise OSError("not a program")
+
+    install(windows["PROGRAMFILES"] / EDGE)
+    monkeypatch.setattr(window.subprocess, "Popen", broken)
+    assert window.open_window(URL, tmp_path / "app-browser") is None
+    assert opened == [URL]
+
+
 def test_a_browser_is_found_on_a_mac(tmp_path, monkeypatch):
     chrome = install(tmp_path / "Google Chrome")
     monkeypatch.setattr(window, "PLATFORM", "darwin")

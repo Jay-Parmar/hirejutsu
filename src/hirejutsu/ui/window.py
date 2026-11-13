@@ -1,9 +1,14 @@
 """The app's own window: Microsoft Edge or Google Chrome showing only the app, with no tabs or address bar."""
 
+import logging
 import os
 import shutil
+import subprocess
 import sys
+import webbrowser
 from pathlib import Path
+
+log = logging.getLogger(__name__)
 
 PLATFORM = sys.platform
 # Edge, then Chrome, inside each of the folders Windows installs programs in.
@@ -15,6 +20,26 @@ MAC = (
 )
 LINUX = ("microsoft-edge", "microsoft-edge-stable", "google-chrome", "google-chrome-stable", "chromium",
          "chromium-browser")
+# The window's own browser profile, a folder in the data folder, which keeps it away from the Edge or Chrome
+# profile you use every day.
+PROFILE_FOLDER = "app-browser"
+
+
+def open_window(url: str, profile: Path) -> subprocess.Popen | None:
+    """Open the app in a window of its own and return the browser that shows it.
+
+    Without Edge or Chrome the app opens in your default browser instead, and nothing is returned.
+    """
+    browser = find_browser()
+    if browser:
+        command = [str(browser), f"--app={url}", f"--user-data-dir={profile}", "--no-first-run",
+                   "--no-default-browser-check"]
+        try:
+            return subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError as exc:
+            log.warning("Cannot start %s, so the app opens in your default browser: %s", browser.name, exc)
+    webbrowser.open(url)
+    return None
 
 
 def find_browser() -> Path | None:
