@@ -459,6 +459,46 @@ def test_a_job_that_cannot_be_scored_says_why_in_its_cards(page, home, problems)
     problems.clear()
 
 
+def test_open_on_the_job_screen_shows_the_job_on_its_site(page, opened):
+    show_job(page, 1)
+    page.get_by_role("button", name="Open").click()
+    expect(page.locator(".toast span")).to_have_text("Opened in your browser")
+    assert opened == ["https://jobs.lever.co/acme/a"]
+
+
+def test_the_status_of_a_job_is_set_on_its_screen(page, home):
+    show_job(page, 3)
+    expect(page.get_by_label("Status")).to_have_value("new")
+    page.get_by_label("Status").select_option("interview")
+    page.get_by_role("button", name="Set status").click()
+    expect(page.locator(".head .badge")).to_have_text("interview")
+    expect(page.locator(".toast span")).to_have_text("Marked as interview")
+    expect(page.get_by_label("Status")).to_have_value("interview")
+    assert texts(page, ".history .badge") == ["interview"]
+    assert statuses(home)[3] == "interview"
+
+
+def test_a_skip_on_the_job_screen_asks_why_too(page, home):
+    show_job(page, 3)
+    page.get_by_label("Status").select_option("skipped")
+    page.get_by_role("button", name="Set status").click()
+    expect(page.get_by_role("dialog").locator("h2")).to_have_text("Skip this job?")
+    page.get_by_label("Reason (optional)").fill("not my field")
+    page.keyboard.press("Enter")
+    expect(page.locator(".history .note")).to_have_text("Skipped: not my field")
+    assert statuses(home)[3] == "skipped"
+
+
+def test_a_note_is_added_on_the_job_screen(page, home):
+    show_job(page, 3)
+    page.get_by_label("Note").fill("Call the recruiter on Tuesday")
+    page.get_by_role("button", name="Add note").click()
+    expect(page.locator(".history .note")).to_have_text("Call the recruiter on Tuesday")
+    expect(page.locator(".toast span")).to_have_text("Note added")
+    expect(page.get_by_label("Note")).to_have_value("")
+    assert (notes(home, 3), statuses(home)[3]) == (["Call the recruiter on Tuesday"], "new")
+
+
 def test_a_job_that_is_not_there_says_so(page, problems):
     page.goto(page.url.split("#")[0] + "#/jobs/99")
     expect(page.locator(".empty h2")).to_have_text("This screen did not load")

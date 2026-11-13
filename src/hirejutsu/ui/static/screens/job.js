@@ -1,25 +1,57 @@
-// Job: one job in full, with what show, explain and fit print about it.
-import { get } from "../api.js";
-import { badge, card, fill, h, head, linkify, table } from "../parts.js";
+// Job: one job in full, with what show, explain and fit print about it, and what you do with it.
+import { get, post } from "../api.js";
+import { setStatus } from "../mark.js";
+import { badge, button, card, fill, h, head, linkify, table, toast } from "../parts.js";
 
 export async function show(root, { params }) {
-  const job = await get(`/api/jobs/${params.id}`);
   const score = card("Score", note("Scoring the job..."));
   const fit = card("Fit", note("Reading your resume..."));
-  fill(
-    root,
-    h("p", { class: "back" }, h("a", { href: "#/today", onClick: goBack }, "Back")),
-    head(job.title, job.company, badge(job.status)),
-    h("div", { class: "columns" }, details(job), history(job), score, fit, description(job)),
+  // Shows the job, at first and again after each change to it. The score and fit stay as they are, as a
+  // status or a note changes neither.
+  const load = async () => {
+    const job = await get(`/api/jobs/${params.id}`);
+    fill(
+      root,
+      h("p", { class: "back" }, h("a", { href: "#/today", onClick: goBack }, "Back")),
+      head(job.title, job.company, badge(job.status)),
+      actions(job, load),
+      h("div", { class: "columns" }, details(job), timeline(job, load), score, fit, description(job)),
+    );
+  };
+  await load();
+  showMatch(params.id, score, fit);
+}
+
+// Open the job on its site, and give it any status.
+function actions(job, load) {
+  const options = job.statuses.map((status) => h("option", { selected: status === job.status }, status));
+  const choice = h("select", {}, options);
+  const set = async () => {
+    if (choice.value === job.status || !(await setStatus(job, choice.value, "this job"))) return;
+    await load();
+    toast(`Marked as ${choice.value}`);
+  };
+  return h(
+    "div",
+    { class: "actions" },
+    // A job whose link is not a web link has "#" for it and nothing to open.
+    button("Open", () => open(job), { kind: "primary", disabled: job.url === "#" }),
+    h("label", {}, "Status", choice),
+    button("Set status", set),
   );
-  showMatch(job.id, score, fit);
+}
+
+// Show the job on its site in your own browser, to read it and apply there.
+async function open(job) {
+  await post("/api/open", { url: job.url });
+  toast("Opened in your browser");
 }
 
 // Back is the screen you came from. A window that opened on the job has none, so there it is Today.
 function goBack(event) {
-  if (history.length > 1) {
+  if (window.history.length > 1) {
     event.preventDefault();
-    history.back();
+    window.history.back();
   }
 }
 
@@ -28,9 +60,8 @@ function details(job) {
   return card("Details", h("dl", { class: "details" }, facts));
 }
 
-// Each change of status and each note, oldest first.
-function history(job) {
-  if (!job.history.length) return card("History and notes", note("Nothing yet."));
+// Each change of status and each note, oldest first, and a box to add a note.
+function timeline(job, load) {
   const entries = job.history.map((entry) => {
     return h(
       "li",
@@ -40,7 +71,19 @@ function history(job) {
       entry.note && h("span", { class: "note" }, entry.note),
     );
   });
-  return card("History and notes", h("ol", { class: "history" }, entries));
+  const list = entries.length ? h("ol", { class: "history" }, entries) : note("Nothing yet.");
+  return card("History and notes", list, noteForm(job, load));
+}
+
+function noteForm(job, load) {
+  const box = h("textarea", { rows: "2", "aria-label": "Note", placeholder: "Write a note" });
+  const add = async (event) => {
+    event.preventDefault();
+    await post(`/api/jobs/${job.id}/notes`, { text: box.value });
+    await load();
+    toast("Note added");
+  };
+  return h("form", { class: "note-form", onSubmit: add }, box, h("button", { type: "submit" }, "Add note"));
 }
 
 function description(job) {
