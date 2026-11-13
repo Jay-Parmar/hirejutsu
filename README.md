@@ -75,7 +75,7 @@ It opens in a window of its own, without tabs or an address bar: Microsoft Edge 
 with a browser profile of its own, kept in the `app-browser` folder of the data folder, so it never
 touches the profile you browse with. Without Edge or Chrome it opens in your default browser.
 
-So far it has three screens:
+So far it has six screens:
 
 - **Today**: the day's picks with their score and reasons, under a short list of what to do today.
   Open a pick on its site in your own browser, then mark it applied, skip it, with a reason if you
@@ -85,12 +85,24 @@ So far it has three screens:
   passed, which of its skills your resume shows and which it doesn't, and its history and notes.
   Set its status or add a note here.
 - **Jobs**: the jobs you marked, with a status filter and a search box.
+- **Run**: does what `hirejutsu run` does at the press of a button, and sends the new picks to your
+  notify channels unless you untick that. It shows each source as it is fetched, then what each one
+  found and how many were new, the sites being left alone after asking to slow down, the postings
+  taken down and the new picks, with a link to Today. It can also pick again without fetching, or
+  check for new jobs the way `watch` does. A run goes on while you use the other screens, and the
+  header says how it goes.
+- **Schedule**: what `schedule status` shows for the daily run and for the watch, and the end of
+  the newest log. Set up either one with the same choices the commands have, see first what it
+  would add, or remove it.
+- **Health**: the checks `doctor` makes and what to fix, with a link to the screen that fixes it
+  where there is one. Check again once you fixed something, or send a test message to your notify
+  channels.
 
-Jobs are still fetched and picked by `hirejutsu run`, `run-jobs.bat` or the schedule. The app shows
-new picks when you come back to its window.
+Today shows the new picks as soon as a run from the app ends. Picks from `hirejutsu run`,
+`run-jobs.bat` or the schedule show when you come back to the app's window.
 
-The app stops when you close its window or press Ctrl+C in the terminal. In your default browser,
-click Quit in the app instead. It only listens on this computer, on port 8765 or the next free one
+The app stops when you close its window or press Ctrl+C in the terminal, and so does a run it is
+doing. In your default browser, click Quit in the app instead. It only listens on this computer, on port 8765 or the next free one
 (`ui.port` in the config, or `--port`), and only answers its own window. `hirejutsu ui --no-window`
 starts it without a window and prints the address to open. If `run-ui.bat` opens nothing, the
 reason is at the end of the newest file in the `logs` folder of the data folder.
