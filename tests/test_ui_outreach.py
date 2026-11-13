@@ -70,6 +70,28 @@ def test_a_pick_you_emailed_about_is_not_drafted_again(home):
                                 "to": "jobs@acme.com, jane@acme.com"}]
 
 
+def notes(home, job_id):
+    with Store(home / "hirejutsu.db") as store:
+        return [note for _, _, note in store.history(job_id)]
+
+
+def test_sent_notes_who_you_wrote_to_and_the_pick_is_not_drafted_again(client, home):
+    assert client.post("/api/outreach/1/sent", {"addresses": "jobs@acme.com,  jane@acme.com"}) == {
+        "id": 1, "to": "jobs@acme.com, jane@acme.com"}
+    assert notes(home, 1) == ["Emailed jobs@acme.com, jane@acme.com"]
+    data = client.get("/api/outreach")
+    assert ([draft["id"] for draft in data["drafts"]], [pick["id"] for pick in data["emailed"]]) == ([3], [1])
+
+
+def test_sent_needs_email_addresses_and_a_job_that_is_there(client, home):
+    for addresses, error in (("", "Say who you wrote to"), ("jobs@acme.com Jane", "Jane is not an email address")):
+        response = client.send("POST", "/api/outreach/1/sent", {"addresses": addresses})
+        assert (response.status, response.json) == (400, {"error": error})
+    response = client.send("POST", "/api/outreach/99/sent", {"addresses": "jobs@acme.com"})
+    assert (response.status, response.json) == (404, {"error": "No job with id 99"})
+    assert notes(home, 1) == []
+
+
 def test_outreach_says_when_your_name_is_missing_from_the_emails(home):
     (home / "applicant.yaml").unlink()
     with AppClient(home) as client:

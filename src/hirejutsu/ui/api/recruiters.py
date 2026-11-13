@@ -1,15 +1,17 @@
 """People: who to write to at the day's picks, with an email drafted to each."""
 
+import re
 from datetime import datetime
 
 from ... import outreach
-from ...applicant import Applicant, load_applicant
+from ...applicant import EMAIL, Applicant, load_applicant
 from ...contacts import post_contacts, search_links
 from ...models import Match, Profile
 from ...report import source_label, web_link
 from ...resume import load_profile
 from ...store import Store
-from ..routes import Request, route
+from ..routes import ApiError, Request, route
+from .jobs import find
 
 
 @route("GET", "/api/outreach")
@@ -61,6 +63,20 @@ def emailed_to(store: Store, job_id: int) -> str:
     """The addresses you last noted writing to about the job, or "" when you wrote to nobody."""
     sent = [note[len(outreach.EMAILED):] for _, _, note in store.history(job_id) if note.startswith(outreach.EMAILED)]
     return sent[-1] if sent else ""
+
+
+@route("POST", "/api/outreach/<int:id>/sent")
+def note_sent(request: Request) -> dict:
+    """Note that you emailed about a job, as outreach sent does. addresses are the ones you wrote to."""
+    job = find(request)
+    addresses = re.findall(r"[^\s,;]+", request.text("addresses"))
+    if not addresses:
+        raise ApiError("Say who you wrote to")
+    wrong = [address for address in addresses if not EMAIL.fullmatch(address)]
+    if wrong:
+        raise ApiError(f"{wrong[0]} is not an email address")
+    request.app.store.add_note(job.id, outreach.sent_note(addresses))
+    return {"id": job.id, "to": ", ".join(addresses)}
 
 
 def left_out(boards: int, picks: int) -> str:
