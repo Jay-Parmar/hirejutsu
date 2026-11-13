@@ -137,8 +137,7 @@ def added(lines: list[str], at: int, indent: int, keys: tuple, value, apart: boo
     apart puts a blank line before them, as between the sections of a config.
     """
     new = [" " * (indent + 2 * step) + f"{inline(key)}:" for step, key in enumerate(keys[:-1])]
-    written = inline(value)
-    new.append(" " * (indent + 2 * (len(keys) - 1)) + f"{inline(keys[-1])}:" + (f" {written}" if written else ""))
+    new += written(" " * (indent + 2 * (len(keys) - 1)) + f"{inline(keys[-1])}:", value)
     if apart and at and lines[at - 1].strip():
         new.insert(0, "")
     return [*lines[:at], *new, *lines[at:]]
@@ -147,9 +146,25 @@ def added(lines: list[str], at: int, indent: int, keys: tuple, value, apart: boo
 def replaced(lines: list[str], number: int, value) -> list[str]:
     """The lines with value in place of the value of the key on a line. The key keeps its comment."""
     found = KEY.match(lines[number])
-    written = inline(value)
-    line = lines[number][:found.end()] + (f" {written}" if written else "") + comment(lines[number][found.end():])
-    return [*lines[:number], line, *lines[value_end(lines, number):]]
+    new = written(lines[number][:found.end()], value, comment(lines[number][found.end():]))
+    return [*lines[:number], *new, *lines[value_end(lines, number):]]
+
+
+def written(head: str, value, note: str = "") -> list[str]:
+    """The lines of a key with its value, head being the key with its indentation and colon, and note a comment.
+
+    A list of mappings, like the jobs in applicant.yaml, goes under the key with each mapping over lines of its
+    own. Anything else goes after the key.
+    """
+    if isinstance(value, list) and value and all(isinstance(entry, dict) for entry in value):
+        indent = " " * (indentation(head) + 2)
+        lines = [head + note]
+        for entry in value:
+            pairs = [f"{inline(key)}: {inline(item)}".rstrip() for key, item in entry.items()] or ["{}"]
+            lines += [f"{indent}- {pairs[0]}", *(f"{indent}  {pair}" for pair in pairs[1:])]
+        return lines
+    text = inline(value)
+    return [head + (f" {text}" if text else "") + note]
 
 
 def on_line(line: str) -> bool:

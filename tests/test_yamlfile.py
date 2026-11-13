@@ -174,3 +174,18 @@ def test_a_mapping_on_one_line_keeps_every_change():
     assert update("links: {github: x}\n", changes) == "links: {github:, portfolio: https://asha.dev}\n"
     changes = {("notify", "email", "enabled"): True}
     assert update("notify: {email: {enabled: false}}\n", changes) == "notify: {email: {enabled: true}}\n"
+
+
+def test_a_list_of_mappings_is_written_under_its_key():
+    text = "work:  # newest first\n  - {title: Developer, company: Globex}\neducation: []\n"
+    jobs = [{"title": "Backend Engineer", "company": "Acme", "end": None}, {"title": "Developer", "company": "Globex"}]
+    assert update(text, {("work",): jobs}) == (
+        "work:  # newest first\n  - title: Backend Engineer\n    company: Acme\n    end:\n  - title: Developer\n"
+        "    company: Globex\neducation: []\n"
+    )
+    assert update(text, {("work",): []}) == "work: []  # newest first\neducation: []\n"
+
+
+def test_a_missing_list_of_mappings_is_added_under_its_key():
+    changed = update("first_name: Asha\n", {("education",): [{"school": "Pune University", "end": 2018}]})
+    assert changed == "first_name: Asha\n\neducation:\n  - school: Pune University\n    end: 2018\n"
