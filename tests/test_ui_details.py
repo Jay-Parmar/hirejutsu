@@ -2,6 +2,7 @@
 
 import pytest
 
+from hirejutsu.applicant import template
 from uiclient import AppClient
 
 DETAILS = """\
@@ -85,3 +86,66 @@ def test_details_hirejutsu_can_not_use_say_why(home, client):
     assert (response.status, response.json) == (
         400, {"error": f"Unknown setting 'salary' under 'work' in {home / 'applicant.yaml'}"}
     )
+
+
+def saved(home) -> str:
+    return (home / "applicant.yaml").read_text(encoding="utf-8")
+
+
+def test_saving_changes_only_the_lines_of_the_details_that_changed(home, client):
+    answer = client.post("/api/details", {"values": {
+        "first_name": "Asha", "email": " asha.rao@example.com ", "address.city": "Pune",
+        "links.linkedin": "https://www.linkedin.com/in/asha", "answers.notice_period": "60 days",
+    }})
+    assert answer == {"saved": ["email", "address.city", "links.linkedin", "answers.notice_period"]}
+    expected = DETAILS.replace("email: asha@example.com", "email: asha.rao@example.com")
+    expected = expected.replace("blog: https://asha.dev}",
+                                "blog: https://asha.dev, linkedin: https://www.linkedin.com/in/asha}")
+    # A mapping on one line is written again whole, with no as false.
+    expected = expected.replace("30 days, needs_sponsorship: no}", "60 days, needs_sponsorship: false}")
+    assert saved(home) == expected + "\naddress:\n  city: Pune\n"
+
+
+def test_an_emptied_detail_is_written_empty(home, client):
+    client.post("/api/details", {"values": {"last_name": " ", "phone": ""}})
+    assert saved(home) == DETAILS.replace("last_name: Rao\n", "last_name:\n").replace("phone: 9876543210\n", "phone:\n")
+
+
+def test_new_details_are_written_into_the_starter_file(tmp_path):
+    with AppClient(tmp_path) as client:
+        assert client.post("/api/details", {"values": {"first_name": "Priya", "phone_code": "+91"}}) == {
+            "saved": ["first_name"],
+        }
+    assert saved(tmp_path) == template().replace("first_name:\n", "first_name: Priya\n")
+
+
+def test_new_details_with_nothing_in_them_write_no_file(tmp_path):
+    with AppClient(tmp_path) as client:
+        assert client.post("/api/details", {"values": {"first_name": "", "address.country": "India"}}) == {"saved": []}
+    assert not (tmp_path / "applicant.yaml").exists()
+
+
+def test_wrong_details_come_back_with_what_is_wrong_and_nothing_is_saved(home, client):
+    answer = client.post("/api/details", {"values": {
+        "email": "asha at example", "phone": "+91 98765", "phone_code": "India", "links.github": "github.com/asha",
+        "first_name": "Asha R",
+    }})
+    assert answer == {"errors": {
+        "email": "Enter an email address, like asha@example.com",
+        "phone": "Use digits, spaces and dashes, without the country code",
+        "phone_code": "Enter a country code, like +91",
+        "links.github": "Start the link with https://",
+    }}
+    assert saved(home) == DETAILS
+
+
+def test_only_the_details_of_the_screen_are_taken(client):
+    for body, error in (({"values": {"salary": "10"}}, "Unknown detail salary"),
+                        ({"values": {"work.title": "X"}}, "Unknown detail work.title"),
+                        ({"values": {"first_name": 5}}, "Send your details as text"),
+                        ({}, "Send your details as text")):
+        response = client.send("POST", "/api/details", body)
+        assert (response.status, response.json) == (400, {"error": error})
+    assert client.post("/api/details", {"values": {"answers.years_of_python": "6"}}) == {
+        "saved": ["answers.years_of_python"],
+    }
