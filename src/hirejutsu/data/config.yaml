@@ -303,3 +303,9 @@ followups:
   after_days: 6
   # Days after you apply until an application with no answer is noted as no reply.
   no_reply_days: 21
+
+# Interview prep packs, written by "hirejutsu prep <id>": what the job asks, your evidence for it,
+# the gaps, topics to revise and what you know about the company. Nothing is sent anywhere.
+prep:
+  # Write the pack when you set a job's status to interview.
+  auto: true

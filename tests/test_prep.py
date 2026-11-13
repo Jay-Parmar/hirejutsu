@@ -2,13 +2,15 @@ from datetime import datetime
 from pathlib import Path
 
 import pytest
+import yaml
 
 from hirejutsu.bank import Bank, Bullet, Project, Role
+from hirejutsu.config import template
 from hirejutsu.fit import Fit
 from hirejutsu.models import Job
 from hirejutsu.prep import (
-    Evidence, applications, applied_on, checklist, company_jobs, evidence, gaps, known_people, questions,
-    recruiter_emails, sent_resume, stories, topics,
+    PREP_DEFAULTS, Evidence, applications, applied_on, checklist, company_jobs, evidence, gaps, known_people,
+    questions, recruiter_emails, sent_resume, stories, topics,
 )
 from hirejutsu.referrals import Referrer
 from hirejutsu.store import Store
@@ -279,3 +281,7 @@ def test_the_checklist_has_the_resume_you_sent_the_links_to_have_ready_and_what_
         "Links to have ready: https://acme.com/jobs/1, https://www.linkedin.com/in/asha, https://github.com/asha",
         "Confirm the time, the time zone and the place or video link, and who you will meet",
     ]
+
+
+def test_starter_config_has_the_prep_defaults():
+    assert yaml.safe_load(template())["prep"] == PREP_DEFAULTS
