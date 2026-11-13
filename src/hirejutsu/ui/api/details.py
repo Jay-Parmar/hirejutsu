@@ -1,11 +1,13 @@
 """Your details: applicant.yaml, which application forms and the emails hirejutsu drafts use."""
 
 import re
+import threading
 
 import yaml
 
-from ...applicant import EMAIL, applicant_path, found_in_resume, load_applicant, template, text
+from ...applicant import EMAIL, applicant_path, found_in_resume, load_applicant, starter_text, template, text
 from ...config import Config
+from ...desktop import edit_file
 from ...errors import HirejutsuError
 from ...resume import read_text, resume_path
 from ...yamlfile import comments, update_file
@@ -64,7 +66,7 @@ def details(request: Request) -> dict:
     return {
         "file": str(path),
         "new": new,
-        "found": found(config) if new else {},
+        "found": {FOUND.get(key, key): value for key, value in from_resume(config).items()} if new else {},
         "groups": [group(name, section, keys, data, hints) for name, section, keys in GROUPS],
         "lists": [listed(key, name, add, keys, data, hints) for key, name, add, keys in LISTS],
     }
@@ -103,6 +105,21 @@ def save(request: Request) -> dict:
             path.write_text(template(), encoding="utf-8")
         update_file(path, changes)
     return {"saved": [".".join(key) for key in changes]}
+
+
+
+@route("POST", "/api/details/open")
+def open_details(request: Request) -> dict:
+    """Open applicant.yaml in your editor, starting it from your resume when there is none, as applicant --edit
+    does."""
+    config = request.app.config
+    path = applicant_path(config)
+    if not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(starter_text(from_resume(config)), encoding="utf-8")
+    # The editor keeps the call waiting until you close it, so it waits on a thread of its own.
+    threading.Thread(target=edit_file, args=(path,), daemon=True).start()
+    return {}
 
 
 def known(key: str) -> bool:
@@ -161,13 +178,12 @@ def listed(key: str, name: str, add: str, keys: list, data: dict, hints: dict) -
     }
 
 
-def found(config: Config) -> dict:
-    """What your resume gives for a new applicant.yaml, by the keys of the screen, as applicant --edit fills in."""
+def from_resume(config: Config) -> dict:
+    """The name, email, phone and links in your resume, keyed as in applicant.yaml, or none without a resume."""
     try:
-        resume = read_text(resume_path(config))
+        return found_in_resume(read_text(resume_path(config)))
     except HirejutsuError:
         return {}
-    return {FOUND.get(key, key): value for key, value in found_in_resume(resume).items()}
 
 
 def sent_entries(sent, key: str, names: list[str]) -> tuple[list[dict], dict]:

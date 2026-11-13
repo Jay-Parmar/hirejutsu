@@ -1,9 +1,12 @@
 """What the Your details screen gets and saves: applicant.yaml, for application forms and recruiter emails."""
 
+import queue
+
 import pytest
 import yaml
 
-from hirejutsu.applicant import template
+from hirejutsu.applicant import found_in_resume, starter_text, template
+from hirejutsu.ui.api import details
 from uiclient import AppClient
 
 DETAILS = """\
@@ -206,3 +209,22 @@ def test_the_first_job_takes_the_place_of_the_empty_one_in_the_starter_file(tmp_
     job = "  - title: Developer\n    company: Globex\n    location:\n    start:\n    end:\n    description:\n"
     assert f"work:\n{job}" in text
     assert text.count("- title:") == 1
+
+
+def test_open_applicant_yaml_opens_it_in_your_editor(home, client, monkeypatch):
+    opened = queue.Queue()
+    monkeypatch.setattr(details, "edit_file", opened.put)
+    assert client.post("/api/details/open") == {}
+    assert opened.get(timeout=10) == home / "applicant.yaml"
+    assert saved(home) == DETAILS
+
+
+def test_open_applicant_yaml_starts_it_from_your_resume_as_applicant_edit_does(tmp_path, monkeypatch):
+    opened = queue.Queue()
+    monkeypatch.setattr(details, "edit_file", opened.put)
+    (tmp_path / "resume.txt").write_text(RESUME, encoding="utf-8")
+    (tmp_path / "config.yaml").write_text("resume: resume.txt\n", encoding="utf-8")
+    with AppClient(tmp_path) as client:
+        client.post("/api/details/open")
+    assert opened.get(timeout=10) == tmp_path / "applicant.yaml"
+    assert saved(tmp_path) == starter_text(found_in_resume(RESUME))
