@@ -1,5 +1,6 @@
 """Background tasks and the Run screen in a real browser, on a test data folder. Skipped without Playwright or Edge."""
 
+import re
 import threading
 import time
 from datetime import datetime, timezone
@@ -162,3 +163,52 @@ def test_a_toast_says_why_a_task_failed(page, client):
     expect(page.locator("#status")).to_have_text("Run now: starting")
     go.set()
     expect(page.locator(".toast.error span")).to_have_text("Run now failed: Resume not found at resume.txt")
+
+
+def show_run(page):
+    page.get_by_role("link", name="Run", exact=True).click()
+    expect(page.locator("h1")).to_have_text("Run")
+
+
+def test_run_offers_each_way_to_run(page):
+    show_run(page)
+    assert texts(page, ".runs button") == ["Run now", "Pick again without fetching", "Check for new jobs"]
+    assert page.locator('#nav a[aria-current="page"]').inner_text() == "Run"
+    expect(page.locator(".task")).to_have_count(0)
+
+
+def test_run_now_shows_each_step_as_it_goes(page):
+    show_run(page)
+    page.get_by_role("button", name="Run now").click()
+    task = page.locator(".task")
+    expect(task.locator("h2")).to_have_text("Run now")
+    expect(task.locator(".sub")).to_have_text(re.compile(r"^Done at \d\d:\d\d$"))
+    assert texts(task, ".lines li") == [
+        "Fetching from 1 source", "Fetched demo, 1 of 1", "Found 3 jobs, 3 new", "Picking today's best",
+        "Writing the reports",
+    ]
+
+
+def test_a_task_goes_on_when_you_leave_the_screen_and_the_buttons_wait_for_it(page, client):
+    work, ready, go = held("Fetching from 2 sources")
+    show_run(page)
+    client.server.tasks.start("Run now", work)
+    ready.wait(10)
+    page.evaluate("window.dispatchEvent(new Event('focus'))")
+    expect(page.get_by_role("button", name="Run now")).to_be_disabled()
+    page.get_by_role("link", name="Today").click()
+    expect(page.locator("h1")).to_have_text("Today")
+    show_run(page)
+    expect(page.locator(".task .sub")).to_have_text(re.compile(r"^Started at \d\d:\d\d$"))
+    assert texts(page, ".task .lines li") == ["Fetching from 2 sources"]
+    expect(page.get_by_role("button", name="Check for new jobs")).to_be_disabled()
+    go.set()
+    expect(page.get_by_role("button", name="Run now")).to_be_enabled()
+
+
+def test_a_task_that_failed_says_why_on_the_screen(page, home):
+    (home / "resume.txt").unlink()
+    show_run(page)
+    page.get_by_role("button", name="Pick again without fetching").click()
+    expect(page.locator(".task .sub")).to_have_text(re.compile(r"^Failed at \d\d:\d\d$"))
+    expect(page.locator(".task .failed")).to_have_text(re.compile(r"^Resume not found at .*resume\.txt"))

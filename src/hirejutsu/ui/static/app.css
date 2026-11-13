@@ -757,3 +757,68 @@ kbd {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+/* Run */
+
+.runs {
+  margin: 0 0 16px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  list-style: none;
+}
+
+.runs li {
+  display: grid;
+  grid-template-columns: 15rem 1fr;
+  align-items: center;
+  gap: 4px 16px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--line);
+}
+
+.runs li:first-child {
+  border-top: 0;
+}
+
+.runs button {
+  justify-self: start;
+}
+
+.runs p {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.task .head {
+  margin-bottom: 8px;
+}
+
+.task .head h2 {
+  margin: 0;
+}
+
+.task .lines {
+  margin: 0;
+  padding: 0;
+  color: var(--muted);
+  list-style: none;
+}
+
+/* The step a task is on. */
+.task.running .lines li:last-child {
+  color: var(--ink);
+}
+
+.task .failed {
+  margin: 8px 0 0;
+  color: var(--danger);
+}
+
+@media (max-width: 640px) {
+  .runs li {
+    grid-template-columns: 1fr;
+  }
+}
