@@ -3,7 +3,7 @@ from pathlib import Path
 from hirejutsu.bank import Bank, Bullet, Project, Role
 from hirejutsu.fit import Fit
 from hirejutsu.models import Job
-from hirejutsu.prep import Evidence, evidence, gaps, stories
+from hirejutsu.prep import Evidence, evidence, gaps, stories, topics
 
 JOB = Job("greenhouse", "1", "Backend Engineer", "Acme", "https://acme.com/jobs/1", "Bengaluru",
           description="Requirements:\n- Python and Django\n- PostgreSQL\nNice to have:\n- Kafka", id=42)
@@ -105,3 +105,23 @@ def test_each_story_is_built_on_a_bullet_no_other_story_uses_when_it_can_be():
              Evidence("Django", "required", bullets(payments)),
              Evidence("REST", "other", bullets(payments, "Designed REST APIs."))]
     assert stories(found) == [("Python", payments), ("Django", payments), ("REST", "Designed REST APIs.")]
+
+
+def test_topics_to_revise_are_the_skills_the_job_names_in_plain_groups():
+    asked = [("Python", "required"), ("PostgreSQL", "required"), ("Django", "other"), ("AWS", "other"),
+             ("Unit Testing", "other"), ("frobnicate", "other"), ("Go", "nice to have"), ("Figma", "nice to have")]
+    assert list(topics(asked).items()) == [
+        ("Languages", ["Python", "Go"]),
+        ("Frameworks and tools", ["Django"]),
+        ("Data stores", ["PostgreSQL"]),
+        ("Cloud and infrastructure", ["AWS"]),
+        ("Practices", ["Unit Testing"]),
+        ("Other", ["frobnicate", "Figma"]),
+    ]
+
+
+def test_each_skill_goes_in_the_group_of_its_heading_in_the_skill_list():
+    asked = [("Apache Kafka", "other"), ("Redis", "other"), ("Kubernetes", "other"), ("Agile", "other")]
+    assert topics(asked) == {"Frameworks and tools": ["Apache Kafka"], "Data stores": ["Redis"],
+                             "Cloud and infrastructure": ["Kubernetes"], "Practices": ["Agile"]}
+    assert topics([]) == {}

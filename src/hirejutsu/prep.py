@@ -1,6 +1,8 @@
 """Interview prep packs: what a job asks, what shows you have it and what to get ready, from what is saved."""
 
 from dataclasses import dataclass, field
+from functools import cache
+from importlib import resources
 
 from . import tailor
 from .bank import Bank, Bullet, Role
@@ -13,6 +15,22 @@ MAX_BULLETS = 3
 # A story to prepare for each skill your bullets show, at most MOST_STORIES, and for skills only your
 # resume shows when there are fewer than FEWEST_STORIES.
 FEWEST_STORIES, MOST_STORIES = 3, 5
+# The plain groups of topics to revise, each with the headings of the built-in skill list whose skills go in
+# it. Skills under other headings, and your own skills that the list lacks, go in Other.
+TOPICS = {
+    "Languages": ("Programming languages",),
+    "Frameworks and tools": (
+        "Web front end", "Websites and online stores", "Backend", "Mobile, desktop and games",
+        "Data engineering and analytics", "Machine learning and AI", "Developer tools and collaboration",
+        "Embedded, hardware and engineering tools",
+    ),
+    "Data stores": ("Databases",),
+    "Cloud and infrastructure": ("Cloud", "DevOps and infrastructure"),
+    "Practices": (
+        "Testing and quality", "Security", "Software engineering practice", "Product and project management",
+    ),
+}
+OTHER_TOPICS = "Other"
 
 
 @dataclass
@@ -67,6 +85,29 @@ def stories(found: list[Evidence]) -> list[tuple[str, str]]:
         used.add(line)
         picked.append((item.skill, line))
     return picked
+
+
+def topics(asked: list[tuple[str, str]]) -> dict[str, list[str]]:
+    """The skills the job names in plain groups to revise, like Languages and Data stores, in the order of TOPICS."""
+    groups: dict[str, list[str]] = {}
+    for skill, _ in asked:
+        heading = headings().get(skill, "")
+        group = next((name for name, under in TOPICS.items() if heading in under), OTHER_TOPICS)
+        groups.setdefault(group, []).append(skill)
+    return {group: groups[group] for group in [*TOPICS, OTHER_TOPICS] if group in groups}
+
+
+@cache
+def headings() -> dict[str, str]:
+    """The heading each skill of the built-in list is under in skills.txt, by the skill's main name."""
+    text = resources.files("hirejutsu").joinpath("data", "skills.txt").read_text(encoding="utf-8")
+    found, heading = {}, ""
+    for line in text.splitlines():
+        if line.startswith("#"):
+            heading = line.lstrip("# ").strip()
+        elif line.strip():
+            found[line.split("|")[0].strip().lstrip("!")] = heading
+    return found
 
 
 def _bullets(bank: Bank) -> list[tuple[Bullet, str]]:
