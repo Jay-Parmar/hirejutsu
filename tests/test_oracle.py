@@ -9,6 +9,7 @@ from hirejutsu.app import App
 from hirejutsu.cli import main
 from hirejutsu.companies import Company, detect, find_boards
 from hirejutsu.config import Config
+from hirejutsu.contacts import company_domain
 from hirejutsu.direct import careers_page
 from hirejutsu.models import Job
 from hirejutsu.outreach import OUTREACH_DEFAULTS
@@ -189,6 +190,11 @@ def test_fetch_reads_the_boards_in_the_company_list(tmp_path):
 def test_oracle_jobs_get_alerts_and_recruiter_emails(tmp_path):
     assert "oracle" in load_settings(Config({}, tmp_path))["sources"]
     assert "oracle" in OUTREACH_DEFAULTS["sources"]
+
+
+def test_the_oracle_cloud_is_not_the_company_site():
+    url = "https://eeho.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/jobsearch/job/1"
+    assert company_domain(Job("oracle", "1", "Engineer", "Oracle", url)) == ""
 
 
 @pytest.mark.parametrize("board, page", [
