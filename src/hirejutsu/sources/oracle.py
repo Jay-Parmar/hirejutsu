@@ -1,26 +1,31 @@
 """Oracle Recruiting Cloud career sites, read through the API their own pages use."""
 
+from dataclasses import replace
+
 from ..companies import Company
 from ..models import Job
-from ..text import clean, parse_date
+from ..text import clean, html_to_text, parse_date
 from . import register
-from .ats import AtsSource, remote_from
+from .ats import DetailSource, remote_from
 
 PAGE = 200  # jobs asked for at once
 # Each company words the workplace type its own way, like Field for remote, but the codes are the same.
 REMOTE = {"ORA_REMOTE": True, "ORA_HYBRID": False, "ORA_ON_SITE": False}
 
 
-def parts(board: Company) -> tuple[str, str]:
-    """The host and the site of a board written as host/site, like jpmc.fa.oraclecloud.com/CX_1001."""
-    host, _, site = board.slug.partition("/")
-    return host, site
+def host(board: Company) -> str:
+    """Boards are named host/site, like jpmc.fa.oraclecloud.com/CX_1001, as every company has its own host."""
+    return board.slug.partition("/")[0]
+
+
+def site(board: Company) -> str:
+    """The site of a board, the part of its careers page address after /sites/."""
+    return board.slug.partition("/")[2]
 
 
 def careers_page(board: Company) -> str:
     """The page that lists a board's open jobs."""
-    host, site = parts(board)
-    return f"https://{host}/hcmUI/CandidateExperience/en/sites/{site}"
+    return f"https://{host(board)}/hcmUI/CandidateExperience/en/sites/{site(board)}"
 
 
 def locations(item: dict) -> str:
@@ -36,21 +41,25 @@ def remote(item: dict, location: str) -> bool | None:
 
 
 @register
-class Oracle(AtsSource):
-    """Lists newest jobs first, 200 at a time. Reading stops at old jobs and after max_pages, so a job
-    missing from a fetch may still be open and the source is not complete."""
+class Oracle(DetailSource):
+    """Lists newest jobs first, 200 at a time, and only gives descriptions per job. Reading stops at old
+    jobs and after max_pages, so a job missing from a fetch may still be open and the source is not complete."""
 
     name = "oracle"
     label = "Oracle Recruiting Cloud career pages"
-    defaults = {**AtsSource.defaults, "max_pages": 5}
+    defaults = {**DetailSource.defaults, "max_pages": 5}
+
+    def find(self, board: Company, resource: str, finder: str, expand: str) -> list[dict]:
+        """What a finder of the careers site's API gives."""
+        params = {"onlyData": "true", "expand": expand, "finder": finder}
+        url = f"https://{host(board)}/hcmRestApi/resources/latest/{resource}"
+        return self.client.get_json(url, params).get("items") or []
 
     def search(self, board: Company, offset: int, limit: int = PAGE) -> dict:
         """A page of the board's jobs, newest first."""
-        host, site = parts(board)
-        finder = f"findReqs;siteNumber={site},limit={limit},offset={offset},sortBy=POSTING_DATES_DESC"
-        params = {"onlyData": "true", "expand": "requisitionList.secondaryLocations", "finder": finder}
-        data = self.client.get_json(f"https://{host}/hcmRestApi/resources/latest/recruitingCEJobRequisitions", params)
-        return (data.get("items") or [{}])[0]
+        finder = f"findReqs;siteNumber={site(board)},limit={limit},offset={offset},sortBy=POSTING_DATES_DESC"
+        found = self.find(board, "recruitingCEJobRequisitions", finder, "requisitionList.secondaryLocations")
+        return found[0] if found else {}
 
     def board_jobs(self, board: Company) -> list[Job]:
         jobs = []
@@ -63,13 +72,27 @@ class Oracle(AtsSource):
                 break
         return jobs
 
+    def job_details(self, board: Company, job: Job) -> Job:
+        finder = f'ById;Id="{job.external_id.partition(":")[2]}",siteNumber={site(board)}'
+        info = self.find(board, "recruitingCEJobRequisitionDetails", finder, "all")[0]
+        location = locations(info) or job.location
+        return replace(
+            job,
+            title=clean(info.get("Title")) or job.title,
+            location=location,
+            remote=remote(info, location),
+            description=html_to_text(info.get("ExternalDescriptionStr")),
+            posted_at=parse_date(info.get("ExternalPostedStartDate")) or job.posted_at,
+            employment_type=clean(info.get("JobSchedule")),
+            department=clean(info.get("Category")),
+        )
+
     def to_job(self, board: Company, item: dict) -> Job:
-        host, _ = parts(board)
         location = locations(item)
         return Job(
             source=self.name,
             # Job ids are only unique within one company's site.
-            external_id=f"{host}:{item['Id']}",
+            external_id=f"{host(board)}:{item['Id']}",
             title=clean(item.get("Title")),
             company=board.name,
             url=f"{careers_page(board)}/job/{item['Id']}",

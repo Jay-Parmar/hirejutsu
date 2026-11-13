@@ -6,10 +6,12 @@ from fakes import FakeClient, fixture
 
 from hirejutsu.companies import Company
 from hirejutsu.config import Config
+from hirejutsu.models import Job
 from hirejutsu.sources.oracle import Oracle
 
 HOST = "jpmc.fa.oraclecloud.com"
 API = f"https://{HOST}/hcmRestApi/resources/latest/recruitingCEJobRequisitions"
+DETAILS = f"https://{HOST}/hcmRestApi/resources/latest/recruitingCEJobRequisitionDetails"
 JPMC = Company("oracle", f"{HOST}/CX_1001", "JPMorgan Chase")
 
 
@@ -110,3 +112,21 @@ def test_paging_stops_after_max_pages(tmp_path):
 
 def test_big_boards_are_not_read_in_full():
     assert not Oracle.complete
+
+
+def test_details_complete_the_job(tmp_path):
+    listed = Job("oracle", f"{HOST}:210808774", "Software Engineer III", "JPMorgan Chase", "https://x", "India")
+    client = FakeClient({DETAILS: fixture("oracle_job.json")})
+    job = source(tmp_path, client).job_details(JPMC, listed)
+    assert client.calls[0][2] == {
+        "onlyData": "true", "expand": "all", "finder": 'ById;Id="210808774",siteNumber=CX_1001',
+    }
+    assert job.title == "Software Engineer III - Java AWS"
+    assert job.description.startswith("We have an exciting and rewarding opportunity for you to take your software")
+    assert "Required qualifications, capabilities, and skills\n- Formal training or certification" in job.description
+    assert job.location == "Bengaluru, Karnataka, India"
+    assert job.remote is None
+    assert job.posted_at == datetime(2026, 11, 13, 4, 24, 43, tzinfo=timezone.utc)
+    assert job.employment_type == "Full time"
+    assert job.department == "Software Engineering"
+    assert (job.external_id, job.url) == (listed.external_id, listed.url)
