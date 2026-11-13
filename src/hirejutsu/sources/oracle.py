@@ -1,0 +1,57 @@
+"""Oracle Recruiting Cloud career sites, read through the API their own pages use."""
+
+from ..companies import Company
+from ..models import Job
+from ..text import clean, parse_date
+from . import register
+from .ats import AtsSource
+
+PAGE = 200  # jobs asked for at once
+
+
+def parts(board: Company) -> tuple[str, str]:
+    """The host and the site of a board written as host/site, like jpmc.fa.oraclecloud.com/CX_1001."""
+    host, _, site = board.slug.partition("/")
+    return host, site
+
+
+def careers_page(board: Company) -> str:
+    """The page that lists a board's open jobs."""
+    host, site = parts(board)
+    return f"https://{host}/hcmUI/CandidateExperience/en/sites/{site}"
+
+
+def locations(item: dict) -> str:
+    """The job's main location followed by its other ones."""
+    places = [item.get("PrimaryLocation"), *(place.get("Name") for place in item.get("secondaryLocations") or [])]
+    return "; ".join(clean(place) for place in places if clean(place))
+
+
+@register
+class Oracle(AtsSource):
+    name = "oracle"
+    label = "Oracle Recruiting Cloud career pages"
+
+    def search(self, board: Company, offset: int, limit: int = PAGE) -> dict:
+        """A page of the board's jobs, newest first."""
+        host, site = parts(board)
+        finder = f"findReqs;siteNumber={site},limit={limit},offset={offset},sortBy=POSTING_DATES_DESC"
+        params = {"onlyData": "true", "expand": "requisitionList.secondaryLocations", "finder": finder}
+        data = self.client.get_json(f"https://{host}/hcmRestApi/resources/latest/recruitingCEJobRequisitions", params)
+        return (data.get("items") or [{}])[0]
+
+    def board_jobs(self, board: Company) -> list[Job]:
+        return [self.to_job(board, item) for item in self.search(board, 0).get("requisitionList") or []]
+
+    def to_job(self, board: Company, item: dict) -> Job:
+        host, _ = parts(board)
+        return Job(
+            source=self.name,
+            # Job ids are only unique within one company's site.
+            external_id=f"{host}:{item['Id']}",
+            title=clean(item.get("Title")),
+            company=board.name,
+            url=f"{careers_page(board)}/job/{item['Id']}",
+            location=locations(item),
+            posted_at=parse_date(item.get("PostedDate")),
+        )
