@@ -2,17 +2,19 @@
 
 import json
 import logging
+import re
 import secrets
 from contextlib import contextmanager
 from http import HTTPStatus
 from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from string import Template
 from urllib.parse import parse_qsl, urlsplit
 
 from ..app import App
 from ..errors import HirejutsuError
-from .routes import ROUTES, ApiError, Request, Routes
+from .routes import ROUTES, ApiError, NotAllowed, NotFound, Request, Routes
 
 log = logging.getLogger(__name__)
 
@@ -20,6 +22,17 @@ HOST = "127.0.0.1"
 # The largest body a request may send, in bytes.
 MAX_BODY = 1_000_000
 SIGN_IN = "Open the app with hirejutsu ui"
+STATIC = Path(__file__).parent / "static"
+TYPES = {
+    ".html": "text/html; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+    ".svg": "image/svg+xml",
+}
+# A front end file is lower case names of folders and a file with one extension, so no path leads elsewhere.
+FILE = re.compile(r"/(?:[a-z0-9_-]+/)*[a-z0-9_-]+\.[a-z]+")
+# The page loads only the app's own files and no other site may show it in a frame.
+POLICY = "default-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
 
 class Forbidden(ApiError):
@@ -78,11 +91,12 @@ class Handler(BaseHTTPRequestHandler):
             self.check_cookie()
             if method == "POST":
                 self.check_change()
-            handler, values = self.server.routes.find(method, url.path)
-            data = json_object(body) if method == "POST" else {}
-            with request_app(self.server.home) as app:
-                result = handler(Request(app, values, query, data, self.server))
-            self.send_json(200, result)
+            if url.path.startswith("/api/"):
+                self.send_json(200, self.call(method, url.path, query, body))
+            elif method == "GET":
+                self.send_file(url.path)
+            else:
+                raise NotAllowed(f"{method} is not allowed here")
         except ApiError as exc:
             self.send_json(exc.status, {"error": str(exc)})
         except HirejutsuError as exc:
@@ -91,6 +105,23 @@ class Handler(BaseHTTPRequestHandler):
             # The trace is for you, in the console or log, and never goes to the page.
             log.exception("The app failed on %s %s", method, urlsplit(self.path).path)
             self.send_json(500, {"error": "Something went wrong. See the console or log."})
+
+    def call(self, method: str, path: str, query: dict, body: bytes):
+        """What the API route of the request answers."""
+        handler, values = self.server.routes.find(method, path)
+        data = json_object(body) if method == "POST" else {}
+        with request_app(self.server.home) as app:
+            return handler(Request(app, values, query, data, self.server))
+
+    def send_file(self, path: str) -> None:
+        """The page, with the session token for the requests it makes, or another front end file."""
+        if path in ("/", "/index.html"):
+            page = Template((STATIC / "index.html").read_text(encoding="utf-8")).substitute(token=self.server.token)
+            return self.send_body(200, page.encode("utf-8"), TYPES[".html"])
+        file = static_file(path)
+        if file is None:
+            raise NotFound("Not found")
+        self.send_body(200, file.read_bytes(), TYPES[file.suffix])
 
     def send_error(self, code: int, message: str | None = None, explain: str | None = None) -> None:
         """The errors the base class sends, like for a method the app doesn't use, as short JSON too."""
@@ -145,13 +176,21 @@ class Handler(BaseHTTPRequestHandler):
         return self.rfile.read(length)
 
     def send_json(self, status: int, data) -> None:
-        body = json.dumps(data, ensure_ascii=False).encode("utf-8")
+        self.send_body(status, json.dumps(data, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
+
+    def send_body(self, status: int, body: bytes, kind: str) -> None:
         self.send_response(status)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(body)
+
+    def end_headers(self) -> None:
+        self.send_header("Content-Security-Policy", POLICY)
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        super().end_headers()
 
     def log_message(self, format: str, *args) -> None:
         log.debug(format, *args)
@@ -166,6 +205,16 @@ def request_app(home: Path):
     finally:
         if "store" in vars(app):
             app.store.close()
+
+
+def static_file(path: str) -> Path | None:
+    """The front end file at a URL path, or None when there is none or the path would lead out of its folder."""
+    if not FILE.fullmatch(path):
+        return None
+    file = (STATIC / path[1:]).resolve()
+    if STATIC.resolve() not in file.parents or file.suffix not in TYPES or not file.is_file():
+        return None
+    return file
 
 
 def same(sent: str, token: str) -> bool:

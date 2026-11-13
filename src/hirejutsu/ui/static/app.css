@@ -1,0 +1,167 @@
+/* The app's look: system fonts, neutral colours with one accent, and light and dark themes that follow the system. */
+
+:root {
+  color-scheme: light dark;
+  --bg: #f5f7f6;
+  --panel: #ffffff;
+  --ink: #1c2426;
+  --muted: #5c696c;
+  --line: #dce2e0;
+  --soft: #edf1ef;
+  --accent: #2b6c62;
+  --accent-soft: #e0eeea;
+  --on-accent: #ffffff;
+  --danger: #a8372a;
+  --text-xs: 0.75rem;
+  --text-sm: 0.8125rem;
+  --text-md: 0.875rem;
+  --text-lg: 1rem;
+  --text-xl: 1.25rem;
+  --radius: 6px;
+  --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #111718;
+    --panel: #182022;
+    --ink: #e2e8e7;
+    --muted: #9aa7a6;
+    --line: #2a3537;
+    --soft: #212b2d;
+    --accent: #79c2b0;
+    --accent-soft: #1d3531;
+    --on-accent: #0e1c19;
+    --danger: #f08f7d;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  display: grid;
+  grid-template: "top top" auto "side main" 1fr / 12.5rem 1fr;
+  height: 100vh;
+  margin: 0;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--ink);
+  font: var(--text-md) / 1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* The page shell: the header with the status area, the navigation on the left and the screen. */
+
+.top {
+  grid-area: top;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  height: 44px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.name {
+  font-size: var(--text-lg);
+  font-weight: 650;
+}
+
+.status {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.side {
+  grid-area: side;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 8px;
+  border-right: 1px solid var(--line);
+}
+
+.side a,
+.side .quit {
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.side a:hover,
+.side .quit:hover {
+  background: var(--soft);
+}
+
+.side a[aria-current="page"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.side .quit {
+  margin-top: auto;
+  color: var(--muted);
+}
+
+main {
+  grid-area: main;
+  min-height: 0;
+  overflow: auto;
+  padding: 24px 32px 48px;
+}
+
+main:focus {
+  outline: none;
+}
+
+.screen {
+  max-width: 60rem;
+}
+
+h1 {
+  margin: 0;
+  font-size: var(--text-xl);
+  font-weight: 650;
+  line-height: 1.3;
+}
+
+@media (max-width: 640px) {
+  body {
+    grid-template: "top" auto "side" auto "main" 1fr / 1fr;
+  }
+
+  .side {
+    flex-direction: row;
+    align-items: center;
+    padding: 6px 8px;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+    overflow-x: auto;
+  }
+
+  .side .quit {
+    margin: 0 0 0 auto;
+  }
+
+  main {
+    padding: 16px 16px 40px;
+  }
+}
