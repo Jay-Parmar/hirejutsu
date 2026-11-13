@@ -8,26 +8,41 @@ from typing import Callable
 from ...app import App
 from ...commands.fetch import FETCH_DEFAULTS, days_ago
 from ...commands.followups import today_part
+from ...config import Config
 from ...daily import pick_today
 from ...followups import count
 from ...models import Job
+from ...notify import SENDERS, channel_settings, picks_message, send_all
 from ...pipeline import FetchResult, fetch_all
 from ...report import report_settings, source_label, write_reports
 from ...resume import load_profile
 from ...sources import load_sources
 from ...store import ACTIVE
-from ..routes import Request, route
+from ..routes import ApiError, Request, route
 from ..tasks import Task
 from .today import pick
+
+# The notify channels by their names in the config, as the app writes them.
+CHANNELS = {"email": "email", "telegram": "Telegram", "discord": "Discord", "slack": "Slack", "ntfy": "ntfy"}
 
 
 @route("POST", "/api/run")
 def run_now(request: Request) -> dict:
-    """Start what hirejutsu run does: fetch every source that is on, pick today's best and write the reports."""
-    return {"task": request.server.tasks.start("Run now", run).view()}
+    """Start what hirejutsu run does. With notify false it sends nothing, like run --no-notify."""
+    notify = flag(request, "notify")
+    task = request.server.tasks.start("Run now", lambda app, task: run(app, task, notify))
+    return {"task": task.view()}
 
 
-def run(app: App, task: Task) -> dict:
+def flag(request: Request, name: str) -> bool:
+    """A true or false field of the JSON body, true when it is left out."""
+    value = request.body.get(name, True)
+    if not isinstance(value, bool):
+        raise ApiError(f"{name} must be true or false")
+    return value
+
+
+def run(app: App, task: Task, notify: bool) -> dict:
     """hirejutsu run, with a line for each step and what it came to as data."""
     now = datetime.now().astimezone()
     profile = load_profile(app.config)
@@ -38,15 +53,23 @@ def run(app: App, task: Task) -> dict:
     added = pick_today(app.store, app.config, profile, now)
     matches = app.store.picks(now.date())
     if not matches:
-        return {**found, "summary": "No matching jobs today. Add sources or skills and try again.", "picks": []}
+        return outcome("No matching jobs today. Add sources or skills and try again.", **found)
     kept = len(matches) - len(added)
+    todo = today_part(app, now)
     task.say("Writing the reports")
-    write_reports(matches, app.config, now.date(), today_part(app, now))
-    return {
-        **found,
-        "summary": picked(kept, len(added)),
-        "picks": [pick(number, match, now.date()) for number, match in enumerate(matches[kept:], start=kept + 1)],
-    }
+    files = write_reports(matches, app.config, now.date(), todo)
+    sent = []
+    if added and notify and channels_on(app.config):
+        task.say("Sending the new picks")
+        sent = send_all(app.config, app.client, picks_message(added, now.date(), files, kept + 1, todo))
+    picks = [pick(number, match, now.date()) for number, match in enumerate(matches[kept:], start=kept + 1)]
+    return outcome(picked(kept, len(added)), picks=picks, sent=sent_to(sent), **found)
+
+
+def outcome(summary: str, **parts) -> dict:
+    """What a task came to, with every part the Run screen shows, empty when there is nothing to show."""
+    return {"summary": summary, "picks": [], "sources": None, "paused": [], "closed": 0, "taken_down": [],
+            "sent": [], **parts}
 
 
 def picked(kept: int, added: int) -> str:
@@ -54,6 +77,16 @@ def picked(kept: int, added: int) -> str:
     if kept:
         return f"Kept {count(kept, 'pick')} from earlier today, added {added}."
     return f"Added {count(added, 'pick')}."
+
+
+def channels_on(config: Config) -> list[str]:
+    """The notify channels that are on, by their names in the config."""
+    return [name for name in SENDERS if channel_settings(config, name)["enabled"]]
+
+
+def sent_to(results: list[tuple[str, str]]) -> list[dict]:
+    """Each notify channel something was sent to, by the name the app gives it, and why it failed if it did."""
+    return [{"channel": CHANNELS[name], "error": error} for name, error in results]
 
 
 def fetch(app: App, task: Task, sources: list) -> list[FetchResult]:

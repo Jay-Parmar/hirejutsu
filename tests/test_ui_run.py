@@ -6,7 +6,7 @@ from datetime import date
 
 import pytest
 
-from hirejutsu import sources
+from hirejutsu import http, sources
 from hirejutsu.http import PAUSES_NAME, Pauses
 from hirejutsu.models import Job
 from hirejutsu.sources import Source
@@ -146,6 +146,51 @@ def test_a_run_counts_the_postings_taken_down_and_names_those_you_went_for(clien
     result = run(client)
     assert result["closed"] == 2
     assert result["taken_down"] == ["Taken down: Python Engineer 1 at Company 1 (applied today)"]
+
+
+@pytest.fixture
+def posts(home, monkeypatch):
+    """Discord turned on, and what the HTTP client would post to it, kept instead of sent."""
+    sent = []
+
+    def keep(self, url, json=None, data=None, headers=None):
+        sent.append(json["content"])
+        return ""
+
+    monkeypatch.setattr(http.Client, "post", keep)
+    monkeypatch.setenv("HIREJUTSU_DISCORD_WEBHOOK", "https://discord.com/api/webhooks/1/abc")
+    with (home / "config.yaml").open("a", encoding="utf-8") as config:
+        config.write("notify:\n  discord:\n    enabled: true\n")
+    return sent
+
+
+def test_a_run_sends_the_new_picks_to_the_notify_channels(client, posts):
+    assert run(client)["sent"] == [{"channel": "Discord", "error": ""}]
+    assert len(posts) == 1 and posts[0].startswith(f"hirejutsu: 3 picks for {date.today().isoformat()}\n")
+    assert finish(client)["lines"][-1] == "Sending the new picks"
+
+
+def test_a_run_sends_only_what_is_new(client, posts):
+    run(client)
+    posts.clear()
+    assert (run(client)["sent"], posts) == ([], [])
+
+
+def test_a_run_sends_nothing_when_asked_not_to(client, posts):
+    assert (run(client, {"notify": False})["sent"], posts) == ([], [])
+
+
+def test_a_channel_that_fails_says_why(client, posts, monkeypatch):
+    monkeypatch.delenv("HIREJUTSU_DISCORD_WEBHOOK")
+    assert run(client)["sent"] == [
+        {"channel": "Discord", "error": "notify.discord: environment variable HIREJUTSU_DISCORD_WEBHOOK is not set"},
+    ]
+
+
+def test_notify_is_true_or_false(client):
+    response = client.send("POST", "/api/run", {"notify": "no"})
+    assert (response.status, response.json) == (400, {"error": "notify must be true or false"})
+    assert client.get("/api/task") == {"task": None}
 
 
 def test_a_run_without_a_resume_fails_before_fetching(client, home):
