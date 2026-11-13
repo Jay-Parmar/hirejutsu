@@ -30,6 +30,9 @@ HOST = "127.0.0.1"
 PORTS_TO_TRY = 20
 # The largest body a request may send, in bytes.
 MAX_BODY = 1_000_000
+# A resume chosen in the setup may be up to 5 MB, which as base64 text is a third longer.
+MAX_UPLOAD = 7_000_000
+UPLOADS = ("/api/setup/resume",)
 SIGN_IN = "Open the app with hirejutsu ui"
 STATIC = Path(__file__).parent / "static"
 TYPES = {
@@ -138,7 +141,7 @@ class Handler(BaseHTTPRequestHandler):
             length = -1
         if length < 0:
             raise ApiError("Bad Content-Length")
-        if length > MAX_BODY:
+        if length > (MAX_UPLOAD if urlsplit(self.path).path in UPLOADS else MAX_BODY):
             raise TooBig("Too much data")
         return self.rfile.read(length)
 

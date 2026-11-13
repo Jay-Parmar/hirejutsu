@@ -159,3 +159,15 @@ def test_a_file_that_trips_the_reader_is_refused_too(tmp_path, client, monkeypat
         400, {"error": "Can't read cv.pdf. Save it again from your editor, or use a .docx or .txt file."}
     )
     assert not (tmp_path / "cv.pdf").exists()
+
+
+def test_a_resume_of_up_to_5_mb_may_be_sent(client):
+    response = client.send("POST", "/api/setup/resume", {"name": "cv.exe", "data": "A" * 6_000_000})
+    assert (response.status, response.json) == (400, {"error": "Choose a .pdf, .docx, .txt or .md file"})
+    big = base64.b64encode(b"x" * 5_000_001).decode()
+    response = client.send("POST", "/api/setup/resume", {"name": "cv.txt", "data": big})
+    assert (response.status, response.json) == (400, {"error": "That file is over 5 MB. Choose a smaller one."})
+    response = client.send("POST", "/api/setup/resume", None, Content_Length="7000001")
+    assert (response.status, response.json) == (413, {"error": "Too much data"})
+    response = client.send("POST", "/api/open", None, Content_Length="1000001")
+    assert (response.status, response.json) == (413, {"error": "Too much data"})

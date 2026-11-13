@@ -11,8 +11,9 @@ from ...resume import load_profile, read_text
 from ...yamlfile import update_file
 from ..routes import ApiError, Request, route
 
-# The kinds of resume hirejutsu reads.
+# The kinds of resume hirejutsu reads, and the largest the setup takes, in bytes.
 KINDS = (".pdf", ".docx", ".txt", ".md")
+MAX_RESUME = 5_000_000
 # Names Windows keeps for devices. No file can have one, whatever its extension.
 DEVICES = {"CON", "PRN", "AUX", "NUL", *(f"COM{number}" for number in range(1, 10)),
            *(f"LPT{number}" for number in range(1, 10))}
@@ -80,6 +81,8 @@ def decoded(data: str) -> bytes:
         raise ApiError("The file did not arrive whole. Choose it again.") from exc
     if not found:
         raise ApiError("That file is empty")
+    if len(found) > MAX_RESUME:
+        raise ApiError("That file is over 5 MB. Choose a smaller one.")
     return found
 
 
