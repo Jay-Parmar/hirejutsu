@@ -1,7 +1,7 @@
 from datetime import date, datetime
 
 from hirejutsu.models import Job
-from hirejutsu.prep import Evidence, Pack, checklist, markdown, questions, stories
+from hirejutsu.prep import Evidence, Pack, checklist, html_page, markdown, questions, stories
 from hirejutsu.referrals import Referrer
 
 DAY = date(2026, 11, 13)
@@ -24,13 +24,14 @@ def full_pack():
         Evidence("Rust", "nice to have"),
     ]
     history = [("applied", at(3), ""), (None, at(5), "Emailed jobs@acme.com"), ("interview", at(12), "call on Tuesday")]
-    topics = {"Languages": ["Python", "Rust"], "Data stores": ["PostgreSQL"], "Cloud and infrastructure": ["Kubernetes"],
-              "Practices": ["System Design"]}
+    topics = {"Languages": ["Python", "Rust"], "Data stores": ["PostgreSQL"],
+              "Cloud and infrastructure": ["Kubernetes"], "Practices": ["System Design"]}
     return Pack(
         JOB, history, found, stories(found), topics, "Years: the job asks 5+, you have 6",
         ["Data Engineer (id 2): applied on 2026-11-03, rejected on 2026-11-09"],
         [(PRIYA, "asked for a referral on 2026-11-02")], ["jobs@acme.com on 2026-11-05"],
-        "https://job-boards.greenhouse.io/acme", questions(JOB), checklist(JOB, "backend.pdf", ["https://github.com/asha"]),
+        "https://job-boards.greenhouse.io/acme", questions(JOB),
+        checklist(JOB, "backend.pdf", ["https://github.com/asha"]),
     )
 
 
@@ -136,3 +137,59 @@ def test_a_person_you_know_says_how_you_know_them():
     pack = full_pack()
     pack.people = [(Referrer("Rahul Verma", "Acme", how="LinkedIn connection"), "not asked yet")]
     assert "- Rahul Verma (LinkedIn connection): not asked yet\n" in markdown(pack, DAY)
+
+
+def test_html_page_shows_every_part_of_the_pack_in_order():
+    page = html_page(full_pack(), DAY)
+    assert "<title>Interview prep: Backend Engineer at Acme</title>" in page
+    assert "Made on Friday, 13 November 2026 from what hirejutsu knows about the job and you." in page
+    parts = ["The job", "What they ask, and your evidence", "Gaps", "Topics to revise", "The company",
+             "Questions to ask them", "Checklist"]
+    places = [page.index(f"<h2>{part}</h2>") for part in parts]
+    assert places == sorted(places)
+    assert ('<p class="facts"><span>Bengaluru</span><span><a href="https://acme.com/jobs/1" target="_blank" '
+            'rel="noopener noreferrer">Job post</a></span><span>id 42</span><span>applied on 2026-11-03</span>'
+            "</p>") in page
+    assert '<li><span class="date">2026-11-12</span> interview: call on Tuesday</li>' in page
+
+
+def test_html_page_gives_each_skill_its_evidence_and_the_stories_to_prepare():
+    page = html_page(full_pack(), DAY)
+    assert ('<li><strong>Python</strong> <span class="part">required</span><ul><li>Built payment APIs in Python and '
+            'Django. <span class="where">Senior Engineer at Globex</span></li>') in page
+    assert '<li><strong>PostgreSQL</strong><ul><li>From your resume: Skills: Python, PostgreSQL</li></ul></li>' in page
+    assert "<li class=\"none\">Your resume doesn't show it. See Gaps.</li>" in page
+    assert '<li><strong>Python</strong>: "Built payment APIs in Python and Django."</li>' in page
+    assert "<li>Kubernetes (required): expect a question on it." in page
+    assert "<li>Practices: System Design</li><li>Years: the job asks 5+, you have 6</li>" in page
+
+
+def test_html_page_links_the_people_you_know_and_the_careers_page():
+    page = html_page(full_pack(), DAY)
+    assert ('<li><a href="https://www.linkedin.com/in/priya" target="_blank" rel="noopener noreferrer">Priya Sharma</a>'
+            ", SDE 2: asked for a referral on 2026-11-02</li>") in page
+    assert 'Careers page: <a href="https://job-boards.greenhouse.io/acme"' in page
+    assert '<li><label><input type="checkbox"> Have the resume you sent at hand: backend.pdf</label></li>' in page
+
+
+def test_html_page_says_what_it_did_not_find():
+    page = html_page(empty_pack(), DAY)
+    assert "<p>No skills found in the job.</p>" in page
+    assert "<h2>Gaps</h2>\n<p>None found.</p>" in page
+    assert '<h3>People you know there</h3>\n<p class="none">Nobody you know there.</p>' in page
+    assert "Stories to prepare" not in page
+    assert "Careers page" not in page
+
+
+def test_html_page_escapes_what_it_shows():
+    nasty = Job("lever", "5", '<script>alert("hi")</script>', "Fish & Chips", "javascript:alert(1)", id=5)
+    eve = Referrer("<b>Eve</b>", "Fish & Chips", "<i>Boss</i>", "javascript:alert(2)")
+    found = [Evidence("<u>Go</u>", "required", [("<s>Wrote Go.</s>", "<em>Acme</em>")])]
+    pack = Pack(nasty, [(None, at(3), "<img src=x>")], found, stories(found), {"Other": ["<u>Go</u>"]}, "Years",
+                ["<b>Job</b> (id 9): applied on 2026-11-03"], [(eve, "not asked yet")], ["<b>x</b>@acme.com"],
+                "", questions(nasty), checklist(nasty, "<b>cv</b>.pdf", []))
+    page = html_page(pack, DAY)
+    for raw in ("<script>alert", "<b>", "<i>", "<u>", "<s>", "<em>", "<img"):
+        assert raw not in page
+    assert "Fish &amp; Chips" in page
+    assert 'href="javascript:' not in page

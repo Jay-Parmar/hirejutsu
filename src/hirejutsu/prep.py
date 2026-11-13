@@ -4,17 +4,21 @@ import re
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from functools import cache
+from html import escape
 from importlib import resources
 from pathlib import Path
+from string import Template
 
 from . import tailor
 from .bank import Bank, Bullet, Role
+from .direct import reason_html
 from .fit import OTHER, PART_WEIGHTS, REQUIRED, Fit
 from .followups import NO_REPLY
 from .learning import APPLIED
 from .models import Job
 from .outreach import EMAILED
 from .referrals import ASKED, Referrer, same_company, who
+from .report import web_link
 from .resume import spellings
 from .store import Store
 
@@ -257,7 +261,9 @@ def markdown(pack: Pack, day: date) -> str:
     job = pack.job
     lines = [f"# Interview prep: {job.title} at {job.company}", "",
              f"Made on {day.isoformat()} from what hirejutsu knows about the job and you.", ""]
-    lines += _job_lines(pack) + _evidence_lines(pack) + _gap_lines(pack) + _topic_lines(pack) + _company_lines(pack)
+    lines += _job_lines(pack) + _evidence_lines(pack) + _gap_lines(pack)
+    lines += ["## Topics to revise", "", *(f"- {line}" for line in _topic_list(pack)), ""]
+    lines += _company_lines(pack)
     lines += ["## Questions to ask them", ""]
     lines += [f"{number}. {question}" for number, question in enumerate(pack.questions, start=1)]
     lines += ["", "## Checklist", ""]
@@ -305,10 +311,9 @@ def _gap_lines(pack: Pack) -> list[str]:
             "", *(f"- {gap_line(item)}" for item in missing), ""]
 
 
-def _topic_lines(pack: Pack) -> list[str]:
-    lines = ["## Topics to revise", ""]
-    lines += [f"- {group}: {', '.join(names)}" for group, names in pack.topics.items()]
-    return lines + [f"- {pack.years}", ""]
+def _topic_list(pack: Pack) -> list[str]:
+    """The topics to revise, a line for each group, then the years."""
+    return [f"{group}: {', '.join(names)}" for group, names in pack.topics.items()] + [pack.years]
 
 
 def _company_lines(pack: Pack) -> list[str]:
@@ -327,13 +332,120 @@ def _company_lines(pack: Pack) -> list[str]:
     return lines
 
 
+def html_page(pack: Pack, day: date) -> str:
+    """The pack as one HTML file that loads nothing from the internet."""
+    page = Template(resources.files("hirejutsu").joinpath("data", "prep.html").read_text(encoding="utf-8"))
+    heading = escape(f"Interview prep: {pack.job.title} at {pack.job.company}")
+    checks = "".join(f'<li><label><input type="checkbox"> {reason_html(item)}</label></li>' for item in pack.checklist)
+    parts = [
+        _job_html(pack), _evidence_html(pack), _gaps_html(pack),
+        "<h2>Topics to revise</h2>\n" + _list_html(_topic_list(pack)),
+        _company_html(pack),
+        "<h2>Questions to ask them</h2>\n" + _list_html(pack.questions, "ol"),
+        f'<h2>Checklist</h2>\n<ul class="checklist">{checks}</ul>',
+    ]
+    return page.substitute(
+        title=heading,
+        heading=heading,
+        intro=f"Made on {day:%A}, {day.day} {day:%B %Y} from what hirejutsu knows about the job and you.",
+        parts="\n".join(parts),
+    )
+
+
+def _job_html(pack: Pack) -> str:
+    """Where the job is, a link to it and when you applied, then its history."""
+    job = pack.job
+    applied = applied_on(pack.history)
+    link = f'<a href="{escape(web_link(job.url))}" target="_blank" rel="noopener noreferrer">Job post</a>'
+    facts = [escape(_place(job)), link, f"id {job.id}", f"applied on {_day(applied)}" if applied else ""]
+    html = '<h2>The job</h2>\n<p class="facts">' + "".join(f"<span>{fact}</span>" for fact in facts if fact) + "</p>"
+    events = "".join(f'<li><span class="date">{_day(at)}</span> {reason_html(_event(status, note))}</li>'
+                     for status, at, note in pack.history)
+    return html + (f'\n<ul class="history">{events}</ul>' if events else "")
+
+
+def _evidence_html(pack: Pack) -> str:
+    """Each skill the job asks for with what shows you have it, then the stories to prepare."""
+    skills = "\n".join(f"<li>{_skill_html(item)}<ul>{_shown_html(item)}</ul></li>" for item in pack.evidence)
+    html = "<h2>What they ask, and your evidence</h2>\n"
+    html += f'<ul class="skills">\n{skills}\n</ul>' if skills else "<p>No skills found in the job.</p>"
+    if pack.stories:
+        stories = "".join(f'<li><strong>{escape(skill)}</strong>: "{escape(line)}"</li>'
+                          for skill, line in pack.stories)
+        html += ('\n<h3>Stories to prepare</h3>\n<p class="hint">Prepare a short story for each: the situation, what '
+                 f"you did and the result.</p>\n<ol>{stories}</ol>")
+    return html
+
+
+def _skill_html(item: Evidence) -> str:
+    part = "" if item.part == OTHER else f' <span class="part">{item.part}</span>'
+    return f"<strong>{escape(item.skill)}</strong>{part}"
+
+
+def _shown_html(item: Evidence) -> str:
+    """Your bullets that show a skill, or else the line of your resume that does, or that nothing does."""
+    if item.bullets:
+        return "".join(f'<li>{escape(text)} <span class="where">{escape(where)}</span></li>'
+                       for text, where in item.bullets)
+    if item.line:
+        return f"<li>From your resume: {escape(item.line)}</li>"
+    return "<li class=\"none\">Your resume doesn't show it. See Gaps.</li>"
+
+
+def _gaps_html(pack: Pack) -> str:
+    missing = gaps(pack.evidence)
+    if not missing:
+        return "<h2>Gaps</h2>\n<p>None found.</p>"
+    return ("<h2>Gaps</h2>\n<p class=\"hint\">They ask for these and your resume doesn't show them. Prepare an honest "
+            "answer for each.</p>\n" + _list_html([gap_line(item) for item in missing]))
+
+
+def _company_html(pack: Pack) -> str:
+    """Your other applications at the company, the people you know there, who you emailed and its careers page."""
+    people = "".join(f"<li>{_person_html(person)}: {escape(asked)}</li>" for person, asked in pack.people)
+    if people:
+        hint = "They can tell you about the team and how interviews go there."
+        people = f'<ul>{people}</ul>\n<p class="hint">{hint}</p>'
+    parts = [
+        "<h2>The company</h2>",
+        "<h3>Your other applications there</h3>", _list_html(pack.applications) or '<p class="none">None.</p>',
+        "<h3>People you know there</h3>", people or '<p class="none">Nobody you know there.</p>',
+        "<h3>Recruiters you emailed</h3>", _list_html(pack.emails) or '<p class="none">None.</p>',
+    ]
+    if pack.careers:
+        parts.append(f"<p>Careers page: {reason_html(pack.careers)}</p>")
+    return "\n".join(parts)
+
+
+def _person_html(person: Referrer) -> str:
+    """The person's name, linked to their profile when there is one, their position and how you know them."""
+    name = escape(person.name)
+    if person.link:
+        name = f'<a href="{escape(web_link(person.link))}" target="_blank" rel="noopener noreferrer">{name}</a>'
+    position = f", {escape(person.position)}" if person.position else ""
+    how = f" ({escape(person.how)})" if person.how else ""
+    return f"{name}{position}{how}"
+
+
+def _list_html(lines: list[str], tag: str = "ul") -> str:
+    """The lines as a list, or nothing when there are none."""
+    if not lines:
+        return ""
+    return f"<{tag}>" + "".join(f"<li>{escape(line)}</li>" for line in lines) + f"</{tag}>"
+
+
 def _place(job: Job) -> str:
     return job.location or ("Remote" if job.remote else "")
 
 
 def _history(history: list) -> list[str]:
     """Each status and note of a job on a line, like "2026-11-12 interview: call on Tuesday"."""
-    return [f"{_day(at)} {': '.join(part for part in (status, note) if part)}" for status, at, note in history]
+    return [f"{_day(at)} {_event(status, note)}" for status, at, note in history]
+
+
+def _event(status: str | None, note: str) -> str:
+    """A status, a note or both, like "interview: call on Tuesday"."""
+    return ": ".join(part for part in (status, note) if part)
 
 
 def _skill(item: Evidence) -> str:
