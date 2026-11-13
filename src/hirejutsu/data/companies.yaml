@@ -708,11 +708,20 @@ zohorecruit:
   stage.zohorecruit.in: STAGE
   careers.zohorecruit.in: Zoho
 oracle:
+  ebwg.fa.us2.oraclecloud.com/CX: ACI Worldwide
+  fa-extu-saasfaprod1.fa.ocs.oraclecloud.com/CX_1: Akamai
   egug.fa.us2.oraclecloud.com/CX_1: American Express
   eofe.fa.us2.oraclecloud.com/BNY-Careers: BNY
   fa-ewgu-saasfaprod1.fa.ocs.oraclecloud.com/CX_2001: Chubb
   fa-euxc-saasfaprod1.fa.ocs.oraclecloud.com/CX_1: Citco
+  fa-ewdg-saasfaprod1.fa.ocs.oraclecloud.com/CynclyJobs: Cyncly
+  enterpriseplatform.dell.com/careers: Dell Technologies
   ebxr.fa.us2.oraclecloud.com/CX_1: DTCC
+  egmn.fa.us2.oraclecloud.com/CX_1: Harmonic
+  iaaviz.fa.ocs.oraclecloud.com/Jobs-at-Icertis: Icertis
   hdid.fa.us2.oraclecloud.com/CX_1: Jefferies
   jpmc.fa.oraclecloud.com/CX_1001: JPMorgan Chase
+  fa-evmr-saasfaprod1.fa.ocs.oraclecloud.com/CX_1: Nokia
+  eeho.fa.us2.oraclecloud.com/jobsearch: Oracle
+  edbz.fa.us2.oraclecloud.com/CX: Texas Instruments
   fa-ewmy-saasfaprod1.fa.ocs.oraclecloud.com/CX_1: Verisk
