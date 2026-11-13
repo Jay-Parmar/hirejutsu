@@ -4,9 +4,11 @@ import re
 import threading
 import time
 
+import pytest
+
 from hirejutsu.errors import HirejutsuError
 from hirejutsu.store import Store
-from hirejutsu.ui.tasks import Tasks
+from hirejutsu.ui.tasks import Busy, Tasks
 
 
 def finished(task):
@@ -47,6 +49,20 @@ def test_a_task_has_an_app_of_its_own_whose_store_is_closed_after(tmp_path, monk
 
     assert finished(Tasks(tmp_path).start("Run now", work)).result == {"jobs": 0}
     assert apps[0].home == tmp_path and closed == [apps[0].store]
+
+
+def test_only_one_task_runs_at_a_time(tmp_path):
+    go = threading.Event()
+    tasks = Tasks(tmp_path)
+    first = tasks.start("Run now", lambda app, task: go.wait(10) and {})
+    with pytest.raises(Busy) as error:
+        tasks.start("Check for new jobs", lambda app, task: {})
+    assert (str(error.value), error.value.status) == ("Run now is still running. Wait for it to finish.", 409)
+    assert tasks.last is first
+    go.set()
+    finished(first)
+    second = finished(tasks.start("Check for new jobs", lambda app, task: {}))
+    assert (tasks.last, second.id, second.name) == (second, 2, "Check for new jobs")
 
 
 def test_a_task_that_fails_says_why(tmp_path):

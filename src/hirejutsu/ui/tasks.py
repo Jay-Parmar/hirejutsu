@@ -9,10 +9,15 @@ from typing import Callable
 
 from ..app import App
 from ..errors import HirejutsuError
+from .routes import ApiError
 
 log = logging.getLogger(__name__)
 
 FAILED = "Something went wrong. See the console or log."
+
+
+class Busy(ApiError):
+    status = 409
 
 
 @dataclass
@@ -58,7 +63,7 @@ class Task:
 
 
 class Tasks:
-    """The app's background work. The last task is kept until the next one starts."""
+    """The app's background work: one task at a time, and the last one kept until the next starts."""
 
     def __init__(self, home: Path):
         self.home = home
@@ -68,6 +73,8 @@ class Tasks:
     def start(self, name: str, work: Callable[[App, Task], dict]) -> Task:
         """Start work(app, task) in a thread of its own. It adds lines with task.say and returns its result."""
         with self.lock:
+            if self.last and self.last.running:
+                raise Busy(f"{self.last.name} is still running. Wait for it to finish.")
             self.last = Task(self.last.id + 1 if self.last else 1, name)
             task = self.last
         threading.Thread(target=self.run, args=(task, work), daemon=True).start()
