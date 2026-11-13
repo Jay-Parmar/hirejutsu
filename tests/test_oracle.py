@@ -158,3 +158,13 @@ def test_a_text_repeated_in_every_part_is_kept_once(tmp_path):
         tmp_path, ExternalDescriptionStr=text, ExternalResponsibilitiesStr=text, ExternalQualificationsStr=text,
     )
     assert job.description == "We are looking for a cloud engineer."
+
+
+def test_probe_asks_only_for_the_count(tmp_path):
+    data = fixture("oracle.json")
+    data["items"][0]["TotalJobsCount"] = 6997
+    client = FakeClient({API: data})
+    assert source(tmp_path, client).probe(JPMC) == (6997, "")
+    assert [call[2]["finder"] for call in client.calls] == [
+        "findReqs;siteNumber=CX_1001,limit=1,offset=0,sortBy=POSTING_DATES_DESC",
+    ]

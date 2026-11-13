@@ -101,6 +101,10 @@ class Oracle(DetailSource):
             department=clean(info.get("Category")),
         )
 
+    def probe(self, board: Company) -> tuple[int, str]:
+        # The job list gives no company name.
+        return self.search(board, 0, limit=1).get("TotalJobsCount") or 0, ""
+
     def to_job(self, board: Company, item: dict) -> Job:
         location = locations(item)
         return Job(
