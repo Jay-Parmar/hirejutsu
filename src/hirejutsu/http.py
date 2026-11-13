@@ -4,11 +4,26 @@ import threading
 
 import requests
 from requests.adapters import HTTPAdapter
+from urllib3.exceptions import MaxRetryError, ResponseError
 from urllib3.util.retry import Retry
 
 from . import __version__
 
 DEFAULTS = {"timeout": 20, "retries": 2, "user_agent": ""}
+# The longest wait a server may ask for before a request is tried again. Rate limits can ask for a day,
+# and one board must not hold up the whole fetch for that long.
+MAX_RETRY_AFTER = 60
+
+
+class Retries(Retry):
+    """urllib3's retries, except that a server asking to wait longer than MAX_RETRY_AFTER gets none."""
+
+    def increment(self, method=None, url=None, response=None, error=None, _pool=None, _stacktrace=None):
+        wait = self.get_retry_after(response) if response is not None else None
+        if wait is not None and wait > MAX_RETRY_AFTER:
+            reason = f"the server asked to wait over {MAX_RETRY_AFTER} seconds before trying again"
+            raise MaxRetryError(_pool, url, ResponseError(reason))
+        return super().increment(method, url, response, error, _pool, _stacktrace)
 
 
 class Client:
@@ -30,7 +45,7 @@ class Client:
         if session is None:
             session = requests.Session()
             session.headers["User-Agent"] = self.user_agent
-            retry = Retry(
+            retry = Retries(
                 total=self.retries,
                 backoff_factor=1,
                 status_forcelist=(429, 500, 502, 503, 504),

@@ -3,6 +3,8 @@ import threading
 
 import pytest
 import requests
+from urllib3.exceptions import MaxRetryError
+from urllib3.response import HTTPResponse
 
 from hirejutsu import __version__
 from hirejutsu.http import Client
@@ -99,3 +101,18 @@ def test_post_sends_raw_data():
     adapter = stub(client, body=b"ok")
     assert client.post("https://example.com/topic", data=b"hello") == "ok"
     assert adapter.sent[0].body == b"hello"
+
+
+def asked_to_wait(seconds):
+    return HTTPResponse(body=b"", headers={"Retry-After": str(seconds)}, status=429)
+
+
+def test_a_short_wait_the_server_asks_for_is_retried():
+    retries = Client().session.get_adapter("https://example.com").max_retries
+    assert retries.increment("GET", "/jobs", response=asked_to_wait(5)).total == 1
+
+
+def test_a_wait_of_hours_gives_up_at_once_instead_of_stalling_the_fetch():
+    retries = Client().session.get_adapter("https://example.com").max_retries
+    with pytest.raises(MaxRetryError, match="asked to wait over 60 seconds"):
+        retries.increment("GET", "/jobs", response=asked_to_wait(82600))
