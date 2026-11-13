@@ -130,6 +130,37 @@ export function toast(message, { error = false, undo = null } = {}) {
   setTimeout(() => item.remove(), error ? 8000 : 5000);
 }
 
+// Puts text on the clipboard, to paste where you send it, and says so in a toast.
+export async function copy(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    toast("Could not copy. Select the text and copy it yourself.", { error: true });
+    return;
+  }
+  toast("Copied");
+}
+
+// A short text, like an email address or a subject, that a click copies.
+export function copyable(text) {
+  const named = { type: "button", class: "copyable", title: "Copy", "aria-label": `Copy ${text}` };
+  return h("button", { ...named, onClick: () => copy(text) }, text);
+}
+
+// A message for you to send: who it goes to and its subject when it has them, then its text, a button that copies
+// it, named like "Copy email", and the buttons in actions.
+export function draft({ to = "", subject = "", text }, name, ...actions) {
+  const lines = [to && ["To", to], subject && ["Subject", subject]].filter(Boolean);
+  const facts = lines.flatMap(([label, value]) => [h("dt", {}, label), h("dd", {}, copyable(value))]);
+  return h(
+    "div",
+    { class: "draft" },
+    facts.length > 0 && h("dl", {}, facts),
+    h("pre", {}, text),
+    h("div", { class: "actions" }, button(`Copy ${name}`, () => copy(text)), actions),
+  );
+}
+
 // Calls the handler of each key pressed, like keys({ j: next, k: previous }), unless you are typing in a box,
 // a dialog is open or Ctrl, Alt or the Windows key is held. It gives a function that stops listening, for a
 // screen to return from show.

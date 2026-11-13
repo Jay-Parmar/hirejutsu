@@ -1226,3 +1226,86 @@ button.file:hover {
 .read .details {
   margin-bottom: 4px;
 }
+
+/* A message for you to send, from draft in parts.js: who it goes to and its subject, each copied with a click, and
+   its text. */
+
+.draft {
+  margin-top: 8px;
+}
+
+.draft dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: baseline;
+  gap: 4px 12px;
+  margin: 0 0 8px;
+  font-size: var(--text-sm);
+}
+
+.draft dt {
+  color: var(--muted);
+}
+
+.draft dd {
+  margin: 0;
+}
+
+.draft pre {
+  max-width: 46rem;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  background: var(--soft);
+  font: inherit;
+  font-size: var(--text-sm);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.draft .actions {
+  margin-top: 8px;
+}
+
+.copyable {
+  min-height: 0;
+  max-width: 100%;
+  padding: 1px 6px;
+  border-color: transparent;
+  border-radius: 4px;
+  background: var(--soft);
+  font: var(--text-sm) var(--mono);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.copyable:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+/* Follow-ups */
+
+.card .due {
+  padding: 0;
+  list-style: none;
+}
+
+.due > li {
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+
+.due > li:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.due h3 {
+  margin: 0 0 4px;
+  font-size: var(--text-md);
+}
+
+.step + .step {
+  margin-top: 12px;
+}
