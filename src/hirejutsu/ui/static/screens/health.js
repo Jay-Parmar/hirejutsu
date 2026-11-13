@@ -11,6 +11,8 @@ const FIXES = {
   schedule: ["#/schedule", "Go to Schedule"],
   notify: ["#/settings", "Go to Settings"],
   outreach: ["#/settings", "Go to Settings"],
+  referrals: ["#/people", "Go to People"],
+  tailor: ["#/insights?part=resume", "Go to Your resume"],
 };
 
 export async function show(root) {
