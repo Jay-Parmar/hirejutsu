@@ -257,7 +257,11 @@ class FormPage(Tab):
     def find_form(self, tab) -> list[dict]:
         """The fields of the first frame with a form, the page itself first, and keep that frame."""
         for frame in tab.frames:
-            rows = frame.evaluate(script(self.reader), ["fields", None])
+            try:
+                rows = frame.evaluate(script(self.reader), ["fields", None])
+            except self.error:
+                # A frame that is loading or gone, as ads and trackers on a company's page often are.
+                continue
             if rows:
                 self.frame = frame
                 return rows
