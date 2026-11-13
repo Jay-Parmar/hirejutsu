@@ -9,6 +9,7 @@ import pytest
 from fakes import FakeClient
 
 from hirejutsu.app import App
+from hirejutsu.companies import read_starred
 from hirejutsu.ui.api import shell
 from uiclient import AppClient
 
@@ -107,8 +108,8 @@ def show_companies(page):
 def test_companies_lists_the_career_pages_hirejutsu_reads(page):
     rows = show_companies(page)
     expect(rows).to_have_count(3)
-    assert texts(page, ".companies th") == ["Company", "ATS", "Board"]
-    assert [texts(row, "td") for row in rows.all()] == [
+    assert texts(page, ".companies th") == ["Company", "ATS", "Board", ""]
+    assert [texts(row, "td")[:3] for row in rows.all()] == [
         ["CRED yours", "Lever", "cred"], ["Stripe yours", "Greenhouse", "stripe"], ["Zoox yours", "Lever", "zoox"],
     ]
     assert texts(page, ".head .sub") == ["3 companies"]
@@ -161,3 +162,50 @@ def test_slash_goes_to_the_search_box(page):
     show_companies(page)
     page.keyboard.press("/")
     expect(page.get_by_label("Search")).to_be_focused()
+
+
+def card(page, title: str):
+    return page.locator(".card").filter(has=page.get_by_role("heading", name=title, exact=True))
+
+
+def test_star_a_company_from_its_row_and_take_the_star_off(page, home):
+    show_companies(page)
+    star = page.get_by_role("button", name="Star Zoox", exact=True)
+    expect(star).to_have_attribute("aria-pressed", "false")
+    expect(card(page, "Starred").locator(".none")).to_have_text("None yet.")
+    star.click()
+    expect(page.locator(".toast span")).to_have_text("Zoox is starred.")
+    expect(star).to_have_attribute("aria-pressed", "true")
+    assert texts(page, ".starred li span") == ["Zoox"]
+    assert read_starred(home) == ["Zoox"]
+    star.click()
+    expect(star).to_have_attribute("aria-pressed", "false")
+    expect(card(page, "Starred").locator(".none")).to_have_text("None yet.")
+    assert read_starred(home) == []
+
+
+def test_star_any_company_by_its_name(page, home):
+    show_companies(page)
+    page.get_by_role("button", name="Star a company").click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog.locator("h2")).to_have_text("Star a company")
+    dialog.get_by_label("Company name").fill("Goldman Sachs")
+    dialog.get_by_role("button", name="Star").click()
+    expect(page.locator(".starred li span")).to_have_text(["Goldman Sachs"])
+    expect(page.locator(".toast span")).to_have_text("Goldman Sachs is starred.")
+    # A name in another spelling stars the company in the list it stands for.
+    page.get_by_role("button", name="Star a company").click()
+    page.get_by_label("Company name").fill("stripe inc")
+    page.keyboard.press("Enter")
+    expect(page.get_by_role("button", name="Star Stripe", exact=True)).to_have_attribute("aria-pressed", "true")
+    assert read_starred(home) == ["Goldman Sachs", "stripe inc"]
+
+
+def test_take_the_star_off_a_name_in_the_starred_list(page, home):
+    (home / "companies.yaml").write_text(OWN + "starred:\n  - Stripe, Inc.\n", encoding="utf-8")
+    show_companies(page)
+    expect(page.get_by_role("button", name="Star Stripe", exact=True)).to_have_attribute("aria-pressed", "true")
+    page.get_by_role("button", name="Unstar Stripe, Inc.").click()
+    expect(page.locator(".toast span")).to_have_text("Stripe, Inc. is no longer starred.")
+    expect(page.get_by_role("button", name="Star Stripe", exact=True)).to_have_attribute("aria-pressed", "false")
+    assert read_starred(home) == []

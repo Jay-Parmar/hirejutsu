@@ -1393,3 +1393,40 @@ button.file:hover {
 .card .find {
   color: var(--muted);
 }
+
+/* Companies */
+
+.cards {
+  margin-bottom: 16px;
+}
+
+/* The Star button of each company, small enough for a long list. */
+.companies td button {
+  min-height: 24px;
+  padding: 0 8px;
+  font-size: var(--text-xs);
+}
+
+.card .starred {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.starred li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 3px 2px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+}
+
+.starred button {
+  min-height: 22px;
+  border-radius: 999px;
+  font-size: var(--text-xs);
+}
