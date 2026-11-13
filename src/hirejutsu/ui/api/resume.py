@@ -74,5 +74,5 @@ def bank(config: Config) -> dict:
     if not bullets:
         return {**found, "line": f"No bullets in {path.name} yet. Add yours under work."}
     line = (f"{count(len(entries.work), 'job')}, {count(bullets, 'bullet')}, {count(len(entries.projects), 'project')} "
-            f"and {count(len(entries.education), 'school')}")
+            f"and {count(len(entries.education), 'school')} in {path.name}.")
     return {**found, "line": line}

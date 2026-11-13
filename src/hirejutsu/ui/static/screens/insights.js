@@ -1,7 +1,7 @@
 // Insights: what works, as hirejutsu stats shows it, and what hirejutsu read from your resume, as hirejutsu resume
-// shows it, each on a tab of its own.
-import { get } from "../api.js";
-import { badge, card, fill, h, head, table } from "../parts.js";
+// shows it, with your bullet bank, each on a tab of its own.
+import { get, post } from "../api.js";
+import { badge, button, card, fill, h, head, table, toast } from "../parts.js";
 
 // The tabs: the part of Insights each shows, which the address keeps, and its name.
 const TABS = [
@@ -125,15 +125,17 @@ function skips(data) {
   );
 }
 
-// Your resume: the skills, titles, years and places hirejutsu has from it, and the other versions of it.
+// Your resume: the skills, titles, years and places hirejutsu has from it, the other versions of it and your bank.
 async function showResume(root) {
   const data = await get("/api/resume");
+  const bank = h("div", {});
   fill(
     root,
     head("Insights", data.read.file),
     tabs("resume"),
-    h("div", { class: "columns" }, read(data.read), versions(data.versions)),
+    h("div", { class: "columns" }, read(data.read), versions(data.versions), bank),
   );
+  fill(bank, bankCard(bank, data.bank));
 }
 
 // What hirejutsu read from your resume, as hirejutsu resume shows it, or why it can't read it.
@@ -164,6 +166,7 @@ function read(found) {
   );
 }
 
+// A link to Settings, where the target titles, extra skills, years and places are.
 function settings() {
   return h("a", { href: "#/settings" }, "Settings");
 }
@@ -180,4 +183,39 @@ function versions(found) {
   const list = items.length > 0 ? h("ul", { class: "versions" }, items) : h("p", { class: "none" }, none);
   const shown = found.problem ? h("p", { class: "none" }, found.problem) : list;
   return card("Other versions", h("p", { class: "about" }, about), shown);
+}
+
+// Your bullet bank, which Tailor resume picks from: what is in it and a button that opens it, or a button that starts
+// it from your resume, as tailor --init does. said is what starting it said.
+function bankCard(element, bank, said = []) {
+  const about = "Tailor resume on a job's screen picks the bullets that fit the job from your bank.";
+  const content = [h("p", { class: "about" }, about), ...said.map((line) => h("p", {}, line))];
+  if (bank.problem) content.push(h("p", { class: "none" }, bank.problem));
+  if (bank.there) {
+    content.push(bank.line && h("p", {}, bank.line));
+    content.push(h("div", { class: "actions" }, button(`Open ${bank.name}`, () => openBank(bank.name))));
+  } else if (bank.name) {
+    const begin = button("Start from my resume", () => startBank(element, bank, begin));
+    content.push(h("p", {}, `No ${bank.name} yet. Start it from your resume, then check where each line went.`));
+    content.push(h("div", { class: "actions" }, begin));
+  }
+  return card("Bullet bank", ...content);
+}
+
+// Start the bank from your resume. The button is off until the answer comes, so a second click writes nothing.
+async function startBank(element, bank, control) {
+  control.disabled = true;
+  let data;
+  try {
+    data = await post("/api/bank/start");
+  } finally {
+    control.disabled = false;
+  }
+  fill(element, bankCard(element, { ...bank, there: true }, data.lines));
+  toast(`Started ${data.name} from your resume`);
+}
+
+async function openBank(name) {
+  await post("/api/bank/open");
+  toast(`Opened ${name} in your editor`);
 }

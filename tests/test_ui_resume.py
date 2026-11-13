@@ -97,7 +97,8 @@ def test_resume_says_when_there_is_no_bullet_bank(client, home):
 def test_resume_counts_what_is_in_your_bullet_bank(client, home):
     (home / "resume.yaml").write_text(BANK, encoding="utf-8")
     bank = client.get("/api/resume")["bank"]
-    assert (bank["there"], bank["line"], bank["problem"]) == (True, "1 job, 3 bullets, 1 project and 1 school", "")
+    assert (bank["there"], bank["problem"]) == (True, "")
+    assert bank["line"] == "1 job, 3 bullets, 1 project and 1 school in resume.yaml."
 
 
 def test_a_bank_without_bullets_says_where_to_add_them(client, home):

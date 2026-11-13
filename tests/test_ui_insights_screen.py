@@ -1,13 +1,16 @@
 """The Insights screen in a real browser, on a test data folder. Skipped without Playwright or Microsoft Edge."""
 
+import queue
+import re
 from datetime import datetime, timedelta, timezone
 
 import pytest
+from fakes import fixture
 
 from hirejutsu.models import Job
 from hirejutsu.skips import skipped_note
 from hirejutsu.store import Store
-from hirejutsu.ui.api import shell
+from hirejutsu.ui.api import shell, tailor
 from uiclient import AppClient
 
 sync_api = pytest.importorskip("playwright.sync_api")
@@ -49,6 +52,14 @@ def opened(monkeypatch):
     """The links the app opened in your own browser. No test opens one for real."""
     found = []
     monkeypatch.setattr(shell, "open_url", found.append)
+    return found
+
+
+@pytest.fixture(autouse=True)
+def edited(monkeypatch):
+    """The files the app opened in your editor, which it does on a thread of its own. None opens for real."""
+    found = queue.Queue()
+    monkeypatch.setattr(tailor, "edit_file", found.put)
     return found
 
 
@@ -235,3 +246,47 @@ def test_without_other_versions_it_says_how_to_add_them(page):
     show_resume(page)
     expect(card(page, "Other versions").locator(".none")).to_have_text(
         "None. List them under resumes in config.yaml, like [backend.pdf, data.pdf].")
+
+
+BANK = """
+work:
+  - title: Senior Engineer
+    company: Globex
+    bullets:
+      - Built payment APIs in Python and Django.
+      - Ran the book club.
+"""
+
+
+def test_without_a_bullet_bank_start_it_from_your_resume(page, home, edited):
+    (home / "resume.txt").write_text(fixture("resume_sample.txt"), encoding="utf-8")
+    show_resume(page)
+    bank = card(page, "Bullet bank")
+    expect(bank.locator("p").nth(1)).to_have_text(
+        "No resume.yaml yet. Start it from your resume, then check where each line went.")
+    bank.get_by_role("button", name="Start from my resume").click()
+    expect(page.locator(".toast span")).to_have_text("Started resume.yaml from your resume")
+    expect(bank.locator("p").nth(1)).to_have_text(re.compile(r"^Created .*resume\.yaml from your resume: 4 jobs"))
+    expect(bank.locator("p").last).to_have_text(
+        "Where each line went is a guess, so check the file before you tailor a resume.")
+    assert (home / "resume.yaml").exists()
+    bank.get_by_role("button", name="Open resume.yaml").click()
+    expect(page.locator(".toast span").last).to_have_text("Opened resume.yaml in your editor")
+    assert edited.get(timeout=10) == home / "resume.yaml"
+
+
+def test_your_bullet_bank_says_what_is_in_it(page, home, edited):
+    (home / "resume.yaml").write_text(BANK, encoding="utf-8")
+    show_resume(page)
+    bank = card(page, "Bullet bank")
+    assert texts(bank, "p")[1:] == ["1 job, 2 bullets, 0 projects and 0 schools in resume.yaml."]
+    bank.get_by_role("button", name="Open resume.yaml").click()
+    assert edited.get(timeout=10) == home / "resume.yaml"
+
+
+def test_a_bank_with_a_mistake_says_what_it_is_and_opens_to_fix_it(page, home):
+    (home / "resume.yaml").write_text("jobs: []\n", encoding="utf-8")
+    show_resume(page)
+    bank = card(page, "Bullet bank")
+    expect(bank.locator(".none")).to_have_text(re.compile(r"^Unknown section 'jobs' in "))
+    expect(bank.get_by_role("button", name="Open resume.yaml")).to_be_enabled()
