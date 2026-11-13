@@ -1,5 +1,6 @@
 """Work that takes longer than a request, like a run, done in the background one task at a time."""
 
+import logging
 import threading
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -7,6 +8,11 @@ from pathlib import Path
 from typing import Callable
 
 from ..app import App
+from ..errors import HirejutsuError
+
+log = logging.getLogger(__name__)
+
+FAILED = "Something went wrong. See the console or log."
 
 
 @dataclass
@@ -71,8 +77,14 @@ class Tasks:
         # SQLite connections can't be shared between threads, so a task has an App of its own, like a request.
         app = App(self.home)
         try:
-            result = work(app, task)
+            result, error = work(app, task), ""
+        except HirejutsuError as exc:
+            result, error = None, str(exc)
+        except Exception:
+            # The trace is for you, in the console or log, and never goes to the page.
+            log.exception("%s failed", task.name)
+            result, error = None, FAILED
         finally:
             if "store" in vars(app):
                 app.store.close()
-        task.end(result)
+        task.end(result, error)

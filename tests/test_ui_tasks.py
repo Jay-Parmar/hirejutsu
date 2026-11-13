@@ -4,6 +4,7 @@ import re
 import threading
 import time
 
+from hirejutsu.errors import HirejutsuError
 from hirejutsu.store import Store
 from hirejutsu.ui.tasks import Tasks
 
@@ -46,3 +47,21 @@ def test_a_task_has_an_app_of_its_own_whose_store_is_closed_after(tmp_path, monk
 
     assert finished(Tasks(tmp_path).start("Run now", work)).result == {"jobs": 0}
     assert apps[0].home == tmp_path and closed == [apps[0].store]
+
+
+def test_a_task_that_fails_says_why(tmp_path):
+    def work(app, task):
+        task.say("Fetching")
+        raise HirejutsuError("Resume not found at resume.txt")
+
+    task = finished(Tasks(tmp_path).start("Run now", work))
+    assert (task.lines, task.result, task.error) == (["Fetching"], None, "Resume not found at resume.txt")
+
+
+def test_a_task_that_crashes_says_so_and_its_trace_goes_to_the_log(tmp_path, caplog):
+    def work(app, task):
+        raise RuntimeError("secret detail")
+
+    task = finished(Tasks(tmp_path).start("Run now", work))
+    assert task.error == "Something went wrong. See the console or log."
+    assert "secret detail" in caplog.text
