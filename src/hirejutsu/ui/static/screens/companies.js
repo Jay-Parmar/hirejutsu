@@ -1,13 +1,23 @@
 // Companies: the career pages hirejutsu reads, built-in and your own, as hirejutsu companies lists them, with a
-// filter and a search. Star a company to hear of every new matching job there, or add one from its careers link or
-// from the links in your saved jobs. Adding asks the company's job board, so it goes on in the background.
+// filter and a search. Star a company to hear of every new matching job there, add one from its careers link or
+// from the links in your saved jobs, and check that the pages still list jobs. Adding and checking ask the job
+// boards, so they go on in the background.
 import { get, post } from "../api.js";
 import { ask, badge, button, card, empty, fill, h, head, keys, outside, table, toast } from "../parts.js";
 import { follow, start } from "../tasks.js";
 import { progress } from "./run.js";
 
 // The tasks of this screen, which it shows as they go.
-const TASKS = ["Add a company", "Find companies"];
+const TASKS = ["Add a company", "Check pages", "Find companies"];
+// A check of more pages than this asks first, as it takes a while.
+const ASK_OVER = 20;
+// The boards a check found not live.
+const BOARDS = [
+  ["Company", (board) => board.name],
+  ["Board", (board) => (board.page === "#" ? board.key : outside(board.page, board.key))],
+  ["State", (board) => board.state, "short"],
+  ["Why", (board) => board.why],
+];
 
 export async function show(root, { query }) {
   // What the list shows: the companies of one ATS or your own ones, and a search. The address keeps both, so Back
@@ -21,12 +31,15 @@ export async function show(root, { query }) {
     list: h("div", { class: "companies" }),
     starred: h("div", {}),
     task: h("div", { class: "outcome" }),
-    // The Star button of each company the list shows, by key.
+    // The companies the list shows, and the Star button of each by key.
+    shown: [],
     stars: new Map(),
-    // The task of this screen as last seen, and the buttons that start one, which wait while any task runs.
+    // The task of this screen as last seen, whether a task runs, and the buttons that start one, which wait for it.
     last: null,
+    busy: false,
     starts: [],
   };
+  screen.check = button("Check pages", () => checkPages(screen));
   const search = h("input", { type: "search", "aria-label": "Search", placeholder: "Search name or board" });
   search.value = filter.q;
   screen.refresh = () => {
@@ -42,7 +55,7 @@ export async function show(root, { query }) {
     head("Companies", screen.count),
     h("div", { class: "columns cards" }, addCard(screen), card("Starred", screen.starred)),
     screen.task,
-    h("div", { class: "toolbar" }, screen.choice, search),
+    h("div", { class: "toolbar" }, screen.choice, search, screen.check),
     screen.list,
   );
   showData(screen);
@@ -50,7 +63,8 @@ export async function show(root, { query }) {
   // A task goes on when you leave the screen. Once one of this screen ends, the list shows what it changed.
   const unfollow = follow((task, ended) => {
     screen.last = task && TASKS.includes(task.name) ? task : null;
-    for (const control of screen.starts) control.disabled = Boolean(task && task.running);
+    screen.busy = Boolean(task && task.running);
+    ready(screen);
     showTask(screen);
     if (ended && screen.last) taskEnded(screen, task);
   });
@@ -58,6 +72,12 @@ export async function show(root, { query }) {
     stop();
     unfollow();
   };
+}
+
+// Turn off the buttons that start a task while one runs, and Check while the list shows no pages to check.
+function ready(screen) {
+  for (const control of screen.starts) control.disabled = screen.busy;
+  screen.check.disabled = screen.busy || !screen.shown.length;
 }
 
 // Show the companies as last fetched: the filter, the list and the starred names.
@@ -90,14 +110,49 @@ function taskEnded(screen, task) {
 // The task of this screen that runs or ran last, with each step it has said and what it came to.
 function showTask(screen) {
   const task = screen.last;
-  fill(screen.task, task && progress(task), task && task.result && outcome(task));
+  fill(screen.task, task && progress(task), task && task.result && outcome(screen, task));
 }
 
-// What a task came to besides its summary: the companies it found in your saved jobs.
-function outcome(task) {
+// What a task came to besides its summary: the boards a check found not live, or the companies found in your saved
+// jobs.
+function outcome(screen, task) {
+  if (task.name === "Check pages") return checked(screen, task.result.boards);
   if (task.name !== "Find companies") return null;
   const lines = [...task.result.added, ...task.result.skipped];
   return lines.length > 0 && card("Found in saved jobs", ...lines.map((line) => h("p", {}, line)));
+}
+
+// Check that the boards of the companies the list shows still list jobs, as companies check does.
+async function checkPages(screen) {
+  const keys = screen.shown.map((company) => company.key);
+  if (keys.length > ASK_OVER) {
+    const text = "hirejutsu asks the job board of each for its open jobs, slowly enough for each site, so this takes "
+      + "a while. It goes on while you use the other screens.";
+    if (!(await ask({ title: `Check ${keys.length} pages?`, text, confirm: "Check" }))) return;
+  }
+  start("/api/companies/check", { keys });
+}
+
+// The boards that are not live, each with why, and a button that stops fetching the dead ones still in the list,
+// as check --prune does.
+function checked(screen, boards) {
+  if (!boards.length) return null;
+  const listed = new Set(screen.data.companies.map((company) => company.key));
+  const dead = boards.filter((board) => board.state === "dead" && listed.has(board.key));
+  const name = dead.length === 1 ? "Stop fetching the dead one" : `Stop fetching the ${dead.length} dead ones`;
+  const prune = dead.length > 0 && button(name, () => stopFetching(screen, dead, prune));
+  const list = h("div", { class: "boards" }, table(BOARDS, boards));
+  return card("Not live", list, prune && h("div", { class: "actions" }, prune));
+}
+
+async function stopFetching(screen, dead, control) {
+  control.disabled = true;
+  try {
+    toast((await post("/api/companies/remove", { keys: dead.map((board) => board.key) })).message);
+  } finally {
+    control.disabled = false;
+  }
+  await reload(screen);
 }
 
 // Add a company from the link to its careers page or one of its jobs, as companies add does, or the companies your
@@ -152,7 +207,10 @@ function showCompanies(screen) {
     ["", (company) => starButton(screen, company), "short"],
   ];
   const shown = matching(screen.data.companies, screen.filter);
+  screen.shown = shown;
   screen.count.textContent = shown.length === 1 ? "1 company" : `${shown.length} companies`;
+  screen.check.textContent = shown.length === 1 ? "Check 1 page" : `Check ${shown.length} pages`;
+  ready(screen);
   screen.stars.clear();
   if (shown.length) {
     const line = h("p", { class: "keys" }, h("span", {}, h("kbd", {}, "/"), " search"));

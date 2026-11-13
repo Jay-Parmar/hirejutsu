@@ -9,7 +9,7 @@ import time
 from datetime import datetime, timezone
 
 import pytest
-from fakes import FakeClient, fixture
+from fakes import FakeClient, fixture, http_error
 
 from hirejutsu.app import App
 from hirejutsu.companies import read_starred
@@ -125,17 +125,17 @@ def test_companies_lists_the_career_pages_hirejutsu_reads(page):
 def test_companies_are_filtered_by_ats_and_searched(page):
     rows = show_companies(page)
     assert texts(page, ".toolbar option") == ["All companies (3)", "Yours (3)", "Greenhouse (1)", "Lever (2)"]
-    page.get_by_label("Show").select_option("lever")
+    page.get_by_label("Show", exact=True).select_option("lever")
     expect(rows).to_have_count(2)
     assert page.url.endswith("#/companies?show=lever")
-    page.get_by_label("Search").fill("CR")
+    page.get_by_label("Search", exact=True).fill("CR")
     expect(rows).to_have_count(1)
     assert page.url.endswith("#/companies?show=lever&q=CR")
     expect(page.locator(".head .sub")).to_have_text("1 company")
-    page.get_by_label("Show").select_option("")
-    page.get_by_label("Search").fill("strip")
+    page.get_by_label("Show", exact=True).select_option("")
+    page.get_by_label("Search", exact=True).fill("strip")
     expect(rows.locator("td").first).to_have_text("Stripe yours")
-    page.get_by_label("Search").fill("nothing like it")
+    page.get_by_label("Search", exact=True).fill("nothing like it")
     expect(page.locator(".empty h2")).to_have_text("No companies match")
     expect(page.locator(".head .sub")).to_have_text("0 companies")
 
@@ -143,8 +143,8 @@ def test_companies_are_filtered_by_ats_and_searched(page):
 def test_the_address_keeps_the_filter_and_the_search(page):
     page.goto(page.url.split("#")[0] + "#/companies?show=greenhouse&q=str")
     expect(page.locator(".companies tbody tr")).to_have_count(1)
-    expect(page.get_by_label("Show")).to_have_value("greenhouse")
-    expect(page.get_by_label("Search")).to_have_value("str")
+    expect(page.get_by_label("Show", exact=True)).to_have_value("greenhouse")
+    expect(page.get_by_label("Search", exact=True)).to_have_value("str")
 
 
 def test_a_board_opens_its_careers_page_in_your_own_browser(page, opened):
@@ -160,14 +160,14 @@ def test_built_in_companies_are_listed_with_your_own(page, home):
     # CRED and Stripe are built in as well.
     expect(page.locator(".head .sub")).to_have_text("630 companies")
     assert texts(page, ".toolbar option")[:3] == ["All companies (630)", "Yours (3)", "Greenhouse (168)"]
-    page.get_by_label("Show").select_option("yours")
+    page.get_by_label("Show", exact=True).select_option("yours")
     expect(rows).to_have_count(3)
 
 
 def test_slash_goes_to_the_search_box(page):
     show_companies(page)
     page.keyboard.press("/")
-    expect(page.get_by_label("Search")).to_be_focused()
+    expect(page.get_by_label("Search", exact=True)).to_be_focused()
 
 
 def card(page, title: str):
@@ -277,6 +277,47 @@ def test_find_the_companies_your_saved_jobs_link_to(page, home, sites):
     expect(rows).to_have_count(4)
 
 
+def test_check_the_pages_shown_and_stop_fetching_the_dead_ones(page, home, sites, opened):
+    sites.routes[f"{LEVER}/zoox"] = fixture("lever.json")
+    sites.routes[f"{LEVER}/cred"] = http_error(503)
+    rows = show_companies(page)
+    page.get_by_role("button", name="Check 3 pages").click()
+    expect(page.locator(".task .summary")).to_have_text("Checked 3 boards: 1 live, 1 dead, 1 could not be checked.")
+    found = card(page, "Not live")
+    expect(found.locator("tbody tr")).to_have_count(2)
+    assert texts(found, "th") == ["Company", "Board", "State", "Why"]
+    assert [texts(row, "td")[:3] for row in found.locator("tbody tr").all()] == [
+        ["CRED", "lever:cred", "unknown"], ["Stripe", "greenhouse:stripe", "dead"],
+    ]
+    found.get_by_role("link", name="greenhouse:stripe").click()
+    expect(page.locator(".toast span").last).to_have_text("Opened in your browser")
+    assert opened == ["https://job-boards.greenhouse.io/stripe"]
+    found.get_by_role("button", name="Stop fetching the dead one").click()
+    expect(page.locator(".toast span").last).to_have_text(
+        "Removed Stripe (greenhouse:stripe). It is listed under removed in companies.yaml.")
+    expect(rows).to_have_count(2)
+    expect(found.get_by_role("button")).to_have_count(0)
+    assert "removed:\n- greenhouse:stripe" in (home / "companies.yaml").read_text(encoding="utf-8")
+
+
+def test_check_asks_first_for_many_pages_and_only_checks_the_ones_shown(page, home, sites):
+    (home / "config.yaml").write_text("", encoding="utf-8")
+    show_companies(page)
+    page.get_by_role("button", name="Check 630 pages").click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog.locator("h2")).to_have_text("Check 630 pages?")
+    dialog.get_by_role("button", name="Cancel").click()
+    expect(dialog).to_have_count(0)
+    page.get_by_label("Search", exact=True).fill("nothing like it")
+    expect(page.get_by_role("button", name="Check 0 pages")).to_be_disabled()
+    page.get_by_label("Search", exact=True).fill("zoox")
+    page.get_by_role("button", name="Check 1 page").click()
+    expect(page.locator(".task .summary")).to_have_text("Checked 1 board: 0 live, 1 dead, 0 could not be checked.")
+    assert sorted(url for _, url, _, _ in sites.calls) == [
+        "https://jobs.eu.lever.co/v0/postings/zoox", f"{LEVER}/zoox",
+    ]
+
+
 def test_the_add_button_waits_while_a_task_runs(page, client):
     ready, go = threading.Event(), threading.Event()
 
@@ -291,6 +332,7 @@ def test_the_add_button_waits_while_a_task_runs(page, client):
     page.evaluate("window.dispatchEvent(new Event('focus'))")
     expect(page.get_by_role("button", name="Add", exact=True)).to_be_disabled()
     expect(page.get_by_role("button", name="Find companies in saved jobs")).to_be_disabled()
+    expect(page.get_by_role("button", name="Check 3 pages")).to_be_disabled()
     # A task of another screen shows there, not here.
     expect(page.locator(".task")).to_have_count(0)
     go.set()

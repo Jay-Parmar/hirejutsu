@@ -1461,3 +1461,8 @@ button.file:hover {
   padding-top: 12px;
   border-top: 1px solid var(--line);
 }
+
+/* The boards a check found not live: their notes and links can be long. */
+.boards td {
+  overflow-wrap: anywhere;
+}
