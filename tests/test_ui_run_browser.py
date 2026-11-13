@@ -13,6 +13,7 @@ from hirejutsu.models import Job, Match
 from hirejutsu.sources import Source
 from hirejutsu.ui import api
 from hirejutsu.ui.api import shell
+from hirejutsu.ui.api.run import outcome
 from uiclient import AppClient
 
 sync_api = pytest.importorskip("playwright.sync_api")
@@ -111,7 +112,7 @@ def held(said: str):
         task.say(said)
         ready.set()
         go.wait(10)
-        return {"summary": "Added 3 picks."}
+        return outcome("Added 3 picks.")
 
     return work, ready, go
 
@@ -138,7 +139,7 @@ def test_once_a_task_ends_a_toast_says_what_it_came_to_and_today_shows_new_picks
         go.wait(10)
         app.store.upsert_jobs([Job("demo", "1", "Python Engineer", "Acme", "https://x/1")], datetime.now(timezone.utc))
         app.store.record_picks(datetime.now().astimezone().date(), [Match(app.store.get_job(1), 0.7, [])])
-        return {"summary": "Added 1 pick."}
+        return outcome("Added 1 pick.")
 
     client.server.tasks.start("Run now", work)
     ready.wait(10)
@@ -183,6 +184,10 @@ def test_run_now_shows_each_step_as_it_goes(page):
     task = page.locator(".task")
     expect(task.locator("h2")).to_have_text("Run now")
     expect(task.locator(".sub")).to_have_text(re.compile(r"^Done at \d\d:\d\d$"))
+    # Once the run is done, its steps fold away under what it came to.
+    expect(task.locator(".lines")).to_be_hidden()
+    task.get_by_text("Steps").click()
+    expect(task.locator(".lines")).to_be_visible()
     assert texts(task, ".lines li") == [
         "Fetching from 1 source", "Fetched demo, 1 of 1", "Found 3 jobs, 3 new", "Picking today's best",
         "Writing the reports",
@@ -204,6 +209,48 @@ def test_a_task_goes_on_when_you_leave_the_screen_and_the_buttons_wait_for_it(pa
     expect(page.get_by_role("button", name="Check for new jobs")).to_be_disabled()
     go.set()
     expect(page.get_by_role("button", name="Run now")).to_be_enabled()
+
+
+def card(page, title: str):
+    return page.locator(".card").filter(has=page.get_by_role("heading", name=title, exact=True))
+
+
+def test_a_run_shows_its_new_picks_with_a_link_to_today(page):
+    show_run(page)
+    page.get_by_role("button", name="Run now").click()
+    expect(page.locator(".task .summary")).to_have_text("Added 3 picks.")
+    picks = card(page, "New picks")
+    assert texts(picks, "th") == ["#", "Job", "Company", "Location", "Score"]
+    assert texts(picks, "td:first-child") == ["1", "2", "3"]
+    picks.get_by_role("link", name="See them on Today").click()
+    expect(page.locator(".pick")).to_have_count(3)
+
+
+class Broken(Source):
+    name = "broken"
+
+    def fetch(self):
+        raise RuntimeError("the board is down")
+
+
+def test_a_run_shows_how_each_source_did(page, monkeypatch):
+    monkeypatch.setattr(sources, "SOURCES", {"demo": Demo, "broken": Broken})
+    show_run(page)
+    page.get_by_role("button", name="Run now").click()
+    rows = card(page, "Sources").locator("tbody tr")
+    expect(rows).to_have_count(2)
+    assert texts(page, ".card th")[5:] == ["Source", "Found", "New", "Seconds", "Note"]
+    assert [texts(row, "td")[:3] + texts(row, "td")[4:] for row in rows.all()] == [
+        ["broken", "0", "0", "RuntimeError: the board is down"],
+        ["demo", "3", "3", ""],
+    ]
+
+
+def test_a_run_says_what_it_saved(page, home):
+    show_run(page)
+    page.get_by_role("button", name="Run now").click()
+    saved = card(page, "Saved and sent")
+    expect(saved.locator("p").first).to_have_text(re.compile(r"^Saved .*reports.\d{4}-\d\d-\d\d\.md$"))
 
 
 def test_a_task_that_failed_says_why_on_the_screen(page, home):
