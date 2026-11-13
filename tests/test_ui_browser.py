@@ -141,6 +141,24 @@ def test_open_shows_the_job_on_its_site_in_your_own_browser(page, opened):
     assert len(page.context.pages) == 1
 
 
+def statuses(home) -> dict[int, str]:
+    with Store(home / "hirejutsu.db") as store:
+        return {job.id: job.status for job in store.find_jobs()}
+
+
+def test_applied_and_later_mark_a_pick(page, home):
+    first, second = page.locator(".pick:first-child"), page.locator(".pick:nth-child(2)")
+    first.get_by_role("button", name="Applied").click()
+    expect(page.locator(".toast")).to_have_text("#1 marked as applied")
+    expect(first.locator(".badge")).to_have_text("applied")
+    expect(first.get_by_role("button", name="Applied")).to_have_attribute("aria-pressed", "true")
+    expect(first.get_by_role("button", name="Later")).to_have_attribute("aria-pressed", "false")
+    second.get_by_role("button", name="Later").click()
+    expect(second.locator(".badge")).to_have_text("saved")
+    expect(page.locator(".pick.marked")).to_have_count(2)
+    assert statuses(home) == {1: "applied", 2: "saved", 3: "new"}
+
+
 def test_a_request_that_fails_says_why_in_a_toast(page, client, monkeypatch, problems):
     def broken(url):
         raise HirejutsuError("No browser to open it with")

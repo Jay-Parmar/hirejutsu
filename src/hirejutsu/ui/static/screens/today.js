@@ -1,24 +1,36 @@
 // Today: the day's picks and what you do with each.
 import { get, post } from "../api.js";
-import { button, fill, h, linkify, toast } from "../parts.js";
+import { badge, button, fill, h, linkify, toast } from "../parts.js";
+
+// The status each button gives a pick, the name of the button and what the toast then says about the pick.
+const MARKS = [
+  ["applied", "Applied", "marked as applied"],
+  ["saved", "Later", "saved for later"],
+];
 
 export async function show(root) {
+  await load(root);
+}
+
+// Get the day's picks and show them.
+async function load(root) {
   const data = await get("/api/today");
   const count = data.picks.length === 1 ? "1 pick" : `${data.picks.length} picks`;
   fill(
     root,
     h("div", { class: "head" }, h("h1", {}, "Today"), h("p", { class: "sub" }, h("span", {}, data.date), h("span", {}, count))),
-    h("ol", { class: "picks" }, data.picks.map(pickItem)),
+    h("ol", { class: "picks" }, data.picks.map((pick) => pickItem(root, pick))),
   );
 }
 
-function pickItem(pick) {
+function pickItem(root, pick) {
+  const marked = pick.status !== "new";
   return h(
     "li",
-    { class: "pick" },
+    { class: marked ? "pick marked" : "pick" },
     h("span", { class: "number" }, pick.number),
-    h("div", {}, h("h2", {}, pick.title), facts(pick), reasons(pick), actions(pick)),
-    score(pick.score),
+    h("div", {}, h("h2", {}, pick.title), facts(pick), reasons(pick), actions(root, pick)),
+    h("div", { class: "aside" }, score(pick.score), marked && badge(pick.status)),
   );
 }
 
@@ -42,15 +54,29 @@ function reasons(pick) {
   return h("ul", { class: "reasons" }, pick.reasons.map((reason) => h("li", {}, linkify(reason))));
 }
 
-function actions(pick) {
-  // A job whose link is not a web link has "#" for it and nothing to open.
-  return h("div", { class: "actions" }, button("Open", () => open(pick), { kind: "primary", disabled: pick.url === "#" }));
+function actions(root, pick) {
+  return h(
+    "div",
+    { class: "actions" },
+    // A job whose link is not a web link has "#" for it and nothing to open.
+    button("Open", () => open(pick), { kind: "primary", disabled: pick.url === "#" }),
+    MARKS.map(([status, name]) => button(name, () => mark(root, pick, status), { pressed: pick.status === status })),
+  );
 }
 
 // Show the job on its site in your own browser, to read it and apply there.
 async function open(pick) {
   await post("/api/open", { url: pick.url });
   toast(`Opened #${pick.number} in your browser`);
+}
+
+// Give a pick a status, then show the picks as they are now.
+async function mark(root, pick, status) {
+  if (pick.status === status) return;
+  await post(`/api/jobs/${pick.id}/status`, { status });
+  await load(root);
+  const [, , said] = MARKS.find(([name]) => name === status);
+  toast(`#${pick.number} ${said}`);
 }
 
 // The score as a number and as a bar that is full at 1.

@@ -24,9 +24,16 @@ function shown(children) {
   return children.flat().filter((child) => child !== null && child !== undefined && child !== false && child !== "");
 }
 
-// A button that calls onClick. kind "primary" is for the main action, and disabled greys it out.
-export function button(label, onClick, { kind = null, disabled = false } = {}) {
-  return h("button", { type: "button", class: kind, disabled, onClick }, label);
+// A button that calls onClick. kind "primary" is for the main action, pressed is true or false for a button
+// that shows a choice, and disabled greys it out.
+export function button(label, onClick, { kind = null, pressed = null, disabled = false } = {}) {
+  const state = pressed === null ? null : String(pressed);
+  return h("button", { type: "button", class: kind, "aria-pressed": state, disabled, onClick }, label);
+}
+
+// A small label for the status of a job.
+export function badge(status) {
+  return h("span", { class: `badge ${status}` }, status);
 }
 
 // A link to another site. A click opens it in your own browser, not in the app window, as app.js arranges.

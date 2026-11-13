@@ -213,11 +213,35 @@ button.primary {
   font-weight: 600;
 }
 
+button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+
 button:disabled {
   border-color: var(--line);
   background: var(--soft);
   color: var(--muted);
   cursor: default;
+}
+
+.badge {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--soft);
+  color: var(--muted);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+.badge.applied,
+.badge.interview,
+.badge.offer {
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 .empty {
@@ -337,11 +361,23 @@ button:disabled {
   margin-top: 10px;
 }
 
+.pick.marked h2,
+.pick.marked .reasons {
+  color: var(--muted);
+}
+
+.pick .aside {
+  text-align: right;
+}
+
+.pick .badge {
+  margin-top: 8px;
+}
+
 .score {
   font-size: var(--text-lg);
   font-variant-numeric: tabular-nums;
   line-height: 1.4;
-  text-align: right;
 }
 
 .score strong {
