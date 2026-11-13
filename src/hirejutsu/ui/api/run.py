@@ -10,6 +10,7 @@ from ...commands.fetch import FETCH_DEFAULTS, days_ago
 from ...commands.followups import today_part
 from ...config import Config
 from ...daily import pick_today
+from ...direct import add_companies
 from ...followups import count
 from ...models import Job
 from ...notify import SENDERS, channel_settings, picks_message, send_all
@@ -56,6 +57,8 @@ def run(app: App, task: Task, fetching: bool, notify: bool) -> dict:
     if not matches:
         return outcome("No matching jobs today. Add sources or skills and try again.", **found)
     kept = len(matches) - len(added)
+    companies = [f"Added {company.name} ({company.key}) from a pick on {source_label(job.source)}."
+                 for company, job in add_companies(app.config, added)]
     todo = today_part(app, now)
     task.say("Writing the reports")
     files = write_reports(matches, app.config, now.date(), todo)
@@ -64,13 +67,14 @@ def run(app: App, task: Task, fetching: bool, notify: bool) -> dict:
         task.say("Sending the new picks")
         sent = send_all(app.config, app.client, picks_message(added, now.date(), files, kept + 1, todo))
     picks = [pick(number, match, now.date()) for number, match in enumerate(matches[kept:], start=kept + 1)]
-    return outcome(picked(kept, len(added)), picks=picks, sent=sent_to(sent), **found)
+    return outcome(picked(kept, len(added)), picks=picks, companies=companies, files=[str(path) for path in files],
+                   sent=sent_to(sent), **found)
 
 
 def outcome(summary: str, **parts) -> dict:
     """What a task came to, with every part the Run screen shows, empty when there is nothing to show."""
     return {"summary": summary, "picks": [], "sources": None, "paused": [], "closed": 0, "taken_down": [],
-            "sent": [], **parts}
+            "companies": [], "files": [], "sent": [], **parts}
 
 
 def picked(kept: int, added: int) -> str:

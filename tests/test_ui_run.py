@@ -148,6 +148,25 @@ def test_a_run_counts_the_postings_taken_down_and_names_those_you_went_for(clien
     assert result["taken_down"] == ["Taken down: Python Engineer 1 at Company 1 (applied today)"]
 
 
+class LinkedIn(Source):
+    name = "linkedin"
+    label = "LinkedIn"
+
+    def fetch(self):
+        return [Job("linkedin", "1", "Python Engineer", "Acme", "https://www.linkedin.com/jobs/view/1",
+                    description="Python. Apply at https://jobs.lever.co/acme/1")]
+
+
+def test_a_run_says_which_companies_it_added_and_where_it_saved_the_reports(client, home, monkeypatch):
+    monkeypatch.setattr(sources, "SOURCES", {"linkedin": LinkedIn})
+    with (home / "config.yaml").open("a", encoding="utf-8") as config:
+        config.write("companies:\n  builtin: false\n")
+    result = run(client)
+    assert result["companies"] == ["Added Acme (lever:acme) from a pick on LinkedIn."]
+    day = date.today().isoformat()
+    assert result["files"] == [str(home / "reports" / f"{day}.md"), str(home / "reports" / f"{day}.html")]
+
+
 @pytest.fixture
 def posts(home, monkeypatch):
     """Discord turned on, and what the HTTP client would post to it, kept instead of sent."""
