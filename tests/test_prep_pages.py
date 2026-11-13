@@ -196,6 +196,12 @@ def test_html_page_escapes_what_it_shows():
     assert 'href="javascript:' not in page
 
 
+def test_the_pages_are_plain_ascii_so_they_have_no_long_dashes():
+    for pack in (full_pack(), empty_pack()):
+        assert markdown(pack, DAY).isascii()
+        assert html_page(pack, DAY).isascii()
+
+
 def test_the_pack_is_saved_as_markdown_and_html_named_for_the_company_and_day(tmp_path):
     paths = save_pages(full_pack(), Config({}, tmp_path), DAY)
     folder = tmp_path / "reports"
