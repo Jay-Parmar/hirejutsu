@@ -10,6 +10,7 @@ import * as jobs from "./screens/jobs.js";
 import * as run from "./screens/run.js";
 import * as schedule from "./screens/schedule.js";
 import * as settings from "./screens/settings.js";
+import * as setup from "./screens/setup.js";
 import * as today from "./screens/today.js";
 import { check, follow, running } from "./tasks.js";
 
@@ -23,6 +24,7 @@ const SCREENS = [
   ["/settings", settings, "Settings"],
   ["/details", details, "Your details"],
   ["/health", health, "Health"],
+  ["/setup", setup],
 ];
 
 const links = SCREENS.filter(([, , name]) => name).map(([path, , name]) => h("a", { href: `#${path}` }, name));

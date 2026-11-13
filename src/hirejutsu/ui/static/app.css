@@ -1124,3 +1124,51 @@ kbd {
 .card > .actions {
   margin-top: 12px;
 }
+
+/* Setup */
+
+.steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  margin: 0 0 16px;
+  padding: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  list-style: none;
+  counter-reset: step;
+}
+
+.steps li {
+  counter-increment: step;
+}
+
+.steps li::before {
+  content: counter(step) ". ";
+}
+
+.steps .done {
+  color: var(--ink);
+}
+
+.steps .current {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.step-buttons {
+  justify-content: flex-end;
+}
+
+.intro {
+  margin: 0 0 16px;
+  color: var(--muted);
+}
+
+.read {
+  margin-top: 12px;
+}
+
+.read .details {
+  margin-bottom: 4px;
+}
