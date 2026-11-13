@@ -11,6 +11,12 @@ from .ats import DetailSource, remote_from
 PAGE = 200  # jobs asked for at once
 # Each company words the workplace type its own way, like Field for remote, but the codes are the same.
 REMOTE = {"ORA_REMOTE": True, "ORA_HYBRID": False, "ORA_ON_SITE": False}
+# The parts of a posting, with the headings the job page puts above them.
+PARTS = {
+    "ExternalDescriptionStr": "",
+    "ExternalResponsibilitiesStr": "Responsibilities",
+    "ExternalQualificationsStr": "Qualifications",
+}
 
 
 def host(board: Company) -> str:
@@ -38,6 +44,14 @@ def remote(item: dict, location: str) -> bool | None:
     """From the job's workplace type, or else from a location like "Remote, United States"."""
     code = item.get("WorkplaceTypeCode")
     return REMOTE[code] if code in REMOTE else remote_from(location)
+
+
+def description(info: dict) -> str:
+    """The parts of a posting as one text. Some companies repeat the same text in every part."""
+    texts: dict[str, str] = {}
+    for field, heading in PARTS.items():
+        texts.setdefault(html_to_text(info.get(field)), heading)
+    return "\n".join(f"{heading}\n{text}" if heading else text for text, heading in texts.items() if text)
 
 
 @register
@@ -81,7 +95,7 @@ class Oracle(DetailSource):
             title=clean(info.get("Title")) or job.title,
             location=location,
             remote=remote(info, location),
-            description=html_to_text(info.get("ExternalDescriptionStr")),
+            description=description(info),
             posted_at=parse_date(info.get("ExternalPostedStartDate")) or job.posted_at,
             employment_type=clean(info.get("JobSchedule")),
             department=clean(info.get("Category")),

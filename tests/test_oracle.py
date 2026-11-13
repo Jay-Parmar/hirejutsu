@@ -24,6 +24,14 @@ def board_jobs(tmp_path, answer):
     return source(tmp_path, FakeClient({API: answer})).board_jobs(JPMC)
 
 
+def posting(tmp_path, **texts):
+    """The job read from a posting with the given texts."""
+    data = fixture("oracle_job.json")
+    data["items"][0].update(texts)
+    listed = Job("oracle", f"{HOST}:210808774", "Software Engineer III", "JPMorgan Chase", "https://x")
+    return source(tmp_path, FakeClient({DETAILS: data})).job_details(JPMC, listed)
+
+
 def offset(params):
     return int(re.search(r"offset=(\d+)", params["finder"])[1])
 
@@ -130,3 +138,23 @@ def test_details_complete_the_job(tmp_path):
     assert job.employment_type == "Full time"
     assert job.department == "Software Engineering"
     assert (job.external_id, job.url) == (listed.external_id, listed.url)
+
+
+def test_responsibilities_and_qualifications_follow_the_description(tmp_path):
+    job = posting(
+        tmp_path,
+        ExternalDescriptionStr="<p>Join the payments team.</p>",
+        ExternalResponsibilitiesStr="<ul><li>Build services in Java</li></ul>",
+        ExternalQualificationsStr="<ul><li>3+ years with Java</li></ul>",
+    )
+    assert job.description == (
+        "Join the payments team.\nResponsibilities\n- Build services in Java\nQualifications\n- 3+ years with Java"
+    )
+
+
+def test_a_text_repeated_in_every_part_is_kept_once(tmp_path):
+    text = "<p>We are looking for a cloud engineer.</p>"
+    job = posting(
+        tmp_path, ExternalDescriptionStr=text, ExternalResponsibilitiesStr=text, ExternalQualificationsStr=text,
+    )
+    assert job.description == "We are looking for a cloud engineer."
