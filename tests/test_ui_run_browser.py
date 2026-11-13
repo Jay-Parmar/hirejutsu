@@ -171,6 +171,13 @@ def show_run(page):
     expect(page.locator("h1")).to_have_text("Run")
 
 
+def test_today_without_picks_leads_to_run(page):
+    expect(page.locator(".empty h2")).to_have_text("No picks for today yet")
+    page.get_by_role("link", name="go to Run").click()
+    expect(page.locator("h1")).to_have_text("Run")
+    expect(page.get_by_role("button", name="Run now")).to_be_enabled()
+
+
 def test_run_offers_each_way_to_run(page):
     show_run(page)
     assert texts(page, ".runs button") == ["Run now", "Pick again without fetching", "Check for new jobs"]

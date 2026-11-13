@@ -71,13 +71,12 @@ function keysLine() {
   return h("p", { class: "keys" }, KEYS.map(([key, does]) => h("span", {}, h("kbd", {}, key), ` ${does}`)));
 }
 
-// How to get the day's picks when there are none yet. For now that is a command.
+// How to get the day's picks when there are none yet: a run, from the Run screen.
 function noPicks() {
   return empty(
     "No picks for today yet",
-    "To fetch jobs and pick today's best, run this in a terminal or double-click run-jobs.bat:",
-    h("p", {}, h("code", {}, "hirejutsu run")),
-    "The picks show here when you come back to this window.",
+    h("p", {}, "To fetch jobs and pick today's best, ", h("a", { href: "#/run" }, "go to Run"), " and click Run now."),
+    "The picks show here once the run ends.",
   );
 }
 

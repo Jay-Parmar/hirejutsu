@@ -190,7 +190,7 @@ def test_a_day_without_picks_says_how_to_get_them(page, home):
         store.conn.execute("DELETE FROM picks")
     page.reload()
     expect(page.locator(".empty h2")).to_have_text("No picks for today yet")
-    expect(page.locator(".empty code")).to_have_text("hirejutsu run")
+    expect(page.get_by_role("link", name="go to Run")).to_have_attribute("href", "#/run")
     expect(page.locator(".keys")).to_have_count(0)
     for key in "jkaslo":
         page.keyboard.press(key)
