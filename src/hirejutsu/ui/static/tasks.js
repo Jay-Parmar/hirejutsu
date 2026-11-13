@@ -10,7 +10,14 @@ let timer = null;
 
 // Start a task with a POST to its route, and follow it until it ends.
 export async function start(path, body = {}) {
-  const data = await post(path, body);
+  let data;
+  try {
+    data = await post(path, body);
+  } catch (error) {
+    // The app may be busy with a task this window has not seen yet.
+    check();
+    throw error;
+  }
   // A short task can be done before the answer comes.
   update(data.task, !data.task.running);
 }

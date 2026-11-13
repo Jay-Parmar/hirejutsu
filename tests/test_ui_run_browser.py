@@ -287,6 +287,22 @@ def test_a_run_says_what_it_saved(page, home):
     expect(saved.locator("p").first).to_have_text(re.compile(r"^Saved .*reports.\d{4}-\d\d-\d\d\.md$"))
 
 
+def test_starting_a_task_while_another_runs_says_so_and_shows_that_one(page, client, problems):
+    work, ready, go = held("Fetching from 2 sources")
+    show_run(page)
+    client.server.tasks.start("Check for new jobs", work)
+    ready.wait(10)
+    # The window has not looked at the task yet, so its buttons are still on.
+    page.get_by_role("button", name="Run now").click()
+    expect(page.locator(".toast.error span")).to_have_text("Check for new jobs is still running. Wait for it to finish.")
+    expect(page.locator(".task h2")).to_have_text("Check for new jobs")
+    expect(page.get_by_role("button", name="Run now")).to_be_disabled()
+    go.set()
+    expect(page.get_by_role("button", name="Run now")).to_be_enabled()
+    # The browser notes the answer 409 itself.
+    problems.clear()
+
+
 def test_a_task_that_failed_says_why_on_the_screen(page, home):
     (home / "resume.txt").unlink()
     show_run(page)
