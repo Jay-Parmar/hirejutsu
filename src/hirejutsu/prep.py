@@ -6,11 +6,13 @@ from datetime import date, datetime
 from functools import cache
 from html import escape
 from importlib import resources
+from itertools import count
 from pathlib import Path
 from string import Template
 
 from . import tailor
 from .bank import Bank, Bullet, Role
+from .config import Config
 from .direct import reason_html
 from .fit import OTHER, PART_WEIGHTS, REQUIRED, Fit
 from .followups import NO_REPLY
@@ -53,6 +55,8 @@ DESIGN_WORDS = re.compile(
 )
 # Title words of an engineering role, where releases and on-call are worth asking about.
 ENGINEERING = re.compile(r"\b(?:engineer\w*|developers?|programmers?|architects?|sre|sde|swe|devops)\b", re.IGNORECASE)
+# The line of a saved pack that gives the job's id, as _job_lines writes it.
+SAVED_ID = re.compile(r"\| id (\d+)\b")
 
 
 @dataclass
@@ -228,7 +232,7 @@ def sent_resume(folder: Path, job: Job, applied: datetime | None, fit: Fit, vers
     That is the newest one tailored for the company by the day you applied, or else the resume in fit, the
     version that fits the job best.
     """
-    company = re.sub(r"[^\w-]+", "_", job.company).strip("_")
+    company = _file_part(job.company)
     # The names tailor.save gives, like Asha_Rao_Resume_Acme_2026-11-12_2.docx.
     named = re.compile(rf"(?:.+_)?Resume_{re.escape(company)}_(\d{{4}}-\d\d-\d\d)(?:_(\d+))?\.docx")
     made = []
@@ -330,6 +334,40 @@ def _company_lines(pack: Pack) -> list[str]:
     if pack.careers:
         lines += [f"Careers page: {pack.careers}", ""]
     return lines
+
+
+def save_pages(pack: Pack, config: Config, day: date) -> list[Path]:
+    """Write the pack to prep-<Company>-YYYY-MM-DD.md and .html in the reports folder. Returns the files."""
+    folder = config.reports_dir
+    folder.mkdir(parents=True, exist_ok=True)
+    paths = pack_paths(folder, pack.job, day)
+    for path, render in zip(paths, (markdown, html_page)):
+        path.write_text(render(pack, day), encoding="utf-8")
+    return paths
+
+
+def pack_paths(folder: Path, job: Job, day: date) -> list[Path]:
+    """The pack's two files: those of the job's pack from earlier that day, or else new ones.
+
+    A pack for another job at the company that day keeps its files, and this one is numbered from 2.
+    """
+    name = "-".join(part for part in ("prep", _file_part(job.company), day.isoformat()) if part)
+    for number in count(1):
+        end = f"_{number}" if number > 1 else ""
+        paths = [folder / f"{name}{end}.md", folder / f"{name}{end}.html"]
+        if not any(path.exists() for path in paths) or _saved_for(paths[0]) == job.id:
+            return paths
+
+
+def _saved_for(path: Path) -> int | None:
+    """The id of the job a saved pack is for, or None without one."""
+    found = SAVED_ID.search(path.read_text(encoding="utf-8")) if path.exists() else None
+    return int(found.group(1)) if found else None
+
+
+def _file_part(text: str) -> str:
+    """Text as tailor writes it in file names, like Acme_Inc for "Acme, Inc."."""
+    return re.sub(r"[^\w-]+", "_", text).strip("_")
 
 
 def html_page(pack: Pack, day: date) -> str:

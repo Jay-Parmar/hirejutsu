@@ -1,7 +1,8 @@
 from datetime import date, datetime
 
+from hirejutsu.config import Config
 from hirejutsu.models import Job
-from hirejutsu.prep import Evidence, Pack, checklist, html_page, markdown, questions, stories
+from hirejutsu.prep import Evidence, Pack, checklist, html_page, markdown, pack_paths, questions, save_pages, stories
 from hirejutsu.referrals import Referrer
 
 DAY = date(2026, 11, 13)
@@ -193,3 +194,32 @@ def test_html_page_escapes_what_it_shows():
         assert raw not in page
     assert "Fish &amp; Chips" in page
     assert 'href="javascript:' not in page
+
+
+def test_the_pack_is_saved_as_markdown_and_html_named_for_the_company_and_day(tmp_path):
+    paths = save_pages(full_pack(), Config({}, tmp_path), DAY)
+    folder = tmp_path / "reports"
+    assert paths == [folder / "prep-Acme-2026-11-13.md", folder / "prep-Acme-2026-11-13.html"]
+    assert paths[0].read_text(encoding="utf-8") == markdown(full_pack(), DAY)
+    assert paths[1].read_text(encoding="utf-8") == html_page(full_pack(), DAY)
+
+
+def test_another_interview_at_the_company_that_day_gets_pages_of_its_own(tmp_path):
+    config = Config({}, tmp_path)
+    first = save_pages(full_pack(), config, DAY)
+    other = full_pack()
+    other.job = Job("lever", "9", "Data Engineer", "Acme", "https://jobs.lever.co/acme/9", id=9)
+    assert [path.name for path in save_pages(other, config, DAY)] == [
+        "prep-Acme-2026-11-13_2.md", "prep-Acme-2026-11-13_2.html",
+    ]
+    assert first[0].read_text(encoding="utf-8").startswith("# Interview prep: Backend Engineer at Acme\n")
+    again = full_pack()
+    again.questions = ["What does a normal week look like?"]
+    assert save_pages(again, config, DAY) == first
+    assert "1. What does a normal week look like?\n" in first[0].read_text(encoding="utf-8")
+    assert save_pages(other, config, DAY)[0].name == "prep-Acme-2026-11-13_2.md"
+
+
+def test_the_company_goes_in_the_file_name_with_underscores_for_spaces_and_punctuation(tmp_path):
+    job = Job("lever", "9", "Data Engineer", "Fish & Chips Ltd.", "https://jobs.lever.co/fish/9", id=9)
+    assert pack_paths(tmp_path, job, DAY)[0].name == "prep-Fish_Chips_Ltd-2026-11-13.md"
