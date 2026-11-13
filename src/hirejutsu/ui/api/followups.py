@@ -8,6 +8,7 @@ from ...applicant import load_applicant
 from ...models import Job
 from ...report import web_link
 from ..routes import Request, route
+from .jobs import find
 from .today import todo_list
 
 
@@ -33,3 +34,11 @@ def todo(request: Request) -> dict:
 
 def facts(job: Job) -> dict:
     return {"id": job.id, "title": job.title, "company": job.company}
+
+
+@route("POST", "/api/followups/<int:id>/done")
+def done(request: Request) -> dict:
+    """Note that you followed up on a job, as followups done does."""
+    job = find(request)
+    request.app.store.add_note(job.id, followups.FOLLOWED_UP)
+    return {"id": job.id}

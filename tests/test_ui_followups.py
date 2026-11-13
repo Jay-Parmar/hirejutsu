@@ -110,6 +110,25 @@ def test_reading_the_followups_changes_nothing(home):
     assert not (home / "reports").exists()
 
 
+def notes(home, job_id):
+    with Store(home / "hirejutsu.db") as store:
+        return [note for _, _, note in store.history(job_id) if note]
+
+
+def test_done_notes_that_you_followed_up_and_the_job_waits_for_an_answer(client, home):
+    assert client.post("/api/followups/1/done") == {"id": 1}
+    assert notes(home, 1) == ["Emailed jobs@acme.com", "Followed up"]
+    data = client.get("/api/followups")
+    assert (data["due"], data["count"]) == ([], "2 things to do today")
+    with Store(home / "hirejutsu.db") as store:
+        assert store.get_job(1).status == "applied"
+
+
+def test_done_for_a_job_that_is_not_there(client):
+    response = client.send("POST", "/api/followups/99/done", {})
+    assert (response.status, response.json) == (404, {"error": "No job with id 99"})
+
+
 def test_a_day_with_nothing_to_do(tmp_path):
     with AppClient(tmp_path) as client:
         data = client.get("/api/followups")
