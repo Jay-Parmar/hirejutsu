@@ -914,7 +914,7 @@ kbd {
 /* Health */
 
 .health {
-  margin: 0;
+  margin: 0 0 16px;
   padding: 0;
   border: 1px solid var(--line);
   border-radius: 8px;

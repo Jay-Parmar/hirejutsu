@@ -1,6 +1,6 @@
-// Health: the checks hirejutsu doctor makes and what to fix.
-import { get } from "../api.js";
-import { badge, button, fill, h, head } from "../parts.js";
+// Health: the checks hirejutsu doctor makes and what to fix, and a test message to your notify channels.
+import { get, post } from "../api.js";
+import { badge, button, card, fill, h, head } from "../parts.js";
 
 // The screen that fixes what a check found, by the part it checks.
 const FIXES = {
@@ -13,7 +13,7 @@ export async function show(root) {
   const list = h("ul", { class: "health" });
   const again = button("Check again", () => check(again, counts, list));
   showChecks(await get("/api/health"), counts, list);
-  fill(root, head("Health", counts), h("div", { class: "toolbar" }, again), list);
+  fill(root, head("Health", counts), h("div", { class: "toolbar" }, again), list, message());
 }
 
 // Make the checks again, as after you fixed something.
@@ -37,4 +37,22 @@ function showChecks(data, counts, list) {
     const link = fix && h("a", { href: fix[0] }, fix[1]);
     return h("li", {}, badge(check.status), h("strong", {}, check.part), h("div", {}, h("p", {}, check.detail), link));
   }));
+}
+
+// A short message to each notify channel that is on, to see that hirejutsu reaches you there.
+function message() {
+  const results = h("div", {});
+  const send = button("Send a test message", async () => {
+    send.disabled = true;
+    try {
+      const data = await post("/api/health/message");
+      fill(results, data.sent.map(({ channel, error }) => {
+        return h("p", {}, error ? `Not sent to ${channel}: ${error}` : `Sent to ${channel}.`);
+      }));
+    } finally {
+      send.disabled = false;
+    }
+  });
+  const about = "Send a short message to each notify channel that is on, to see that hirejutsu reaches you there.";
+  return card("Notifications", h("p", { class: "about" }, about), h("div", { class: "actions" }, send), results);
 }

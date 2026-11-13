@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from hirejutsu import schedule, sources
+from hirejutsu import http, schedule, sources
 from hirejutsu.models import Job
 from hirejutsu.sources import Source
 from hirejutsu.store import Store
@@ -115,6 +115,42 @@ def test_check_again_shows_what_changed(page, home):
     page.get_by_role("button", name="Check again").click()
     expect(row(page, "last fetch").locator(".badge")).to_have_text("ok")
     expect(row(page, "last fetch").locator("a")).to_have_count(0)
+
+
+@pytest.fixture
+def posts(home, monkeypatch):
+    """Discord turned on, and what the HTTP client would post to it, kept instead of sent."""
+    sent = []
+
+    def keep(self, url, json=None, data=None, headers=None):
+        sent.append(json["content"])
+        return ""
+
+    monkeypatch.setattr(http.Client, "post", keep)
+    monkeypatch.setenv("HIREJUTSU_DISCORD_WEBHOOK", "https://discord.com/api/webhooks/1/abc")
+    with (home / "config.yaml").open("a", encoding="utf-8") as config:
+        config.write("notify:\n  discord:\n    enabled: true\n")
+    return sent
+
+
+def card(page, title: str):
+    return page.locator(".card").filter(has=page.get_by_role("heading", name=title, exact=True))
+
+
+def test_a_test_message_goes_to_the_notify_channels(posts, page):
+    page.get_by_role("button", name="Send a test message").click()
+    expect(card(page, "Notifications").locator("p").last).to_have_text("Sent to Discord.")
+    assert posts == ["hirejutsu: test message\n\nIf you can read this, hirejutsu can reach you here."]
+
+
+def test_a_test_message_says_how_to_turn_a_channel_on(page, problems):
+    page.get_by_role("button", name="Send a test message").click()
+    expect(page.locator(".toast.error span")).to_have_text(
+        "Nothing sent. Turn on a channel under notify in config.yaml with enabled: true."
+    )
+    expect(page.get_by_role("button", name="Send a test message")).to_be_enabled()
+    # The browser notes the answer 400 itself.
+    problems.clear()
 
 
 def test_the_head_counts_the_checks_that_failed_and_the_warnings(page, client, home):
