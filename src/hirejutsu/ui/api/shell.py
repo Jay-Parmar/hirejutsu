@@ -1,15 +1,29 @@
-"""What the page shell needs: the status area of the header."""
+"""What the page shell needs: the status area of the header and links that open in your own browser."""
 
+import re
 from datetime import datetime, timedelta
 
-from ..routes import Request, route
+from ...desktop import open_url
+from ...report import web_link
+from ..routes import ApiError, Request, route
 
 
 @route("GET", "/api/status")
 def status(request: Request) -> dict:
     """What the status area of the header says."""
-    times =[datetime.fromisoformat(row["started_at"]) for row in request.app.store.last_fetches()]
+    times = [datetime.fromisoformat(row["started_at"]) for row in request.app.store.last_fetches()]
     return {"fetched": fetched(max(times, default=None), datetime.now().astimezone())}
+
+
+@route("POST", "/api/open")
+def open_link(request: Request) -> dict:
+    """Open a web link in your own browser, where you are signed in to job sites, not in the app window."""
+    url = request.text("url")
+    # Only web links, as the system would also run a program or open a file given its path.
+    if web_link(url) == "#" or re.search(r"\s", url):
+        raise ApiError("Only web links can be opened")
+    open_url(url)
+    return {}
 
 
 def fetched(at: datetime | None, now: datetime) -> str:

@@ -38,6 +38,13 @@ class Request:
     # The server, for the routes that stop it.
     server: object = None
 
+    def text(self, name: str) -> str:
+        """A text field of the JSON body, or "" when it is missing."""
+        value = self.body.get(name, "")
+        if not isinstance(value, str):
+            raise ApiError(f"{name} must be text")
+        return value
+
 
 @dataclass
 class Route:

@@ -28,6 +28,26 @@ def test_the_status_says_when_jobs_were_last_fetched(tmp_path, client):
     assert fetched.startswith("Jobs fetched ") and fetched.endswith(f" at {now.astimezone():%H:%M}")
 
 
+def test_a_web_link_opens_in_your_own_browser(client, monkeypatch):
+    opened = []
+    monkeypatch.setattr(shell, "open_url", opened.append)
+    assert client.post("/api/open", {"url": "https://jobs.lever.co/acme/1"}) == {}
+    assert client.post("/api/open", {"url": "HTTP://acme.example/careers"}) == {}
+    assert opened == ["https://jobs.lever.co/acme/1", "HTTP://acme.example/careers"]
+
+
+def test_only_web_links_are_opened(client, monkeypatch):
+    opened = []
+    monkeypatch.setattr(shell, "open_url", opened.append)
+    for url in ("file:///C:/Windows/System32/calc.exe", "C:\\Windows\\System32\\calc.exe", "javascript:alert(1)",
+                "ms-settings:", "", "https://acme.example/ --flag", "https://acme.example/\n"):
+        response = client.send("POST", "/api/open", {"url": url})
+        assert (response.status, response.json) == (400, {"error": "Only web links can be opened"})
+    response = client.send("POST", "/api/open", {"url": ["https://acme.example"]})
+    assert (response.status, response.json) == (400, {"error": "url must be text"})
+    assert opened == []
+
+
 def test_fetch_times_read_the_way_you_would_say_them():
     now = datetime(2026, 11, 13, 15, 0).astimezone()
     assert shell.fetched(now.replace(hour=9, minute=2), now) == "Jobs fetched today at 09:02"
