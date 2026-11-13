@@ -21,7 +21,9 @@ def register(sub) -> None:
     parser = sub.add_parser(
         "fill", help="fill a Greenhouse, Lever, Ashby or Workday application in a browser window, you check and submit"
     )
-    parser.add_argument("job", metavar="JOB", help="the job's link on one of them, or the id of a saved job")
+    parser.add_argument(
+        "job", metavar="JOB", help="the job's link on Greenhouse, Lever, Ashby or Workday, or the id of a saved job"
+    )
     parser.add_argument("-t", "--today", action="store_true", help="JOB is a number in today's picks (the # column)")
     parser.add_argument(
         "--dump", action="store_true", help="also save the fields of the form, never their values, to the logs folder"
