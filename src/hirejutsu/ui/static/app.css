@@ -792,6 +792,22 @@ kbd {
   font-size: var(--text-sm);
 }
 
+.runs .send {
+  display: block;
+}
+
+.runs label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--text-sm);
+}
+
+.runs input {
+  margin: 0;
+  accent-color: var(--accent);
+}
+
 .task .head {
   margin-bottom: 8px;
 }

@@ -1,4 +1,5 @@
 // Run: hirejutsu run and watch from a button, and how they go. A task goes on when you leave the screen.
+import { get } from "../api.js";
 import { button, card, fill, h, head, table } from "../parts.js";
 import { follow, start } from "../tasks.js";
 
@@ -24,10 +25,17 @@ const SOURCES = [
 ];
 
 export async function show(root) {
+  const data = await get("/api/run");
+  // New picks go to the notify channels that are on, unless you say not to.
+  const send = h("input", { type: "checkbox", checked: true });
   const buttons = RUNS.map(([name, , path, body], index) => {
-    return button(name, () => start(path, body), { kind: index === 0 ? "primary" : null });
+    const run = () => start(path, { ...body, notify: send.checked });
+    return button(name, run, { kind: index === 0 ? "primary" : null });
   });
   const ways = RUNS.map(([, does], index) => h("li", {}, buttons[index], h("p", {}, does)));
+  if (data.channels.length > 0) {
+    ways.push(h("li", { class: "send" }, h("label", {}, send, `Send new picks to ${listed(data.channels)}`)));
+  }
   const shown = h("div", {});
   fill(root, head("Run"), h("ul", { class: "runs" }, ways), shown);
   // One task runs at a time, so the buttons wait while one does.
@@ -83,8 +91,13 @@ function notes(result) {
   const lines = [
     ...result.companies,
     ...result.files.map((file) => `Saved ${file}`),
-    sent.length > 0 && `Sent to ${sent.join(" and ")}.`,
+    sent.length > 0 && `Sent to ${listed(sent)}.`,
     ...result.sent.filter((each) => each.error).map((each) => `Not sent to ${each.channel}: ${each.error}`),
   ].filter(Boolean);
   return lines.length > 0 && card("Saved and sent", ...lines.map((line) => h("p", {}, line)));
+}
+
+// Names as they are listed in a sentence, like "email, Telegram and Discord".
+function listed(names) {
+  return names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
 }

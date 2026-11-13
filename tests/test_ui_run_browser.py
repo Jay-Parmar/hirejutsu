@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from hirejutsu import sources
+from hirejutsu import http, sources
 from hirejutsu.errors import HirejutsuError
 from hirejutsu.models import Job, Match
 from hirejutsu.sources import Source
@@ -176,6 +176,40 @@ def test_run_offers_each_way_to_run(page):
     assert texts(page, ".runs button") == ["Run now", "Pick again without fetching", "Check for new jobs"]
     assert page.locator('#nav a[aria-current="page"]').inner_text() == "Run"
     expect(page.locator(".task")).to_have_count(0)
+    # With no notify channel on, there is nothing to send new picks to.
+    expect(page.locator(".runs input")).to_have_count(0)
+
+
+@pytest.fixture
+def posts(home, monkeypatch):
+    """Discord turned on, and what the HTTP client would post to it, kept instead of sent."""
+    sent = []
+
+    def keep(self, url, json=None, data=None, headers=None):
+        sent.append(json["content"])
+        return ""
+
+    monkeypatch.setattr(http.Client, "post", keep)
+    monkeypatch.setenv("HIREJUTSU_DISCORD_WEBHOOK", "https://discord.com/api/webhooks/1/abc")
+    with (home / "config.yaml").open("a", encoding="utf-8") as config:
+        config.write("notify:\n  discord:\n    enabled: true\n")
+    return sent
+
+
+def test_new_picks_go_to_the_notify_channels_that_are_on(posts, page):
+    show_run(page)
+    expect(page.get_by_label("Send new picks to Discord")).to_be_checked()
+    page.get_by_role("button", name="Run now").click()
+    expect(card(page, "Saved and sent").locator("p").last).to_have_text("Sent to Discord.")
+    assert len(posts) == 1
+
+
+def test_new_picks_go_nowhere_when_you_say_so(posts, page):
+    show_run(page)
+    page.get_by_label("Send new picks to Discord").uncheck()
+    page.get_by_role("button", name="Run now").click()
+    expect(page.locator(".task .summary")).to_have_text("Added 3 picks.")
+    assert posts == []
 
 
 def test_run_now_shows_each_step_as_it_goes(page):
