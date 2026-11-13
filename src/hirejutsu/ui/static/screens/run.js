@@ -23,6 +23,9 @@ const SOURCES = [
   ["Seconds", (row) => row.seconds, "number"],
   ["Note", (row) => row.problem],
 ];
+// What a run came to has each of these. A task of another screen, like Find recruiters on People, has its summary
+// and maybe a few of them.
+const NOTHING = { picks: [], sources: null, paused: [], closed: 0, taken_down: [], companies: [], files: [], sent: [] };
 
 export async function show(root) {
   const data = await get("/api/run");
@@ -41,7 +44,7 @@ export async function show(root) {
   // One task runs at a time, so the buttons wait while one does.
   return follow((task) => {
     for (const each of buttons) each.disabled = Boolean(task && task.running);
-    fill(shown, task && progress(task), task && task.result && outcome(task.result));
+    fill(shown, task && progress(task), task && task.result && outcome({ ...NOTHING, ...task.result }));
   });
 }
 

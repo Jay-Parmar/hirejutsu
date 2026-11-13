@@ -364,6 +364,14 @@ def test_starting_a_task_while_another_runs_says_so_and_shows_that_one(page, cli
     problems.clear()
 
 
+def test_run_shows_what_a_task_of_another_screen_came_to(page, client):
+    client.server.tasks.start("Find recruiters", lambda app, task: {"summary": "Found who to write to for 1 of 3."})
+    show_run(page)
+    expect(page.locator(".task h2")).to_have_text("Find recruiters")
+    expect(page.locator(".task .summary")).to_have_text("Found who to write to for 1 of 3.")
+    expect(page.locator(".outcome .card")).to_have_count(0)
+
+
 def test_a_task_that_failed_says_why_on_the_screen(page, home):
     (home / "resume.txt").unlink()
     show_run(page)
