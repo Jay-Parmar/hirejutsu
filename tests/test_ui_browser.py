@@ -122,7 +122,7 @@ def test_the_window_opens_signed_in_on_today_without_the_token_in_its_address(pa
     assert page.title() == "hirejutsu"
     assert texts(page, ".top .name") == ["hirejutsu"]
     assert texts(page, "#nav a") == ["Today", "Jobs", "People", "Follow-ups", "Run", "Schedule", "Companies",
-                                     "Settings", "Your details", "Health"]
+                                     "Insights", "Settings", "Your details", "Health"]
     assert page.locator('#nav a[aria-current="page"]').inner_text() == "Today"
 
 

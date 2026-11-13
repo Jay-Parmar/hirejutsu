@@ -7,6 +7,7 @@ import * as companies from "./screens/companies.js";
 import * as details from "./screens/details.js";
 import * as followups from "./screens/followups.js";
 import * as health from "./screens/health.js";
+import * as insights from "./screens/insights.js";
 import * as job from "./screens/job.js";
 import * as jobs from "./screens/jobs.js";
 import * as people from "./screens/people.js";
@@ -27,6 +28,7 @@ const SCREENS = [
   ["/run", run, "Run"],
   ["/schedule", schedule, "Schedule"],
   ["/companies", companies, "Companies"],
+  ["/insights", insights, "Insights"],
   ["/settings", settings, "Settings"],
   ["/details", details, "Your details"],
   ["/health", health, "Health"],

@@ -1470,3 +1470,37 @@ button.file:hover {
 .boards td {
   overflow-wrap: anywhere;
 }
+
+/* Insights */
+
+/* A bar for a share or a count, beside its number. */
+.share {
+  display: inline-block;
+  width: 5rem;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--soft);
+  vertical-align: middle;
+}
+
+.share span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+
+/* What gets answers: a line between where you applied, how soon and at what score. */
+.parts tbody + tbody tr:first-child td {
+  border-top: 2px solid var(--line);
+}
+
+.card .total span {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: 400;
+}
+
+.few {
+  color: var(--muted);
+}
