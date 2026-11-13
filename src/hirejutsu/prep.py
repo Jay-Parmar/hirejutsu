@@ -12,6 +12,7 @@ from .fit import PART_WEIGHTS, Fit
 from .followups import NO_REPLY
 from .learning import APPLIED
 from .models import Job
+from .outreach import EMAILED
 from .referrals import ASKED, Referrer, same_company
 from .resume import spellings
 from .store import Store
@@ -177,6 +178,17 @@ def known_people(jobs: list[tuple[Job, list]], people: list[Referrer], job: Job)
             about = "" if other.id == job.id else f" for {_named(other)}"
             asked[found.group(1).lower()] = f"asked for a referral on {_day(at)}{about}"
     return [(person, asked.get(person.name.lower(), "not asked yet")) for person in people]
+
+
+def recruiter_emails(jobs: list[tuple[Job, list]], job: Job) -> list[str]:
+    """Who you emailed at the company and when, like "jobs@acme.com on 2026-11-05", oldest first."""
+    found = []
+    for other, history in jobs:
+        for _, at, note in history:
+            if note.startswith(EMAILED):
+                about = "" if other.id == job.id else f" about {_named(other)}"
+                found.append((at, f"{note[len(EMAILED):]} on {_day(at)}{about}"))
+    return [text for _, text in sorted(found, key=lambda item: item[0])]
 
 
 def _named(job: Job) -> str:

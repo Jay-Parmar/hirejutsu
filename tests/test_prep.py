@@ -7,7 +7,7 @@ from hirejutsu.bank import Bank, Bullet, Project, Role
 from hirejutsu.fit import Fit
 from hirejutsu.models import Job
 from hirejutsu.prep import (
-    Evidence, applications, company_jobs, evidence, gaps, known_people, questions, stories, topics,
+    Evidence, applications, company_jobs, evidence, gaps, known_people, questions, recruiter_emails, stories, topics,
 )
 from hirejutsu.referrals import Referrer
 from hirejutsu.store import Store
@@ -233,4 +233,15 @@ def test_the_people_you_know_there_say_whether_you_asked_them(store):
         (PRIYA, "asked for a referral on 2026-11-02"),
         (RAHUL, "asked for a referral on 2026-11-04 for Data Engineer (id 2)"),
         (ANITA, "not asked yet"),
+    ]
+
+
+def test_the_recruiters_you_emailed_there_come_oldest_first(store):
+    store.add_note(1, "Emailed jane@acme.com, jobs@acme.com", at=at(5))
+    store.add_note(2, "Emailed hr@acme.com", at=at(3))
+    store.add_note(5, "Emailed jobs@globex.com", at=at(4))
+    job = store.get_job(1)
+    assert recruiter_emails(company_jobs(store, job), job) == [
+        "hr@acme.com on 2026-11-03 about Data Engineer (id 2)",
+        "jane@acme.com, jobs@acme.com on 2026-11-05",
     ]
