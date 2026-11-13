@@ -58,6 +58,8 @@ class Server(ThreadingHTTPServer):
     daemon_threads = True
     # Windows lets two servers that reuse addresses share a port, so binding a taken port has to fail instead.
     allow_reuse_address = False
+    # Windows refuses a connection once 5 wait, and the window opens 6 at a time to load its scripts.
+    request_queue_size = 64
 
     def __init__(self, home: Path, port: int, routes: Routes | None = None):
         super().__init__((HOST, port), Handler)
