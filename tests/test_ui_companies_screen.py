@@ -147,6 +147,13 @@ def test_the_address_keeps_the_filter_and_the_search(page):
     expect(page.get_by_label("Search", exact=True)).to_have_value("str")
 
 
+def test_an_ats_in_the_address_without_companies_shows_them_all(page):
+    page.goto(page.url.split("#")[0] + "#/companies?show=oracle&q=z")
+    expect(page.locator(".companies tbody tr")).to_have_count(1)
+    expect(page.get_by_label("Show", exact=True)).to_have_value("")
+    assert page.url.endswith("#/companies?q=z")
+
+
 def test_a_board_opens_its_careers_page_in_your_own_browser(page, opened):
     show_companies(page)
     page.get_by_role("link", name="zoox").click()
