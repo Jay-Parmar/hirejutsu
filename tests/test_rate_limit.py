@@ -6,6 +6,7 @@ import pytest
 import requests
 
 from hirejutsu.app import App
+from hirejutsu.errors import HirejutsuError
 from hirejutsu.http import DEFAULTS, PAUSES_NAME, Client, Pauses, SitePaused, Throttle, asked_wait
 
 
@@ -117,6 +118,15 @@ def test_a_client_asks_one_site_at_most_twice_a_second():
 def test_per_second_in_the_settings_sets_the_pace():
     assert Client.from_settings({**DEFAULTS, "per_second": 4}).throttle.gap == 0.25
     assert Client.from_settings({**DEFAULTS, "per_second": 0}).throttle.gap == 0
+
+
+def test_an_empty_per_second_means_no_limit():
+    assert Client.from_settings({**DEFAULTS, "per_second": None}).throttle.gap == 0
+
+
+def test_a_per_second_that_is_not_a_number_is_refused():
+    with pytest.raises(HirejutsuError, match="http.per_second must be a number like 2, not 'fast'"):
+        Client.from_settings({**DEFAULTS, "per_second": "fast"})
 
 
 def test_each_request_waits_its_turn_for_its_site():

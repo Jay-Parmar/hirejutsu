@@ -14,6 +14,7 @@ from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
 from . import __version__
+from .errors import HirejutsuError
 
 # per_second is the most requests a second sent to one site. Sites flag clients that ask faster.
 DEFAULTS = {"timeout": 20, "retries": 2, "user_agent": "", "per_second": 2}
@@ -152,8 +153,11 @@ class Client:
     @classmethod
     def from_settings(cls, settings: dict, home: Path | None = None) -> "Client":
         """A client with the http settings. With the data folder, it remembers there which sites to leave alone."""
+        per_second = settings["per_second"] or 0
+        if not isinstance(per_second, (int, float)):
+            raise HirejutsuError(f"http.per_second must be a number like 2, not {per_second!r}")
         return cls(timeout=settings["timeout"], retries=settings["retries"], user_agent=settings["user_agent"],
-                   per_second=settings["per_second"], pauses=home / PAUSES_NAME if home else None)
+                   per_second=per_second, pauses=home / PAUSES_NAME if home else None)
 
     @property
     def session(self) -> requests.Session:
