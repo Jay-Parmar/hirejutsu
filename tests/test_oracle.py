@@ -175,6 +175,11 @@ def test_the_office_town_follows_a_location_that_leaves_it_out(tmp_path):
     assert posting(tmp_path, PrimaryLocation="BENGALURU, KARNATAKA, India").location == "BENGALURU, KARNATAKA, India"
 
 
+def test_an_office_abroad_is_not_where_the_job_is(tmp_path):
+    job = posting(tmp_path, PrimaryLocation="India", workLocation=[{"TownOrCity": "Paris", "Country": "FR"}])
+    assert job.location == "India"
+
+
 def test_probe_asks_only_for_the_count(tmp_path):
     data = fixture("oracle.json")
     data["items"][0]["TotalJobsCount"] = 6997

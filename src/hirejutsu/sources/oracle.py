@@ -39,9 +39,11 @@ def locations(item: dict) -> str:
     places = [item.get("PrimaryLocation"), *(place.get("Name") for place in item.get("secondaryLocations") or [])]
     names = [clean(place) for place in places if clean(place)]
     # Many jobs only name the country, like India, and the town is in the office address of the posting.
+    # An office in another country is the employer's own address, not where the job is.
     for office in [*(item.get("workLocation") or []), *(item.get("otherWorkLocations") or [])]:
         town = clean(office.get("TownOrCity"))
-        if town and town.lower() not in "; ".join(names).lower():
+        abroad = office.get("Country") != item.get("PrimaryLocationCountry")
+        if town and not abroad and town.lower() not in "; ".join(names).lower():
             names.append(town)
     return "; ".join(names)
 
