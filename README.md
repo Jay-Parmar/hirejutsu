@@ -93,6 +93,19 @@ So far it has these screens:
   here and in the header until you close that window. A run from the app waits until then, as the
   app does one of these at a time.
 - **Jobs**: the jobs you marked, with a status filter and a search box.
+- **People**: what `referrals` and `outreach` draft for the day's picks. Under **Referrals**, who
+  you know at each company, from `Connections.csv` and `people.yaml`, with a message asking each of
+  them to refer you. Without `Connections.csv` it says how to get it from LinkedIn. Under
+  **Recruiter emails**, who to write to at each company, surest first, with the email. A click
+  copies a message, an address or a subject, and **Asked** or **Sent** notes that you sent it, so
+  it is not drafted again. **Find recruiters** reads each company's site for hiring addresses and,
+  with the recruiter search on, looks for its recruiters. **Search for alumni** looks for people
+  from your schools and past jobs. Both go on in the background, and what they found is kept for
+  the day in `reports/outreach-YYYY-MM-DD.json` and `alumni-YYYY-MM-DD.json`, so it shows again
+  without searching again.
+- **Follow-ups**: the day's to-do list, as `followups` makes it: the picks to apply to, the people
+  to ask, each follow-up due with its message to copy, and the applications that went to no reply.
+  Click **Followed up** once you sent one. Today's short to-do list links here.
 - **Run**: does what `hirejutsu run` does at the press of a button, and sends the new picks to your
   notify channels unless you untick that. It shows each source as it is fetched, then what each one
   found and how many were new, the sites being left alone after asking to slow down, the postings
