@@ -7,7 +7,8 @@ from hirejutsu.bank import Bank, Bullet, Project, Role
 from hirejutsu.fit import Fit
 from hirejutsu.models import Job
 from hirejutsu.prep import (
-    Evidence, applications, company_jobs, evidence, gaps, known_people, questions, recruiter_emails, stories, topics,
+    Evidence, applications, applied_on, company_jobs, evidence, gaps, known_people, questions, recruiter_emails,
+    sent_resume, stories, topics,
 )
 from hirejutsu.referrals import Referrer
 from hirejutsu.store import Store
@@ -245,3 +246,28 @@ def test_the_recruiters_you_emailed_there_come_oldest_first(store):
         "hr@acme.com on 2026-11-03 about Data Engineer (id 2)",
         "jane@acme.com, jobs@acme.com on 2026-11-05",
     ]
+
+
+def test_you_applied_when_you_last_marked_the_job_applied():
+    history = [("saved", at(1), ""), ("applied", at(2), ""), (None, at(3), "Emailed jobs@acme.com"),
+               ("applied", at(4), ""), ("interview", at(9), "")]
+    assert applied_on(history) == at(4)
+    assert applied_on([("interview", at(9), "")]) is None
+
+
+def test_the_resume_you_sent_is_the_newest_tailored_for_the_company_by_the_day_you_applied(tmp_path):
+    for name in ("Asha_Rao_Resume_Acme_2026-11-02.docx", "Asha_Rao_Resume_Acme_2026-11-03.docx",
+                 "Asha_Rao_Resume_Acme_2026-11-03_2.docx", "Asha_Rao_Resume_Acme_2026-11-09.docx",
+                 "Asha_Rao_Resume_Acme_Robotics_2026-11-03.docx", "Asha_Rao_Cover_Note_Acme_2026-11-03.docx",
+                 "Asha_Rao_Resume_Acme_2026-11-03.md"):
+        (tmp_path / name).write_text("", encoding="utf-8")
+    fit = Fit(tmp_path / "backend.pdf")
+    by_then, newest = sent_resume(tmp_path, JOB, at(3), fit, True), sent_resume(tmp_path, JOB, None, fit, True)
+    assert by_then == "Asha_Rao_Resume_Acme_2026-11-03_2.docx in the tailored folder"
+    assert newest == "Asha_Rao_Resume_Acme_2026-11-09.docx in the tailored folder"
+
+
+def test_without_a_tailored_resume_you_sent_the_version_that_fits_best(tmp_path):
+    fit, folder = Fit(tmp_path / "backend.pdf"), tmp_path / "tailored"
+    assert sent_resume(folder, JOB, at(3), fit, True) == "backend.pdf, the version that fits this job best"
+    assert sent_resume(folder, JOB, at(3), fit, False) == "backend.pdf"

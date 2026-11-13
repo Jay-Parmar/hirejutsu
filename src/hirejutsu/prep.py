@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from functools import cache
 from importlib import resources
+from pathlib import Path
 
 from . import tailor
 from .bank import Bank, Bullet, Role
@@ -189,6 +190,30 @@ def recruiter_emails(jobs: list[tuple[Job, list]], job: Job) -> list[str]:
                 about = "" if other.id == job.id else f" about {_named(other)}"
                 found.append((at, f"{note[len(EMAILED):]} on {_day(at)}{about}"))
     return [text for _, text in sorted(found, key=lambda item: item[0])]
+
+
+def applied_on(history: list) -> datetime | None:
+    """When you last marked the job applied, from Store.history, or None if you never did."""
+    return next((at for status, at, _ in reversed(history) if status == "applied"), None)
+
+
+def sent_resume(folder: Path, job: Job, applied: datetime | None, fit: Fit, versions: bool) -> str:
+    """The resume you most likely sent, as a name to show.
+
+    That is the newest one tailored for the company by the day you applied, or else the resume in fit, the
+    version that fits the job best.
+    """
+    company = re.sub(r"[^\w-]+", "_", job.company).strip("_")
+    # The names tailor.save gives, like Asha_Rao_Resume_Acme_2026-11-12_2.docx.
+    named = re.compile(rf"(?:.+_)?Resume_{re.escape(company)}_(\d{{4}}-\d\d-\d\d)(?:_(\d+))?\.docx")
+    made = []
+    for path in folder.glob("*.docx"):
+        found = named.fullmatch(path.name)
+        if company and found and (applied is None or found.group(1) <= _day(applied)):
+            made.append((found.group(1), int(found.group(2) or 1), path.name))
+    if made:
+        return f"{max(made)[2]} in the tailored folder"
+    return f"{fit.path.name}, the version that fits this job best" if versions else fit.path.name
 
 
 def _named(job: Job) -> str:
