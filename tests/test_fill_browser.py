@@ -1,6 +1,7 @@
 """Playwright against local copies of Greenhouse, Lever and Ashby forms. Skipped without Playwright or Edge."""
 
 from contextlib import ExitStack
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -171,6 +172,33 @@ def test_an_ashby_form_is_filled_in_the_browser(window):
     }
     assert [field.label for field in report.left] == ["Resume", BASED, "Additional Information", "Veteran Status"]
     assert ("Are you authorized to work in the United States?", "Yes") in report.filled
+
+
+def test_a_greenhouse_form_is_filled_in_the_browser(window):
+    page = open_page(window, "greenhouse.html")
+    report = fill_form(page, "greenhouse", replace(DETAILS, answers={**DETAILS.answers, "disability": "No"}))
+    assert {field.label: field.value for field in page.fields()} == {
+        "First Name": "Asha", "Last Name": "Rao", "Preferred First Name": "", "Email": "asha@example.com",
+        "Country": "India +91", "Phone": "9876543210", "Location (City)": "Pune, Maharashtra, India",
+        "Resume/CV": "", "Cover Letter": "", "LinkedIn Profile": "https://www.linkedin.com/in/asha",
+        "Website": "https://asha.dev", "Will you now or in the future require visa sponsorship?": "No",
+        "Are you open to relocation for this role?": "Yes", ADDRESS: "", "Why Acme?": "", "Agreement to Arbitrate": "",
+        "Gender": "Female", "Are you Hispanic/Latino?": "", "Veteran Status": "",
+        "Disability Status": "No, I do not have a disability and have not had one in the past",
+    }
+    assert [field.label for field in report.left] == [
+        "Preferred First Name", "Resume/CV", "Cover Letter", ADDRESS, "Why Acme?", "Agreement to Arbitrate",
+        "Are you Hispanic/Latino?", "Veteran Status",
+    ]
+    assert window.tab.evaluate("document.body.dataset.submitted") is None
+
+
+def test_a_box_with_no_option_for_your_answer_is_left_empty(window, monkeypatch):
+    monkeypatch.setattr(browser, "OPTIONS_WAIT", 1)
+    page = open_page(window, "greenhouse.html")
+    fill_form(page, "greenhouse", Applicant(answers={"gender": "Nonbinary"}))
+    assert by_label(page)["Gender"].value == ""
+    assert window.tab.evaluate("document.getElementById('gender').value") == ""
 
 
 def test_dropdowns_and_radio_buttons_are_answered_on_lever(window):

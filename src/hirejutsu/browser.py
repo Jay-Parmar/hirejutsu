@@ -277,12 +277,38 @@ class FormPage(Tab):
         return True
 
     def choose(self, control, field: Field, value: str) -> bool:
-        """Pick the option of a dropdown that is the value."""
+        """Pick the option that is the value, in a dropdown or in a box that lists options as you type."""
+        if not field.options:
+            return self.search(control, value)
         index = best_option(value, list(field.options))
         if index is None:
             return False
         control.select_option(label=field.options[index])
         return True
+
+    def search(self, control, value: str) -> bool:
+        """Type into a box that lists matching options as you type, and click the one that is the value."""
+        # Key by key, as Lever looks places up on each key. Only the first part, so a place is found by its city.
+        control.press_sequentially(re.split(r"[,(]", value)[0].strip() or value)
+        try:
+            index = best_option(value, self.listed())
+            if index is not None:
+                self.frame.locator(f'[data-hirejutsu-option="{index}"]').click()
+            return index is not None
+        finally:
+            # The box forgets what was typed once it loses focus, and keeps what was picked.
+            control.blur()
+
+    def listed(self) -> list[str]:
+        """The options a box lists, once they stop changing. A list is drawn again as its options load."""
+        last = None
+        for _ in range(int(OPTIONS_WAIT * 4)):
+            options = self.run("options") or []
+            if options and options == last:
+                return options
+            last = options
+            self.tab.wait_for_timeout(250)
+        return []
 
     def click_choice(self, field: Field, value: str) -> bool:
         """Click the radio button, check box or yes or no button that is the value."""

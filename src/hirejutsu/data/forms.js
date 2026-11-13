@@ -20,6 +20,7 @@
   const SEARCH = '[role="combobox"], .location-input';
   // Ashby asks yes or no with two buttons.
   const YES_NO = '.ashby-application-form-input-yesno';
+  const OPTIONS = '[role="option"], .select__option, .dropdown-location';
   // Widgets of their own inside a box, like the country list of Greenhouse's phone number.
   const OTHER = '.iti__dropdown-content';
   // A file name a box shows once a file is uploaded.
@@ -147,6 +148,16 @@
     return found;
   }
 
+  // The options a box lists as you type, marked so one can be clicked.
+  function options() {
+    unmark('data-hirejutsu-option');
+    const listed = [...document.querySelectorAll(OPTIONS)].filter((option) => shown(option) && !option.closest(OTHER));
+    return listed.map((option, index) => {
+      option.setAttribute('data-hirejutsu-option', index);
+      return clean(option.textContent);
+    });
+  }
+
   // The radio buttons, check boxes or yes and no buttons of a field, marked where a person would click them.
   function choicesOf(ref) {
     unmark('data-hirejutsu-choice');
@@ -157,6 +168,6 @@
     });
   }
 
-  const actions = { fields, choices: choicesOf };
+  const actions = { fields, options, choices: choicesOf };
   return actions[action](argument);
 }
