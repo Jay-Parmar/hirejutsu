@@ -46,3 +46,44 @@ def test_a_frame_that_cannot_be_read_is_passed_over():
 
 def test_a_page_without_a_form_has_no_fields():
     assert form_page(FakeFrame([]), FakeFrame(None)).fields() == []
+
+
+class FakeControl:
+    """A box to type in, which records what was done to it."""
+
+    def __init__(self):
+        self.done = []
+
+    def press_sequentially(self, text):
+        self.done.append(f"type {text}")
+
+    def fill(self, text):
+        self.done.append(f"fill {text!r}")
+
+    def blur(self):
+        self.done.append("blur")
+
+
+def searching(options):
+    """A page whose open list shows these options."""
+    frame = FakeFrame(options)
+    frame.locator = lambda selector: SimpleNamespace(click=lambda: frame.clicked.append(selector))
+    frame.clicked = []
+    tab = SimpleNamespace(frames=[frame], is_closed=lambda: False, wait_for_timeout=lambda milliseconds: None)
+    page = browser.FormPage(SimpleNamespace(pages=[tab]), FakeError)
+    page.frame = frame
+    return page
+
+
+def test_what_was_typed_is_cleared_when_the_list_has_no_match():
+    page, control = searching(["Male", "Female"]), FakeControl()
+    assert page.search(control, "Nonbinary") is False
+    assert control.done == ["type Nonbinary", "fill ''", "blur"]
+    assert page.frame.clicked == []
+
+
+def test_a_picked_option_is_kept_when_the_box_is_left():
+    page, control = searching(["Pune, Maharashtra, India"]), FakeControl()
+    assert page.search(control, "Pune, India") is True
+    assert control.done == ["type Pune", "blur"]
+    assert page.frame.clicked == ['[data-hirejutsu-option="0"]']

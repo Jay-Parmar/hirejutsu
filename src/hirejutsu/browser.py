@@ -302,6 +302,7 @@ class FormPage(Tab):
         """Type into a box that lists matching options as you type, and click the one that is the value."""
         # Key by key, as Lever looks places up on each key. Only the first part, so a place is found by its city.
         control.press_sequentially(re.split(r"[,(]", value)[0].strip() or value)
+        picked = False
         try:
             options = self.listed()
             index = best_option(value, options)
@@ -310,9 +311,12 @@ class FormPage(Tab):
                 index = place_option(value, options)
             if index is not None:
                 self.frame.locator(f'[data-hirejutsu-option="{index}"]').click()
-            return index is not None
+                picked = True
+            return picked
         finally:
-            # The box forgets what was typed once it loses focus, and keeps what was picked.
+            # Without a pick nothing typed stays behind. The box closes its list once it loses focus.
+            if not picked:
+                control.fill("")
             control.blur()
 
     def listed(self) -> list[str]:
