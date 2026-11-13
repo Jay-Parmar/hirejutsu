@@ -95,6 +95,11 @@ companies:
   # Use the built-in list. Set to false to read only the companies you add.
   builtin: true
 
+# How hirejutsu asks the sites it reads.
+http:
+  # Most requests a second to one site, as sites flag clients that ask faster. 0 means no limit.
+  per_second: 2
+
 ranking:
   # How many jobs to pick each day.
   top: 10

@@ -4,8 +4,10 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 import requests
+import yaml
 
 from hirejutsu.app import App
+from hirejutsu.config import template
 from hirejutsu.errors import HirejutsuError
 from hirejutsu.http import DEFAULTS, PAUSES_NAME, Client, Pauses, SitePaused, Throttle, asked_wait
 
@@ -118,6 +120,10 @@ def test_a_client_asks_one_site_at_most_twice_a_second():
 def test_per_second_in_the_settings_sets_the_pace():
     assert Client.from_settings({**DEFAULTS, "per_second": 4}).throttle.gap == 0.25
     assert Client.from_settings({**DEFAULTS, "per_second": 0}).throttle.gap == 0
+
+
+def test_the_starter_config_shows_the_pace():
+    assert yaml.safe_load(template())["http"] == {"per_second": DEFAULTS["per_second"]}
 
 
 def test_an_empty_per_second_means_no_limit():
