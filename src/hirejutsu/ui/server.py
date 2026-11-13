@@ -17,6 +17,7 @@ from urllib.parse import parse_qsl, urlsplit
 from ..app import App
 from ..config import Config
 from ..errors import ConfigError, HirejutsuError
+from ..store import Store
 from . import api
 from .routes import ApiError, NotAllowed, NotFound, Request, Routes
 
@@ -225,14 +226,17 @@ def load_settings(config: Config) -> dict:
     return settings
 
 
-def start(home: Path, port: int) -> Server:
+def start(home: Path, port: int, routes: Routes | None = None) -> Server:
     """The app's server on the port, or on the next free one when it is taken."""
     if not 0 <= port <= 65535:
         raise HirejutsuError("The port must be a number from 1 to 65535")
+    # Requests come several at a time and each opens the database. Two that found it new or out of date
+    # would both try to bring it up to date, so that is done once, before any request.
+    Store(Config({}, home).db_path).close()
     last = min(port + PORTS_TO_TRY, 65536)
     for candidate in range(port, last):
         try:
-            return Server(home, candidate)
+            return Server(home, candidate, routes)
         except OSError:
             continue
     raise HirejutsuError(f"No free port from {port} to {last - 1}. Choose another with --port.")

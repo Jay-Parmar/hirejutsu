@@ -6,7 +6,7 @@ import socket
 import threading
 from dataclasses import dataclass
 
-from hirejutsu.ui.server import Server
+from hirejutsu.ui.server import start
 
 
 @dataclass
@@ -24,7 +24,7 @@ class AppClient:
     """A running server, and a client that sends what the app window sends."""
 
     def __init__(self, home, routes=None):
-        self.server = Server(home, 0, routes)
+        self.server = start(home, 0, routes)
         # A short poll makes shutdown quick.
         self.thread = threading.Thread(target=self.server.serve_forever, args=(0.05,), daemon=True)
         self.thread.start()

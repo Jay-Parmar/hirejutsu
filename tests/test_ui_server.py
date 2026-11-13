@@ -1,10 +1,12 @@
 import json
 import socket
+import sqlite3
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
 from hirejutsu.errors import HirejutsuError
-from hirejutsu.store import Store
+from hirejutsu.store import MIGRATIONS, Store
 from hirejutsu.ui import server
 from hirejutsu.ui.routes import Routes
 from uiclient import AppClient
@@ -111,6 +113,23 @@ def test_each_request_has_an_app_of_its_own_whose_store_is_closed_after(tmp_path
     first, second = apps
     assert first is not second and first.home == tmp_path
     assert closed == [first.store, second.store]
+
+
+def test_the_database_is_made_and_brought_up_to_date_before_any_request(tmp_path):
+    started = server.start(tmp_path, 0)
+    started.server_close()
+    connection = sqlite3.connect(tmp_path / "hirejutsu.db")
+    try:
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == len(MIGRATIONS)
+    finally:
+        connection.close()
+
+
+def test_requests_that_come_together_on_a_new_data_folder_all_get_an_answer(tmp_path):
+    with AppClient(tmp_path / "new") as client:
+        with ThreadPoolExecutor(8) as pool:
+            answers = list(pool.map(lambda number: client.send("GET", "/api/status").status, range(24)))
+    assert answers == [200] * 24
 
 
 def test_a_request_that_needs_no_store_opens_none(client, apps):
