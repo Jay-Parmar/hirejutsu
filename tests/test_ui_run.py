@@ -88,6 +88,25 @@ def test_a_run_without_matches_says_how_to_get_some(client, monkeypatch):
     assert result == {"summary": "No matching jobs today. Add sources or skills and try again.", "picks": []}
 
 
+class Broken(Source):
+    name = "broken"
+
+    def fetch(self):
+        raise RuntimeError("the board is down")
+
+
+def test_a_run_says_each_source_as_it_is_fetched(client, monkeypatch):
+    monkeypatch.setattr(sources, "SOURCES", {"demo": Demo, "broken": Broken})
+    client.post("/api/run")
+    lines = finish(client)["lines"]
+    assert lines[0] == "Fetching from 2 sources"
+    # Sources are fetched side by side, so either can be done first.
+    done = [line.rpartition(", ") for line in lines[1:3]]
+    assert [count for _, _, count in done] == ["1 of 2", "2 of 2"]
+    assert sorted(what for what, _, _ in done) == ["Could not fetch broken", "Fetched demo"]
+    assert lines[3:] == ["Found 3 jobs, 3 new", "Picking today's best", "Writing the reports"]
+
+
 def test_a_run_without_a_resume_fails_before_fetching(client, home):
     (home / "resume.txt").unlink()
     client.post("/api/run")

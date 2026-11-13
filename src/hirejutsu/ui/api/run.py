@@ -1,14 +1,18 @@
 """Run: what hirejutsu run and watch do, started from the app and done in the background."""
 
+import itertools
+import threading
 from datetime import datetime
+from typing import Callable
 
 from ...app import App
 from ...commands.fetch import FETCH_DEFAULTS
 from ...commands.followups import today_part
 from ...daily import pick_today
 from ...followups import count
+from ...models import Job
 from ...pipeline import FetchResult, fetch_all
-from ...report import report_settings, write_reports
+from ...report import report_settings, source_label, write_reports
 from ...resume import load_profile
 from ...sources import load_sources
 from ..routes import Request, route
@@ -51,6 +55,43 @@ def picked(kept: int, added: int) -> str:
 
 
 def fetch(app: App, task: Task, sources: list) -> list[FetchResult]:
-    """Fetch the sources and save their jobs, as hirejutsu fetch does."""
+    """Fetch the sources and save their jobs as hirejutsu fetch does, with a line as each source is done."""
     task.say(f"Fetching from {count(len(sources), 'source')}")
-    return fetch_all(sources, app.store, workers=app.config.section("fetch", FETCH_DEFAULTS)["workers"])
+    workers = app.config.section("fetch", FETCH_DEFAULTS)["workers"]
+    results = fetch_all(told(task, sources), app.store, workers=workers)
+    found = sum(result.found for result in results)
+    task.say(f"Found {count(found, 'job')}, {sum(result.added for result in results)} new")
+    return results
+
+
+def told(task: Task, sources: list) -> list:
+    """The sources, each of which adds a line to the task once it is fetched, like "Fetched Remote OK, 3 of 14"."""
+    lock, done = threading.Lock(), itertools.count(1)
+
+    def say(what: str) -> None:
+        # Sources are fetched side by side, so two can be done at once.
+        with lock:
+            task.say(f"{what}, {next(done)} of {len(sources)}")
+
+    return [Told(source, say) for source in sources]
+
+
+class Told:
+    """A source that says when it is fetched, as fetch_all only tells how each one did once all are done."""
+
+    def __init__(self, source, say: Callable[[str], None]):
+        self.source = source
+        self.say = say
+
+    def __getattr__(self, name: str):
+        return getattr(self.source, name)
+
+    def fetch(self) -> list[Job]:
+        label = source_label(self.source.name)
+        try:
+            jobs = self.source.fetch()
+        except Exception:
+            self.say(f"Could not fetch {label}")
+            raise
+        self.say(f"Fetched {label}")
+        return jobs
