@@ -187,7 +187,7 @@ def test_the_questions_to_ask_are_about_the_team_success_and_the_next_steps():
 
 
 @pytest.mark.parametrize("title", ["Backend Engineer", "Senior Software Developer", "SDE 2", "Engineering Manager",
-                                   "DevOps Lead"])
+                                   "DevOps Lead", "Technical Lead", "SDET", "Member of Technical Staff"])
 def test_engineering_roles_also_ask_about_releases_and_on_call(title):
     asked = questions(posting("", title))
     assert asked[2] == "How does the team release changes, and how does on-call work?"

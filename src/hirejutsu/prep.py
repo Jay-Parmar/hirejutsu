@@ -55,7 +55,11 @@ DESIGN_WORDS = re.compile(
     re.IGNORECASE,
 )
 # Title words of an engineering role, where releases and on-call are worth asking about.
-ENGINEERING = re.compile(r"\b(?:engineer\w*|developers?|programmers?|architects?|sre|sde|swe|devops)\b", re.IGNORECASE)
+ENGINEERING = re.compile(
+    r"\b(?:engineer\w*|developers?|programmers?|architects?|sre|sde|sdet|swe|devops|tech(?:nical)? lead"
+    r"|member of technical staff|mts)\b",
+    re.IGNORECASE,
+)
 # The line of a saved pack that gives the job's id, as _job_lines writes it.
 SAVED_ID = re.compile(r"\| id (\d+)\b")
 
