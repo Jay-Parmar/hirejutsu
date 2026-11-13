@@ -21,6 +21,7 @@ from .routes import ApiError, NotAllowed, NotFound, Request, Routes
 
 log = logging.getLogger(__name__)
 
+UI_DEFAULTS = {"port": 8765}
 HOST = "127.0.0.1"
 # How many ports, from the one asked for, to try before giving up.
 PORTS_TO_TRY = 20
