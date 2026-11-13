@@ -24,6 +24,7 @@ from .report import web_link
 from .resume import spellings
 from .store import Store
 
+PREP_DEFAULTS = {"auto": True}
 # Most bullets shown for one skill, the ones that fit the job best.
 MAX_BULLETS = 3
 # A story to prepare for each skill your bullets show, at most MOST_STORIES, and for skills only your

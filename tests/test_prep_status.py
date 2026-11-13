@@ -55,6 +55,16 @@ def test_other_statuses_get_no_pack(home, args):
     assert not (home / "reports").exists()
 
 
+def test_prep_auto_false_leaves_the_pack_to_the_prep_command(home, capsys):
+    (home / "config.yaml").write_text("resume: resume.txt\nprep:\n  auto: false\n", encoding="utf-8")
+    assert hj(home, "status", "1", "interview") == 0
+    assert "Saved" not in capsys.readouterr().out
+    assert not (home / "reports").exists()
+    assert status(home) == "interview"
+    assert hj(home, "prep", "1") == 0
+    assert pack(home).exists()
+
+
 def test_the_interview_is_marked_even_when_the_pack_cannot_be_written(home, capsys):
     (home / "resume.txt").unlink()
     assert hj(home, "status", "1", "interview") == 0
