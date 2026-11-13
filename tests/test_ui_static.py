@@ -59,9 +59,10 @@ def test_the_front_end_has_dialogs_of_its_own_only():
         assert not re.search(r"\b(alert|confirm|prompt)\(", script.read_text(encoding="utf-8")), script.name
 
 
-def test_the_app_has_no_long_dashes():
+def test_the_app_and_its_guide_have_no_long_dashes():
     files = [*STATIC.rglob("*.*"), *STATIC.parent.rglob("*.py"), ROOT / "src/hirejutsu/commands/ui.py",
-             ROOT / "run-ui.bat", *(ROOT / "tests").glob("test_ui_*.py"), ROOT / "tests/uiclient.py"]
+             ROOT / "run-ui.bat", ROOT / "docs/app.md", *(ROOT / "tests").glob("test_ui_*.py"),
+             ROOT / "tests/uiclient.py"]
     for file in files:
         text = file.read_text(encoding="utf-8")
         assert "\N{EM DASH}" not in text and "\N{EN DASH}" not in text, file.name
