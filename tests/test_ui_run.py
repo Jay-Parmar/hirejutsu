@@ -7,8 +7,10 @@ from datetime import date
 import pytest
 
 from hirejutsu import sources
+from hirejutsu.http import PAUSES_NAME, Pauses
 from hirejutsu.models import Job
 from hirejutsu.sources import Source
+from hirejutsu.store import Store
 from hirejutsu.ui import api
 from uiclient import AppClient
 
@@ -118,6 +120,32 @@ def test_a_run_says_what_each_source_found(client, monkeypatch):
         ("demo", 3, 3, ""),
     ]
     assert all(re.fullmatch(r"\d+\.\d", row["seconds"]) for row in rows)
+
+
+def test_a_run_names_the_sites_being_left_alone(client, home):
+    until = Pauses(home / PAUSES_NAME).add("boards.example", None)
+    assert run(client)["paused"] == [f"boards.example until {until.astimezone():%d %b %H:%M}"]
+
+
+class Taken(Source):
+    """The demo career page, which no longer lists the jobs at Company 1 and Company 2."""
+
+    name = "demo"
+
+    def fetch(self):
+        self.listings = {"Company 1": set(), "Company 2": set()}
+        return []
+
+
+def test_a_run_counts_the_postings_taken_down_and_names_those_you_went_for(client, home, monkeypatch):
+    run(client)
+    with Store(home / "hirejutsu.db") as store:
+        applied = next(job for job in store.find_jobs() if job.company == "Company 1")
+        store.set_status(applied.id, "applied")
+    monkeypatch.setattr(sources, "SOURCES", {"demo": Taken})
+    result = run(client)
+    assert result["closed"] == 2
+    assert result["taken_down"] == ["Taken down: Python Engineer 1 at Company 1 (applied today)"]
 
 
 def test_a_run_without_a_resume_fails_before_fetching(client, home):

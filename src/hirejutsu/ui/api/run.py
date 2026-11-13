@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Callable
 
 from ...app import App
-from ...commands.fetch import FETCH_DEFAULTS
+from ...commands.fetch import FETCH_DEFAULTS, days_ago
 from ...commands.followups import today_part
 from ...daily import pick_today
 from ...followups import count
@@ -15,6 +15,7 @@ from ...pipeline import FetchResult, fetch_all
 from ...report import report_settings, source_label, write_reports
 from ...resume import load_profile
 from ...sources import load_sources
+from ...store import ACTIVE
 from ..routes import Request, route
 from ..tasks import Task
 from .today import pick
@@ -32,7 +33,7 @@ def run(app: App, task: Task) -> dict:
     profile = load_profile(app.config)
     # Like run, a mistake in the report formats stops it before anything is fetched.
     report_settings(app.config)
-    found = fetched(fetch(app, task, load_sources(app.config, app.client)))
+    found = fetched(app, fetch(app, task, load_sources(app.config, app.client)))
     task.say("Picking today's best")
     added = pick_today(app.store, app.config, profile, now)
     matches = app.store.picks(now.date())
@@ -65,14 +66,32 @@ def fetch(app: App, task: Task, sources: list) -> list[FetchResult]:
     return results
 
 
-def fetched(results: list[FetchResult]) -> dict:
-    """What a fetch found: how each source did, as hirejutsu fetch lists them."""
+def fetched(app: App, results: list[FetchResult]) -> dict:
+    """What a fetch found: how each source did, the sites being left alone and the postings taken down."""
     rows = [
         {"source": source_label(result.source), "found": result.found, "new": result.added,
          "seconds": f"{result.seconds:.1f}", "problem": result.error or result.warning}
         for result in sorted(results, key=lambda result: result.source)
     ]
-    return {"sources": rows}
+    paused = app.client.pauses.current()
+    return {
+        "sources": rows,
+        "paused": [f"{site} until {until.astimezone():%d %b %H:%M}" for site, until in paused.items()],
+        "closed": sum(len(result.closed) for result in results),
+        "taken_down": taken_down(results),
+    }
+
+
+def taken_down(results: list[FetchResult]) -> list[str]:
+    """The jobs you are going for whose posting the fetch found taken down, as fetch names them."""
+    today = datetime.now().astimezone().date()
+    lines = []
+    for result in sorted(results, key=lambda result: result.source):
+        for job in result.closed:
+            if job.status in ACTIVE:
+                since = f" {days_ago(job.status_at, today)}" if job.status_at else ""
+                lines.append(f"Taken down: {job.title} at {job.company} ({job.status}{since})")
+    return lines
 
 
 def told(task: Task, sources: list) -> list:
