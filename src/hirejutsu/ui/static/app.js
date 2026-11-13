@@ -6,6 +6,7 @@ import { route, start, stop } from "./router.js";
 import * as job from "./screens/job.js";
 import * as jobs from "./screens/jobs.js";
 import * as today from "./screens/today.js";
+import { check, follow, running } from "./tasks.js";
 
 // Each screen: its path, the module that shows it and, for a screen in the navigation, its name there.
 const SCREENS = [
@@ -24,6 +25,7 @@ document.addEventListener("click", openOutside);
 // A click with the middle button, which would open a tab in the app window's own browser.
 document.addEventListener("auxclick", openOutside);
 
+follow(showTask);
 showFetched();
 window.addEventListener("focus", showFetched);
 document.getElementById("quit").addEventListener("click", quit);
@@ -42,10 +44,17 @@ function markCurrent(path) {
   }
 }
 
-// Say in the status area when jobs were last fetched, now and each time you come back to the window.
-// When the app is not running, api.js says that there instead.
+// Say in the status area when jobs were last fetched, now and each time you come back to the window, unless
+// a task runs. When the app is not running, api.js says that there instead.
 function showFetched() {
-  get("/api/status", { quiet: true }).then((data) => status(data.fetched), () => {});
+  check();
+  get("/api/status", { quiet: true }).then((data) => running() || status(data.fetched), () => {});
+}
+
+// While a task runs, the status area says how it goes, and once it ends, when jobs were last fetched.
+function showTask(task, ended) {
+  if (task && task.running) status(`${task.name}: ${task.lines.at(-1) || "starting"}`);
+  if (ended) showFetched();
 }
 
 // Stop the app, once you are sure. What is left of the page is a note that it stopped, as nothing on it can
