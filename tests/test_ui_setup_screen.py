@@ -212,9 +212,9 @@ def test_your_details_start_from_your_resume(page, home, resume):
 
 def test_the_last_step_says_how_to_get_the_first_picks(page):
     step(page, "done")
-    expect(page.locator(".card code")).to_have_text("hirejutsu run")
-    page.get_by_role("button", name="Go to Today").click()
-    expect(page.locator("h1")).to_have_text("Today")
+    expect(page.locator(".card").get_by_role("link", name="Schedule")).to_have_attribute("href", "#/schedule")
+    page.get_by_role("button", name="Go to Run").click()
+    expect(page.locator("h1")).to_have_text("Run")
 
 
 def test_back_goes_to_the_step_before(page):

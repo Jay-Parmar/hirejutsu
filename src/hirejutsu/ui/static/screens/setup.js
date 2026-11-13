@@ -185,20 +185,19 @@ async function detailsStep() {
   return form;
 }
 
-// How to get your first picks.
+// How to get your first picks: a run, from the Run screen.
 function doneStep() {
-  const today = () => {
-    location.hash = "#/today";
+  const run = () => {
+    location.hash = "#/run";
   };
-  const buttons = [button("Back", () => go("details")), button("Go to Today", today, { kind: "primary" })];
+  const buttons = [button("Back", () => go("details")), button("Go to Run", run, { kind: "primary" })];
   return [
     card(
       "Your first picks",
-      h("p", {}, "hirejutsu is set up. To fetch jobs and pick the day's best, run this in a terminal, or double-click "
-        + "run-jobs.bat in the hirejutsu folder:"),
-      h("p", {}, h("code", {}, "hirejutsu run")),
-      h("p", {}, "The picks show on Today when you come back to this window. To get them every morning, run "
-        + "hirejutsu schedule install."),
+      h("p", {}, "hirejutsu is set up. To fetch jobs and pick the day's best, go to Run and click Run now. The picks "
+        + "show on Today once the run ends."),
+      h("p", {}, "To get them every morning, set up the daily run on ", h("a", { href: "#/schedule" }, "Schedule"),
+        "."),
       h("p", {}, "Settings and Your details change what you set here, any time."),
     ),
     h("div", { class: "actions step-buttons" }, buttons),
