@@ -183,6 +183,14 @@ def posts(home, monkeypatch):
     return sent
 
 
+def test_run_says_which_notify_channels_new_picks_go_to(client, posts):
+    assert client.get("/api/run") == {"channels": ["Discord"]}
+
+
+def test_run_says_when_no_notify_channel_is_on(client):
+    assert client.get("/api/run") == {"channels": []}
+
+
 def test_a_run_sends_the_new_picks_to_the_notify_channels(client, posts):
     assert run(client)["sent"] == [{"channel": "Discord", "error": ""}]
     assert len(posts) == 1 and posts[0].startswith(f"hirejutsu: 3 picks for {date.today().isoformat()}\n")

@@ -30,6 +30,12 @@ from .today import pick
 CHANNELS = {"email": "email", "telegram": "Telegram", "discord": "Discord", "slack": "Slack", "ntfy": "ntfy"}
 
 
+@route("GET", "/api/run")
+def ready(request: Request) -> dict:
+    """What the Run screen shows before anything runs: the notify channels new picks go to."""
+    return {"channels": [CHANNELS[name] for name in channels_on(request.app.config)]}
+
+
 @route("POST", "/api/run")
 def run_now(request: Request) -> dict:
     """Start what hirejutsu run does. fetch false is like run --no-fetch, and notify false like --no-notify."""
