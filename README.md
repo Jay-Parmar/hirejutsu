@@ -21,6 +21,7 @@ browser window you control, and you sign in and submit.
   closes
 - Explains every pick, writes a daily HTML report and tracks what you applied to
 - Keeps a daily to-do list of jobs to apply to, people to ask and follow-ups due, with drafts
+- Writes an interview prep pack: your evidence for what they ask, the gaps, topics and questions
 - Shows which ways of applying get answers and stops wasting picks on companies that never reply
 - Finds who to write to at the companies and drafts the emails, for you to send yourself
 - Shows who you know at each company from your LinkedIn connections and drafts referral asks
