@@ -102,10 +102,11 @@ Today shows the new picks as soon as a run from the app ends. Picks from `hireju
 `run-jobs.bat` or the schedule show when you come back to the app's window.
 
 The app stops when you close its window or press Ctrl+C in the terminal, and so does a run it is
-doing. In your default browser, click Quit in the app instead. It only listens on this computer, on port 8765 or the next free one
-(`ui.port` in the config, or `--port`), and only answers its own window. `hirejutsu ui --no-window`
-starts it without a window and prints the address to open. If `run-ui.bat` opens nothing, the
-reason is at the end of the newest file in the `logs` folder of the data folder.
+doing. In your default browser, click Quit in the app instead. It only listens on this computer, on
+port 8765 or the next free one (`ui.port` in the config, or `--port`), and only answers its own
+window. `hirejutsu ui --no-window` starts it without a window and prints the address to open. If
+`run-ui.bat` opens nothing, the reason is at the end of the newest file in the `logs` folder of the
+data folder.
 
 To add a screen to the app, see [docs/app.md](docs/app.md).
 
