@@ -10,9 +10,8 @@ from ..errors import HirejutsuError
 from ..fit import fits, resume_texts
 from ..models import Job, Profile
 from ..resume import load_profile, resume_path
-from ..workday import (
-    PAUSE, STEPS, UPLOADS, Report, WindowClosed, fill_step, job_page, load_settings, save_fields, steps,
-)
+from ..forms import PAUSE, UPLOADS, Report, WindowClosed
+from ..workday import STEPS, fill_step, job_page, load_settings, save_fields, steps
 
 # Longest value shown when telling what was filled.
 SHOWN = 60

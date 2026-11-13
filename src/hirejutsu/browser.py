@@ -9,7 +9,7 @@ from functools import cache
 from importlib import resources
 
 from .errors import HirejutsuError
-from .workday import Field, WindowClosed, best_option
+from .forms import Field, WindowClosed, best_option
 
 CHANNELS = {"msedge": "msedge", "chrome": "chrome", "chromium": None}
 NAMES = {"msedge": "Microsoft Edge", "chrome": "Google Chrome", "chromium": "Chromium"}
