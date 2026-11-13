@@ -1,10 +1,16 @@
 import sys
 from contextlib import contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
 
+from docx import Document
 from fakes import FakePage
+
 from hirejutsu import browser
 from hirejutsu.cli import main
 from hirejutsu.forms import Field, WindowClosed
+from hirejutsu.models import Job
+from hirejutsu.store import Store
 
 DETAILS = "first_name: Asha\nlast_name: Rao\nemail: asha@example.com\nphone: 9876543210\n"
 LEVER = "https://jobs.lever.co/acme/9a746e68-0858-4190-9144-54b19a2cbf2c"
@@ -94,6 +100,68 @@ def test_a_link_that_is_no_form_hirejutsu_fills_is_refused(tmp_path, capsys, mon
     assert main(["--home", make_home(tmp_path), "fill", "https://www.linkedin.com/jobs/view/123"]) == 2
     assert "not a job on Greenhouse, Lever or Ashby" in capsys.readouterr().out
     assert opened == []
+
+
+def write_docx(path, text):
+    document = Document()
+    for line in text.splitlines():
+        document.add_paragraph(line)
+    document.save(path)
+
+
+def with_resumes(tmp_path):
+    """A home with a resume, another version of it and a saved Lever job that the other version fits better."""
+    home = make_home(tmp_path)
+    write_docx(tmp_path / "resume.docx", "Asha Rao\nBackend Engineer\nPython, Django")
+    write_docx(tmp_path / "platform.docx", "Asha Rao\nPlatform Engineer\nPython, Kubernetes, Terraform")
+    (tmp_path / "config.yaml").write_text("resume: resume.docx\nresumes: [platform.docx]\n", encoding="utf-8")
+    job = Job("lever", LEVER.rsplit("/", 1)[1], "Platform Engineer", "Acme", LEVER, description="Kubernetes, Terraform")
+    with Store(tmp_path / "hirejutsu.db") as store:
+        store.upsert_jobs([job], datetime.now(timezone.utc))
+    return home
+
+
+def with_upload(**window):
+    """A Lever form with a box for the resume."""
+    fields = [Field(1, ("resume-upload-input", "resume"), "Resume/CV", "file"), Field(2, ("name",), "Full name")]
+    return FakeForm(fields, **window)
+
+
+def test_the_version_that_fits_the_saved_job_best_is_uploaded(tmp_path, capsys, monkeypatch):
+    page = with_upload()
+    fake_window(monkeypatch, page)
+    assert main(["--home", with_resumes(tmp_path), "fill", f"{LEVER}/apply?lever-source=LinkedIn"]) == 0
+    assert Path(page.value(1)).name == "platform.docx"
+    out = capsys.readouterr().out
+    assert "Resume: platform.docx, the version that fits Platform Engineer at Acme best" in out
+    assert "Resume/CV: platform.docx" in out
+
+
+def test_a_link_no_saved_job_has_gets_your_resume(tmp_path, capsys, monkeypatch):
+    page = with_upload()
+    fake_window(monkeypatch, page)
+    assert main(["--home", with_resumes(tmp_path), "fill", "https://jobs.lever.co/acme/another-job"]) == 0
+    assert Path(page.value(1)).name == "resume.docx"
+    assert "Resume: resume.docx\n" in capsys.readouterr().out
+
+
+def test_a_resume_forms_cannot_read_is_left_for_you(tmp_path, capsys, monkeypatch):
+    page = with_upload()
+    fake_window(monkeypatch, page)
+    home = make_home(tmp_path)
+    (tmp_path / "resume.txt").write_text("Asha Rao\nBackend Engineer\nPython\n", encoding="utf-8")
+    (tmp_path / "config.yaml").write_text("resume: resume.txt\n", encoding="utf-8")
+    assert main(["--home", home, "fill", LEVER]) == 0
+    assert page.value(1) == ""
+    assert "Forms take a PDF or DOCX resume, so resume.txt is left for you to upload." in capsys.readouterr().out
+
+
+def test_without_a_resume_the_rest_is_still_filled(tmp_path, capsys, monkeypatch):
+    page = with_upload()
+    fake_window(monkeypatch, page)
+    assert main(["--home", make_home(tmp_path), "fill", LEVER]) == 0
+    assert (page.value(1), page.value(2)) == ("", "Asha Rao")
+    assert "The resume upload is left for you." in capsys.readouterr().out
 
 
 def test_fill_needs_applicant_details(tmp_path, capsys, monkeypatch):
