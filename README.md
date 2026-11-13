@@ -27,6 +27,7 @@ browser window you control, and you sign in and submit.
 - Fills Workday application forms with your details, for you to check and submit
 - Runs by itself every morning and can send the picks by email, Telegram, Discord, Slack or ntfy
 - Checks career pages every few hours and tells you about new matches, so you can apply early
+- Goes easy on the sites it reads: a steady pace for each, and a pause when one asks to slow down
 - Optional AI second opinion with Claude, OpenAI or a local Ollama model
 
 ## Quick start on Windows
