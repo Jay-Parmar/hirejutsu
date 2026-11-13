@@ -117,8 +117,8 @@ hirejutsu doctor
 ```
 
 `doctor` looks at Python, the config, your resume, your applicant details, the sources, the last
-fetch, the schedule, notifications, AI, recruiter emails, referrals and your bullet bank, and says
-what to fix.
+fetch, the schedule, notifications, AI, recruiter emails, referrals, your bullet bank and the sites
+being left alone, and says what to fix.
 
 ## Resume
 
@@ -299,6 +299,18 @@ hirejutsu fetch -s lever   # just one source
 
 Jobs are saved in `hirejutsu.db` inside the data folder, so each fetch only adds what is new.
 A source that fails is reported and skipped, the others still run.
+
+hirejutsu goes easy on the sites it reads, as a site that gets many quick requests can block you:
+
+- At most 2 requests a second go to one site. `http.per_second` in the config changes that.
+- A site that answers "too many requests" is tried again after the wait it asks for, up to a
+  minute. If it keeps refusing or asks for longer, it is left alone for 15 minutes, or for as long
+  as it asks, up to 2 days. Later runs leave it alone too.
+- `fetch` shows such a site as an error and `doctor` lists the sites being left alone. They are
+  kept in `paused-sites.json` in the data folder. Delete that file to try a site again sooner.
+
+LinkedIn, Indeed and the other big sites have limits of their own, `max_searches` and
+`delay_seconds`, see below.
 
 ## Company career pages
 
