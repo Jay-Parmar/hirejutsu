@@ -17,6 +17,10 @@ HOST = "127.0.0.1"
 MAX_BODY = 1_000_000
 
 
+class Forbidden(ApiError):
+    status = 403
+
+
 class TooBig(ApiError):
     status = 413
 
@@ -46,6 +50,7 @@ class Handler(BaseHTTPRequestHandler):
     def answer(self, method: str) -> None:
         try:
             body = self.read_body() if method == "POST" else b""
+            self.check_host()
             url = urlsplit(self.path)
             handler, values = self.server.routes.find(method, url.path)
             data = json_object(body) if method == "POST" else {}
@@ -55,6 +60,11 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(exc.status, {"error": str(exc)})
         except HirejutsuError as exc:
             self.send_json(400, {"error": str(exc)})
+
+    def check_host(self) -> None:
+        """Refuse requests for any other host, which a site could send through DNS rebinding."""
+        if self.headers.get("Host") not in (f"{HOST}:{self.server.port}", f"localhost:{self.server.port}"):
+            raise Forbidden("Wrong host")
 
     def read_body(self) -> bytes:
         """The whole body, read before answering so the connection closes cleanly whatever the answer is."""

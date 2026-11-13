@@ -2,6 +2,7 @@
 
 import http.client
 import json
+import socket
 import threading
 from dataclasses import dataclass
 
@@ -65,6 +66,15 @@ class AppClient:
             return Response(answer.status, answer.headers, answer.read())
         finally:
             connection.close()
+
+    def raw(self, data: bytes) -> bytes:
+        """Send bytes as they are, for requests a normal client would not make, and read the whole answer."""
+        with socket.create_connection(("127.0.0.1", self.server.port), timeout=30) as connection:
+            connection.sendall(data)
+            chunks = []
+            while chunk := connection.recv(65536):
+                chunks.append(chunk)
+        return b"".join(chunks)
 
     def get(self, path: str):
         response = self.send("GET", path)
