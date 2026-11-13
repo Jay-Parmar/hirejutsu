@@ -47,11 +47,14 @@ def remote(item: dict, location: str) -> bool | None:
 
 
 def description(info: dict) -> str:
-    """The parts of a posting as one text. Some companies repeat the same text in every part."""
-    texts: dict[str, str] = {}
+    """The parts of a posting as one text, each under its heading."""
+    lines: list[str] = []
     for field, heading in PARTS.items():
-        texts.setdefault(html_to_text(info.get(field)), heading)
-    return "\n".join(f"{heading}\n{text}" if heading else text for text, heading in texts.items() if text)
+        text = html_to_text(info.get(field))
+        # Some companies repeat the same text in every part.
+        if text and text not in lines:
+            lines += [heading, text] if heading else [text]
+    return "\n".join(lines)
 
 
 @register
