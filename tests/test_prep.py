@@ -1,5 +1,7 @@
 from pathlib import Path
 
+import pytest
+
 from hirejutsu.bank import Bank, Bullet, Project, Role
 from hirejutsu.fit import Fit
 from hirejutsu.models import Job
@@ -110,7 +112,7 @@ def test_each_story_is_built_on_a_bullet_no_other_story_uses_when_it_can_be():
 def test_topics_to_revise_are_the_skills_the_job_names_in_plain_groups():
     asked = [("Python", "required"), ("PostgreSQL", "required"), ("Django", "other"), ("AWS", "other"),
              ("Unit Testing", "other"), ("frobnicate", "other"), ("Go", "nice to have"), ("Figma", "nice to have")]
-    assert list(topics(asked).items()) == [
+    assert list(topics(JOB, asked).items()) == [
         ("Languages", ["Python", "Go"]),
         ("Frameworks and tools", ["Django"]),
         ("Data stores", ["PostgreSQL"]),
@@ -122,6 +124,34 @@ def test_topics_to_revise_are_the_skills_the_job_names_in_plain_groups():
 
 def test_each_skill_goes_in_the_group_of_its_heading_in_the_skill_list():
     asked = [("Apache Kafka", "other"), ("Redis", "other"), ("Kubernetes", "other"), ("Agile", "other")]
-    assert topics(asked) == {"Frameworks and tools": ["Apache Kafka"], "Data stores": ["Redis"],
-                             "Cloud and infrastructure": ["Kubernetes"], "Practices": ["Agile"]}
-    assert topics([]) == {}
+    assert topics(JOB, asked) == {"Frameworks and tools": ["Apache Kafka"], "Data stores": ["Redis"],
+                                  "Cloud and infrastructure": ["Kubernetes"], "Practices": ["Agile"]}
+    assert topics(JOB, []) == {}
+
+
+def posting(description, title="Backend Engineer"):
+    return Job("greenhouse", "2", title, "Acme", "https://acme.com/jobs/2", description=description, id=43)
+
+
+@pytest.mark.parametrize("description", [
+    "You will build services that run at scale.",
+    "Design scalable APIs.",
+    "Large-scale data processing.",
+    "Own the architecture of our payments platform.",
+    "Experience with distributed systems.",
+])
+def test_system_design_is_a_topic_when_the_job_talks_about_scale_or_architecture(description):
+    assert topics(posting(description), [("Python", "other")])["Practices"] == ["System Design"]
+
+
+@pytest.mark.parametrize("description", [
+    "We are a distributed team across four time zones.",
+    "Pay scale: band 3.",
+    "You will own the information architecture of the app.",
+])
+def test_system_design_is_not_a_topic_otherwise(description):
+    assert "Practices" not in topics(posting(description), [("Python", "other")])
+
+
+def test_system_design_is_named_once():
+    assert topics(posting("Distributed systems."), [("System Design", "required")]) == {"Practices": ["System Design"]}

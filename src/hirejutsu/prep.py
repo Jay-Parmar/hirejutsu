@@ -1,5 +1,6 @@
 """Interview prep packs: what a job asks, what shows you have it and what to get ready, from what is saved."""
 
+import re
 from dataclasses import dataclass, field
 from functools import cache
 from importlib import resources
@@ -31,6 +32,14 @@ TOPICS = {
     ),
 }
 OTHER_TOPICS = "Other"
+SYSTEM_DESIGN = "System Design"
+# Words of a job post that talk about scale, architecture or distributed systems, which make system design
+# a topic. A distributed team and information architecture are about something else.
+DESIGN_WORDS = re.compile(
+    r"\b(?:at scale|(?:large|high|massive|web|internet)[- ]scale|scalab(?:le|ility)"
+    r"|(?<!information )architect(?:ure|ures|ing|ed)|distributed (?:systems?|computing|services|databases?))\b",
+    re.IGNORECASE,
+)
 
 
 @dataclass
@@ -87,10 +96,16 @@ def stories(found: list[Evidence]) -> list[tuple[str, str]]:
     return picked
 
 
-def topics(asked: list[tuple[str, str]]) -> dict[str, list[str]]:
-    """The skills the job names in plain groups to revise, like Languages and Data stores, in the order of TOPICS."""
+def topics(job: Job, asked: list[tuple[str, str]]) -> dict[str, list[str]]:
+    """The skills the job names in plain groups to revise, like Languages and Data stores, in the order of TOPICS.
+
+    System Design is one of them when the job talks about scale, architecture or distributed systems.
+    """
+    names = [skill for skill, _ in asked]
+    if SYSTEM_DESIGN not in names and DESIGN_WORDS.search(f"{job.title}\n{job.description}"):
+        names.append(SYSTEM_DESIGN)
     groups: dict[str, list[str]] = {}
-    for skill, _ in asked:
+    for skill in names:
         heading = headings().get(skill, "")
         group = next((name for name, under in TOPICS.items() if heading in under), OTHER_TOPICS)
         groups.setdefault(group, []).append(skill)
