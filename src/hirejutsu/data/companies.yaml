@@ -714,10 +714,16 @@ oracle:
   eofe.fa.us2.oraclecloud.com/BNY-Careers: BNY
   fa-ewgu-saasfaprod1.fa.ocs.oraclecloud.com/CX_2001: Chubb
   fa-euxc-saasfaprod1.fa.ocs.oraclecloud.com/CX_1: Citco
+  fa-espx-saasfaprod1.fa.ocs.oraclecloud.com/CX_1: Cummins
   fa-ewdg-saasfaprod1.fa.ocs.oraclecloud.com/CynclyJobs: Cyncly
   enterpriseplatform.dell.com/careers: Dell Technologies
   ebxr.fa.us2.oraclecloud.com/CX_1: DTCC
+  hdjq.fa.us2.oraclecloud.com/CX_1: Emerson
+  efds.fa.em5.oraclecloud.com/CX_1: Ford
+  ejta.fa.us6.oraclecloud.com/CX_2001: Fortive
   egmn.fa.us2.oraclecloud.com/CX_1: Harmonic
+  ibqbjb.fa.ocs.oraclecloud.com/Honeywell: Honeywell
+  icfcjb.fa.ocs.oraclecloud.com/Aerospace: Honeywell Aerospace
   iaaviz.fa.ocs.oraclecloud.com/Jobs-at-Icertis: Icertis
   hdid.fa.us2.oraclecloud.com/CX_1: Jefferies
   jpmc.fa.oraclecloud.com/CX_1001: JPMorgan Chase
@@ -725,3 +731,5 @@ oracle:
   eeho.fa.us2.oraclecloud.com/jobsearch: Oracle
   edbz.fa.us2.oraclecloud.com/CX: Texas Instruments
   fa-ewmy-saasfaprod1.fa.ocs.oraclecloud.com/CX_1: Verisk
+  egup.fa.us2.oraclecloud.com/CX: Vertiv
+  ehac.fa.us6.oraclecloud.com/CX_1: Williams-Sonoma
