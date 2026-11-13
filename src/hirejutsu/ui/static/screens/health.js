@@ -4,8 +4,13 @@ import { badge, button, card, fill, h, head } from "../parts.js";
 
 // The screen that fixes what a check found, by the part it checks.
 const FIXES = {
+  config: ["#/settings", "Go to Settings"],
+  resume: ["#/setup", "Go to Setup"],
+  applicant: ["#/details", "Go to Your details"],
   "last fetch": ["#/run", "Go to Run"],
   schedule: ["#/schedule", "Go to Schedule"],
+  notify: ["#/settings", "Go to Settings"],
+  outreach: ["#/settings", "Go to Settings"],
 };
 
 export async function show(root) {

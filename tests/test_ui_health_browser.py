@@ -105,6 +105,9 @@ def test_a_check_another_screen_fixes_links_there(page):
     row(page, "last fetch").get_by_role("link", name="Go to Run").click()
     expect(page.locator("h1")).to_have_text("Run")
     page.go_back()
+    row(page, "applicant").get_by_role("link", name="Go to Your details").click()
+    expect(page.locator("h1")).to_have_text("Your details")
+    page.go_back()
     expect(row(page, "python").locator("a")).to_have_count(0)
 
 
