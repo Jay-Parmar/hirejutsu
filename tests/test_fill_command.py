@@ -100,7 +100,8 @@ def test_a_link_that_is_no_form_hirejutsu_fills_is_refused(tmp_path, capsys, mon
     opened = fake_window(monkeypatch, lever())
     assert main(["--home", make_home(tmp_path), "fill", "www.linkedin.com/jobs/view/123"]) == 2
     out = capsys.readouterr().out
-    assert "https://www.linkedin.com/jobs/view/123 is not a job on Greenhouse, Lever or Ashby" in out
+    assert "https://www.linkedin.com/jobs/view/123 is not a job on Greenhouse, Lever, Ashby or Workday." in out
+    assert "use 'hirejutsu workday <link>'" in out
     assert opened == []
 
 
@@ -271,7 +272,7 @@ def test_a_saved_job_on_another_site_is_refused_with_its_link(tmp_path, capsys, 
     with Store(tmp_path / "hirejutsu.db") as store:
         store.upsert_jobs([job], datetime.now(timezone.utc))
     assert main(["--home", home, "fill", "1"]) == 2
-    assert "https://www.linkedin.com/jobs/view/55 is not a job on Greenhouse, Lever or Ashby" in capsys.readouterr().out
+    assert "https://www.linkedin.com/jobs/view/55 is not a job on Greenhouse, Lever, Ashby" in capsys.readouterr().out
     assert opened == []
 
 
@@ -287,6 +288,41 @@ def test_dump_saves_the_fields_of_the_form_without_their_values(tmp_path, capsys
     }
     assert "Asha" not in saved[0].read_text(encoding="utf-8")
     assert f"Saved the fields of the form to {saved[0]}" in capsys.readouterr().out
+
+
+WORKDAY = "https://acme.wd5.myworkdayjobs.com/en-US/External/job/Pune/Platform-Engineer_R1"
+
+
+def test_a_workday_link_is_filled_step_by_step_by_the_workday_filler(tmp_path, capsys, monkeypatch):
+    fields = [Field(1, ("legalName--firstName",), "Given Name(s)", required=True)]
+    page = FakePage(fields, steps=["current step 2 of 3 My Information", "current step 3 of 3 Review"])
+    opened = fake_window(monkeypatch, page)
+    assert main(["--home", make_home(tmp_path), "fill", WORKDAY]) == 0
+    out = capsys.readouterr().out
+    assert (page.url, opened[0][1]) == (WORKDAY, False)
+    assert "My Information: filled 1 field" in out
+    assert "Check the page, then click Save and Continue yourself." in out
+    assert "Filled 1 field on 1 step. Check the Review step and submit it yourself." in out
+
+
+def test_workday_gets_the_tailored_resume_and_your_skills_but_no_cover_letter(tmp_path, capsys, monkeypatch):
+    fields = [
+        Field(1, ("file-upload-input-ref",), "Upload a file (5MB max)", "file", section="Resume/CV"),
+        Field(2, ("skills",), "Type to Add Skills", "prompt", options=("Python", "Django")),
+    ]
+    page = FakePage(fields, steps=["current step 2 of 3 My Experience", "current step 3 of 3 Review"])
+    fake_window(monkeypatch, page)
+    home = with_tailored(tmp_path)
+    job = Job("workday", "acme:R1", "Platform Engineer", "Acme", WORKDAY.replace("/en-US", ""))
+    with Store(tmp_path / "hirejutsu.db") as store:
+        store.upsert_jobs([job], datetime.now(timezone.utc))
+    assert main(["--home", home, "fill", WORKDAY, "--dump"]) == 0
+    assert Path(page.value(1)).name == "Asha_Rao_Resume_Acme_2026-11-12.docx"
+    assert page.value(2) == "Python, Django"
+    out = capsys.readouterr().out
+    assert "Resume: Asha_Rao_Resume_Acme_2026-11-12.docx, tailored for Acme" in out
+    assert "no cover letter on Workday, so Asha_Rao_Cover_Note_Acme_2026-11-12.docx is left for you." in out
+    assert len(list((tmp_path / "logs").glob("workday-*-my-experience.json"))) == 1
 
 
 def test_fill_needs_applicant_details(tmp_path, capsys, monkeypatch):

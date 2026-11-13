@@ -1,4 +1,4 @@
-"""fill command: your details in a Greenhouse, Lever or Ashby application form, in a browser window."""
+"""fill command: your details in a Greenhouse, Lever, Ashby or Workday application form, in a browser window."""
 
 from pathlib import Path
 
@@ -14,17 +14,14 @@ from ..models import Job
 from ..resume import load_profile, read_text, resume_path
 from ..workday import load_settings
 from .track import find_job, todays_picks
-from .workday import show, wait_closed
-
-# The systems that ask for the whole application on one page.
-ONE_PAGE = ("greenhouse", "lever", "ashby")
+from .workday import fill_steps, show, wait_closed
 
 
 def register(sub) -> None:
     parser = sub.add_parser(
-        "fill", help="fill a Greenhouse, Lever or Ashby application in a browser window, you check and submit"
+        "fill", help="fill a Greenhouse, Lever, Ashby or Workday application in a browser window, you check and submit"
     )
-    parser.add_argument("job", metavar="JOB", help="the job's link on Greenhouse, Lever or Ashby, or a saved job's id")
+    parser.add_argument("job", metavar="JOB", help="the job's link on one of them, or the id of a saved job")
     parser.add_argument("-t", "--today", action="store_true", help="JOB is a number in today's picks (the # column)")
     parser.add_argument(
         "--dump", action="store_true", help="also save the fields of the form, never their values, to the logs folder"
@@ -45,16 +42,21 @@ def fill(app, args) -> int:
     settings = load_settings(app.config)
     link, job = named(app, args)
     found = posting(link)
-    if found is None or found[0] not in ONE_PAGE:
+    if found is None:
         raise HirejutsuError(
-            f"{link} is not a job on Greenhouse, Lever or Ashby. For a Workday form, use 'hirejutsu workday <link>'."
+            f"{link} is not a job on Greenhouse, Lever, Ashby or Workday. "
+            "For a Workday site at a company's own address, use 'hirejutsu workday <link>'."
         )
     system = found[0]
     resume, letter = choose_files(app, args, details, job or saved_job(app, found))
+    if system == "workday" and letter:
+        app.console.print(f"hirejutsu uploads no cover letter on Workday, so {escape(letter.name)} is left for you.")
     link = form_page(link, system)
     app.console.print(f"Opening {escape(link)} in {browser.NAMES[settings['browser']]}.")
-    with browser.open_window(settings, form=True) as page:
+    with browser.open_window(settings, form=system != "workday") as page:
         page.goto(link)
+        if system == "workday":
+            return fill_steps(app, page, details, resume_skills(app, settings["max_skills"]), resume, args.dump)
         return fill_page(app, page, system, details, resume, letter, args.dump)
 
 
@@ -117,6 +119,14 @@ def best_resume(app, job: Job | None) -> tuple[Path | None, str]:
     if job and len(resumes) > 1:
         return fits(job, resumes, profile.skills)[0].path, f", the version that fits {job.title} at {job.company} best"
     return resume_path(app.config), ""
+
+
+def resume_skills(app, most: int) -> list[str]:
+    """The first skills of your resume, to add to a Workday form. None when the resume cannot be read."""
+    try:
+        return load_profile(app.config).skills[:most]
+    except HirejutsuError:
+        return []
 
 
 def letter_text(letter: Path | None) -> str:
