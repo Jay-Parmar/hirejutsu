@@ -157,6 +157,12 @@ h1 {
     overflow-x: auto;
   }
 
+  /* Each name on one line. When they don't all fit, the row scrolls sideways. */
+  .side a,
+  .side .quit {
+    white-space: nowrap;
+  }
+
   .side .quit {
     margin: 0 0 0 auto;
   }

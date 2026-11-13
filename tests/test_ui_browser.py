@@ -576,6 +576,13 @@ def test_in_a_narrow_window_the_jobs_keep_their_columns_and_scroll_sideways(mark
     assert frame["width"] <= 430 and page.locator("table").bounding_box()["width"] > frame["width"]
 
 
+def test_in_a_narrow_window_each_screen_name_stays_on_one_line_and_the_row_scrolls(page):
+    page.set_viewport_size({"width": 430, "height": 800})
+    heights = {link.inner_text(): link.bounding_box()["height"] for link in page.locator("#nav a").all()}
+    assert heights["Your details"] == heights["Today"]
+    assert page.locator("#nav").evaluate("nav => nav.scrollWidth > nav.clientWidth")
+
+
 def test_slash_goes_to_the_search_box(marked, page):
     show_jobs(page)
     page.keyboard.press("/")
