@@ -113,3 +113,76 @@ def test_a_group_with_secrets_says_how_to_set_them(client):
     assert ("setx NAME value" if os.name == "nt" else "export NAME=value") in hints["Notifications"]
     assert hints["Recruiter emails and referrals"] == hints["Notifications"]
     assert hints["What you are looking for"] == ""
+
+
+def saved(home) -> str:
+    return (home / "config.yaml").read_text(encoding="utf-8")
+
+
+def test_saving_changes_only_the_lines_of_the_settings_that_changed(tmp_path, client):
+    answer = client.post("/api/settings", {"values": {
+        "profile.titles": "Backend Engineer, Data Engineer", "profile.years": "5", "ranking.top": " 15 ",
+        "ranking.prefer_remote": True, "profile.locations": "remote,Pune,, Mumbai",
+    }})
+    assert answer == {"saved": ["profile.titles", "ranking.top", "ranking.prefer_remote", "profile.locations"]}
+    expected = CONFIG.replace("  titles: [Backend Engineer]  #", "  titles: [Backend Engineer, Data Engineer]  #")
+    expected = expected.replace("  locations:\n    - remote\n    - Pune\n", "  locations: [remote, Pune, Mumbai]\n")
+    assert saved(tmp_path) == expected.replace("  top: 12\n", "  top: 15\n  prefer_remote: true\n")
+
+
+def test_a_setting_as_it_was_is_not_written(tmp_path, client):
+    values = {"ranking.languages": "English", "ranking.min_score": "0", "profile.years": "5.0",
+              "notify.email.enabled": True}
+    assert client.post("/api/settings", {"values": values}) == {"saved": []}
+    assert saved(tmp_path) == CONFIG
+
+
+def test_an_emptied_setting_is_written_empty(tmp_path, client):
+    client.post("/api/settings", {"values": {"profile.years": "", "profile.titles": " "}})
+    assert saved(tmp_path) == CONFIG.replace("[Backend Engineer]  #", "[]  #").replace("  years: 5\n", "  years:\n")
+
+
+def test_saving_without_a_config_starts_from_the_starter_config(tmp_path):
+    with AppClient(tmp_path) as client:
+        answer = client.post("/api/settings", {"values": {"profile.locations": "remote, Bengaluru"}})
+    assert answer == {"saved": ["profile.locations"]}
+    assert saved(tmp_path) == template().replace("  locations: [remote]\n", "  locations: [remote, Bengaluru]\n")
+
+
+def test_wrong_values_come_back_with_what_is_wrong_and_nothing_is_saved(tmp_path, client):
+    answer = client.post("/api/settings", {"values": {
+        "ranking.top": "ten", "ranking.per_company": "2.5", "ranking.min_score": "1.5", "profile.years": "-1",
+        "ranking.min_salary": "nan", "notify.email.port": "", "ranking.location_mode": "never",
+        "outreach.search": "google", "notify.email.password_env": "my password", "profile.titles": "Data Engineer",
+    }})
+    assert answer == {"errors": {
+        "ranking.top": "Enter a whole number from 1 to 100",
+        "ranking.per_company": "Enter a whole number from 1 to 100",
+        "ranking.min_score": "Enter a number from 0 to 1",
+        "profile.years": "Enter a number from 0 to 60, or leave it empty",
+        "ranking.min_salary": "Enter a number of 0 or more, or leave it empty",
+        "ranking.location_mode": "Choose filter or score",
+        "outreach.search": "Choose off or tavily",
+        "notify.email.password_env": "Use letters, digits and _ only, like HIREJUTSU_SMTP_PASSWORD",
+    }}
+    assert client.post("/api/settings", {"values": {"ranking.top": ""}}) == {
+        "errors": {"ranking.top": "Enter a whole number from 1 to 100"},
+    }
+    assert saved(tmp_path) == CONFIG
+
+
+def test_a_value_of_the_wrong_kind_is_refused(client):
+    answer = client.post("/api/settings", {"values": {"ranking.prefer_remote": "yes", "ranking.top": 12}})
+    assert answer == {"errors": {"ranking.prefer_remote": "Choose on or off", "ranking.top": "Send it as text"}}
+    for body, error in (({"values": {"ranking.weights": "1"}}, "Unknown setting ranking.weights"),
+                        ({"values": ["ranking.top"]}, "Send the settings to save"), ({}, "Send the settings to save")):
+        response = client.send("POST", "/api/settings", body)
+        assert (response.status, response.json) == (400, {"error": error})
+
+
+def test_a_config_that_can_not_be_changed_here_says_so(tmp_path, client):
+    (tmp_path / "config.yaml").write_text("ranking:\n  top: 10\n  top: 12\n", encoding="utf-8")
+    response = client.send("POST", "/api/settings", {"values": {"ranking.top": "15"}})
+    assert (response.status, response.json) == (
+        400, {"error": "Can't change ranking.top in config.yaml here. Open config.yaml to change it."}
+    )

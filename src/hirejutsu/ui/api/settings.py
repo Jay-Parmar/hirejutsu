@@ -1,24 +1,28 @@
 """Settings: the settings people change most, saved in config.yaml without losing anything else in it."""
 
+import math
 import os
+import re
 from dataclasses import dataclass
 
 import yaml
 
 from ...alerts import ALERTS_DEFAULTS
-from ...config import CONFIG_NAME, Config, template
+from ...config import CONFIG_NAME, Config, init_home, template
 from ...notify import channel_settings
 from ...outreach import OUTREACH_DEFAULTS
 from ...ranking import RANKING_DEFAULTS
 from ...referrals import REFERRALS_DEFAULTS
 from ...resume import PROFILE_DEFAULTS
 from ...sources.base import SEARCH_DEFAULTS
-from ...yamlfile import comments
-from ..routes import Request, route
+from ...yamlfile import comments, update_file
+from ..routes import ApiError, Request, route
 
 # The defaults of each section the screen shows. Each notify channel has its own in notify.
 DEFAULTS = {"profile": PROFILE_DEFAULTS, "search": SEARCH_DEFAULTS, "ranking": RANKING_DEFAULTS,
             "alerts": ALERTS_DEFAULTS, "outreach": OUTREACH_DEFAULTS, "referrals": REFERRALS_DEFAULTS}
+# The name of an environment variable.
+VARIABLE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
 
 @dataclass
@@ -40,6 +44,10 @@ class Field:
     choices: tuple = ()
     part: str = ""
     hint: str = ""
+
+
+class Mistake(Exception):
+    """What is wrong with a value sent for a setting, to show next to its box."""
 
 
 GROUPS = [
@@ -126,6 +134,79 @@ def settings(request: Request) -> dict:
         "file": str(request.app.home / CONFIG_NAME),
         "groups": [group(name, fields, config, hints) for name, fields in GROUPS],
     }
+
+
+@route("POST", "/api/settings")
+def save(request: Request) -> dict:
+    """Save the settings in values that changed, by key. When one is wrong none is saved, and the answer has what
+    is wrong with each, by key."""
+    sent = request.body.get("values")
+    if not isinstance(sent, dict):
+        raise ApiError("Send the settings to save")
+    known = {field.key: field for _, fields in GROUPS for field in fields}
+    for key in sent:
+        if key not in known:
+            raise ApiError(f"Unknown setting {key}")
+    values, errors = {}, {}
+    for key, value in sent.items():
+        try:
+            values[key] = parse(known[key], value)
+        except Mistake as exc:
+            errors[key] = str(exc)
+    if errors:
+        return {"errors": errors}
+    config = starting_config(request.app)
+    changes = {tuple(key.split(".")): value for key, value in values.items() if value != current(config, key)}
+    init_home(request.app.home)
+    update_file(request.app.home / CONFIG_NAME, changes)
+    return {"saved": [".".join(path) for path in changes]}
+
+
+def parse(field: Field, sent):
+    """The value of a setting from what its box sent: true or false for a toggle, and text for the others."""
+    if field.kind == "toggle":
+        if not isinstance(sent, bool):
+            raise Mistake("Choose on or off")
+        return sent
+    if not isinstance(sent, str):
+        raise Mistake("Send it as text")
+    text = sent.strip()
+    if field.kind == "list":
+        return [item.strip() for item in text.split(",") if item.strip()]
+    if field.kind in ("number", "whole"):
+        return number(field, text)
+    if field.kind == "choice" and text not in field.choices:
+        names = [choice or "off" for choice in field.choices]
+        raise Mistake(f"Choose {', '.join(names[:-1])} or {names[-1]}")
+    if field.kind == "secret" and text and not VARIABLE.fullmatch(text):
+        raise Mistake("Use letters, digits and _ only, like HIREJUTSU_SMTP_PASSWORD")
+    return text
+
+
+def number(field: Field, text: str):
+    """The number in the text of a box, within what the setting takes. Empty is None where that is allowed."""
+    if not text and field.blank:
+        return None
+    low = -math.inf if field.low is None else field.low
+    high = math.inf if field.high is None else field.high
+    for kind in (int,) if field.kind == "whole" else (int, float):
+        try:
+            value = kind(text)
+        except ValueError:
+            continue
+        if math.isfinite(value) and low <= value <= high:
+            return value
+    raise Mistake(wanted(field))
+
+
+def wanted(field: Field) -> str:
+    """What a number setting takes, like "Enter a whole number from 1 to 100"."""
+    kind = "a whole number" if field.kind == "whole" else "a number"
+    if field.high is not None:
+        kind += f" from {field.low:g} to {field.high:g}"
+    elif field.low is not None:
+        kind += f" of {field.low:g} or more"
+    return f"Enter {kind}, or leave it empty" if field.blank else f"Enter {kind}"
 
 
 def group(name: str, fields: list[Field], config: Config, hints: dict) -> dict:
