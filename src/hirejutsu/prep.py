@@ -62,6 +62,9 @@ ENGINEERING = re.compile(
 )
 # The line of a saved pack that gives the job's id, as _job_lines writes it.
 SAVED_ID = re.compile(r"\| id (\d+)\b")
+# What the evidence part says when it has no skill to list.
+NO_SKILLS = "No skills found in the job."
+NOTHING_SHOWN = "Nothing on your resume shows what they ask. See Gaps."
 
 
 @dataclass
@@ -116,6 +119,11 @@ def evidence(job: Job, asked: list[tuple[str, str]], fit: Fit, bank: Bank) -> li
         line = lines.get(skill) or next((text for text in listed if tailor.shows(text, spelled)), "")
         found.append(Evidence(skill, part, bullets[:MAX_BULLETS], "" if bullets else line))
     return found
+
+
+def shown(found: list[Evidence]) -> list[Evidence]:
+    """The skills the job asks for that your bullets or your resume show."""
+    return [item for item in found if item.bullets or item.line]
 
 
 def gaps(found: list[Evidence]) -> list[Evidence]:
@@ -304,15 +312,13 @@ def _job_lines(pack: Pack) -> list[str]:
 def _evidence_lines(pack: Pack) -> list[str]:
     """Each skill the job asks for with what shows you have it, then the stories to prepare."""
     lines = ["## What they ask, and your evidence", ""]
-    for item in pack.evidence:
+    for item in shown(pack.evidence):
         lines.append(f"- {skill_label(item)}")
         lines += [f"  - {text} ({where})" for text, where in item.bullets]
         if item.line:
             lines.append(f"  - From your resume: {item.line}")
-        elif not item.bullets:
-            lines.append("  - Your resume doesn't show it. See Gaps.")
-    if not pack.evidence:
-        lines.append("No skills found in the job.")
+    if not shown(pack.evidence):
+        lines.append(NOTHING_SHOWN if pack.evidence else NO_SKILLS)
     lines.append("")
     if pack.stories:
         lines += ["### Stories to prepare", "",
@@ -419,9 +425,10 @@ def _job_html(pack: Pack) -> str:
 
 def _evidence_html(pack: Pack) -> str:
     """Each skill the job asks for with what shows you have it, then the stories to prepare."""
-    skills = "\n".join(f"<li>{_skill_html(item)}<ul>{_shown_html(item)}</ul></li>" for item in pack.evidence)
+    skills = "\n".join(f"<li>{_skill_html(item)}<ul>{_shown_html(item)}</ul></li>" for item in shown(pack.evidence))
+    nothing = NOTHING_SHOWN if pack.evidence else NO_SKILLS
     html = "<h2>What they ask, and your evidence</h2>\n"
-    html += f'<ul class="skills">\n{skills}\n</ul>' if skills else "<p>No skills found in the job.</p>"
+    html += f'<ul class="skills">\n{skills}\n</ul>' if skills else f"<p>{nothing}</p>"
     if pack.stories:
         stories = "".join(f'<li><strong>{escape(skill)}</strong>: "{escape(line)}"</li>'
                           for skill, line in pack.stories)
@@ -436,13 +443,11 @@ def _skill_html(item: Evidence) -> str:
 
 
 def _shown_html(item: Evidence) -> str:
-    """Your bullets that show a skill, or else the line of your resume that does, or that nothing does."""
+    """Your bullets that show a skill, or else the line of your resume that does."""
     if item.bullets:
         return "".join(f'<li>{escape(text)} <span class="where">{escape(where)}</span></li>'
                        for text, where in item.bullets)
-    if item.line:
-        return f"<li>From your resume: {escape(item.line)}</li>"
-    return "<li class=\"none\">Your resume doesn't show it. See Gaps.</li>"
+    return f"<li>From your resume: {escape(item.line)}</li>"
 
 
 def _gaps_html(pack: Pack) -> str:

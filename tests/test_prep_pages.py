@@ -62,12 +62,8 @@ Bengaluru | https://acme.com/jobs/1 | id 42 | applied on 2026-11-03
 - Python (required)
   - Built payment APIs in Python and Django. (Senior Engineer at Globex)
   - Wrote billing jobs in Python. (Engineer at Initech)
-- Kubernetes (required)
-  - Your resume doesn't show it. See Gaps.
 - PostgreSQL
   - From your resume: Skills: Python, PostgreSQL
-- Rust (nice to have)
-  - Your resume doesn't show it. See Gaps.
 
 ### Stories to prepare
 
@@ -134,6 +130,15 @@ def test_markdown_says_what_it_did_not_find():
     assert "Careers page" not in text
 
 
+def test_a_pack_with_nothing_to_show_points_to_the_gaps():
+    pack = full_pack()
+    pack.evidence = [Evidence("Kubernetes", "required")]
+    pack.stories = []
+    said = "Nothing on your resume shows what they ask. See Gaps."
+    assert f"## What they ask, and your evidence\n\n{said}\n\n## Gaps\n" in markdown(pack, DAY)
+    assert f"<p>{said}</p>" in html_page(pack, DAY)
+
+
 def test_a_person_you_know_says_how_you_know_them():
     pack = full_pack()
     pack.people = [(Referrer("Rahul Verma", "Acme", how="LinkedIn connection"), "not asked yet")]
@@ -159,7 +164,7 @@ def test_html_page_gives_each_skill_its_evidence_and_the_stories_to_prepare():
     assert ('<li><strong>Python</strong> <span class="part">required</span><ul><li>Built payment APIs in Python and '
             'Django. <span class="where">Senior Engineer at Globex</span></li>') in page
     assert '<li><strong>PostgreSQL</strong><ul><li>From your resume: Skills: Python, PostgreSQL</li></ul></li>' in page
-    assert "<li class=\"none\">Your resume doesn't show it. See Gaps.</li>" in page
+    assert "<li><strong>Kubernetes</strong>" not in page
     assert '<li><strong>Python</strong>: "Built payment APIs in Python and Django."</li>' in page
     assert "<li>Kubernetes (required): expect a question on it." in page
     assert "<li>Practices: System Design</li><li>Years: the job asks 5+, you have 6</li>" in page
