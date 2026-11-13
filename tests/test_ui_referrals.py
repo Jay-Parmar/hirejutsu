@@ -86,6 +86,27 @@ def test_someone_you_asked_is_not_drafted_again_for_the_job(home):
     assert data["count"] == "Nobody to ask yet"
 
 
+def notes(home, job_id):
+    with Store(home / "hirejutsu.db") as store:
+        return [note for _, _, note in store.history(job_id)]
+
+
+def test_asked_notes_who_you_asked_and_they_are_not_drafted_again(client, home):
+    assert client.post("/api/referrals/1/asked", {"name": " Priya  Sharma "}) == {"id": 1, "name": "Priya Sharma"}
+    assert notes(home, 1) == ["Asked Priya Sharma for a referral"]
+    pick = client.get("/api/referrals")["picks"][0]
+    assert (pick["asks"], pick["asked"]) == ([], ["Priya Sharma"])
+
+
+def test_asked_needs_a_name_and_a_job_that_is_there(client, home):
+    for body in ({}, {"name": "  "}):
+        response = client.send("POST", "/api/referrals/1/asked", body)
+        assert (response.status, response.json) == (400, {"error": "Say who you asked"})
+    response = client.send("POST", "/api/referrals/99/asked", {"name": "Priya Sharma"})
+    assert (response.status, response.json) == (404, {"error": "No job with id 99"})
+    assert notes(home, 1) == []
+
+
 def test_referrals_says_when_your_name_is_missing_from_the_messages(home):
     (home / "applicant.yaml").unlink()
     with AppClient(home) as client:

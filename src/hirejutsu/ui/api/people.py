@@ -10,7 +10,8 @@ from ...models import Match
 from ...outreach import search_key
 from ...report import source_label, web_link
 from ...resume import load_profile
-from ..routes import Request, route
+from ..routes import ApiError, Request, route
+from .jobs import find
 
 
 @route("GET", "/api/referrals")
@@ -62,6 +63,17 @@ def ask(match: Match, person: referrals.Referrer, years: float | None, name: str
         "subject": referrals.subject(match.job),
         "text": referrals.message(match, person, years, name),
     }
+
+
+@route("POST", "/api/referrals/<int:id>/asked")
+def note_asked(request: Request) -> dict:
+    """Note that you asked someone for a referral for a job, as referrals asked does."""
+    job = find(request)
+    name = " ".join(request.text("name").split())
+    if not name:
+        raise ApiError("Say who you asked")
+    request.app.store.add_note(job.id, referrals.asked_note(name))
+    return {"id": job.id, "name": name}
 
 
 def connections(config: Config, settings: dict) -> dict:
