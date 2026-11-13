@@ -1,6 +1,7 @@
 """HTTP client shared by all sources."""
 
 import threading
+import time
 
 import requests
 from requests.adapters import HTTPAdapter
@@ -24,6 +25,28 @@ class Retries(Retry):
             reason = f"the server asked to wait over {MAX_RETRY_AFTER} seconds before trying again"
             raise MaxRetryError(_pool, url, ResponseError(reason))
         return super().increment(method, url, response, error, _pool, _stacktrace)
+
+
+class Throttle:
+    """Spaces out the requests to each site, so that all threads together stay under per_second."""
+
+    def __init__(self, per_second: float, clock=time.monotonic, sleep=time.sleep):
+        self.gap = 1 / per_second if per_second and per_second > 0 else 0.0
+        self.clock = clock
+        self.sleep = sleep
+        self.free_at: dict[str, float] = {}
+        self.lock = threading.Lock()
+
+    def wait(self, site: str) -> None:
+        """Hold the calling thread until it is its turn to ask the site."""
+        if not self.gap:
+            return
+        with self.lock:
+            now = self.clock()
+            turn = max(now, self.free_at.get(site, now))
+            self.free_at[site] = turn + self.gap
+        if turn > now:
+            self.sleep(turn - now)
 
 
 class Client:
