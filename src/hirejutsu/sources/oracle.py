@@ -35,9 +35,15 @@ def careers_page(board: Company) -> str:
 
 
 def locations(item: dict) -> str:
-    """The job's main location followed by its other ones."""
+    """The job's main location and its other ones, then the towns of its offices that those leave out."""
     places = [item.get("PrimaryLocation"), *(place.get("Name") for place in item.get("secondaryLocations") or [])]
-    return "; ".join(clean(place) for place in places if clean(place))
+    names = [clean(place) for place in places if clean(place)]
+    # Many jobs only name the country, like India, and the town is in the office address of the posting.
+    for office in [*(item.get("workLocation") or []), *(item.get("otherWorkLocations") or [])]:
+        town = clean(office.get("TownOrCity"))
+        if town and town.lower() not in "; ".join(names).lower():
+            names.append(town)
+    return "; ".join(names)
 
 
 def remote(item: dict, location: str) -> bool | None:

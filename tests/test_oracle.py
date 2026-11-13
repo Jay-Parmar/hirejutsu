@@ -170,6 +170,11 @@ def test_a_text_repeated_in_every_part_is_kept_once(tmp_path):
     assert job.description == "We are looking for a cloud engineer."
 
 
+def test_the_office_town_follows_a_location_that_leaves_it_out(tmp_path):
+    assert posting(tmp_path, PrimaryLocation="India").location == "India; Bengaluru"
+    assert posting(tmp_path, PrimaryLocation="BENGALURU, KARNATAKA, India").location == "BENGALURU, KARNATAKA, India"
+
+
 def test_probe_asks_only_for_the_count(tmp_path):
     data = fixture("oracle.json")
     data["items"][0]["TotalJobsCount"] = 6997
