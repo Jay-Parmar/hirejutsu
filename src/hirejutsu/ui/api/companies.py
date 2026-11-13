@@ -1,8 +1,13 @@
 """Companies: the career pages hirejutsu reads, as hirejutsu companies lists, adds, checks and stars them."""
 
+import itertools
+import threading
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+
 from ...alerts import is_starred
 from ...app import App
-from ...commands.companies import board_from, board_state, plain_name, source_for
+from ...commands.companies import CHECK_WORKERS, board_from, board_state, plain_name, source_for
 from ...companies import (
     ATSES, Company, drop_companies, load_companies, read_starred, read_user, save_companies, star_company,
     unstar_company,
@@ -15,7 +20,9 @@ from ..routes import ApiError, NotFound, Request, route
 from ..tasks import Task
 
 # The tasks of the Companies screen, which reach the sites of the boards.
-ADD = "Add a company"
+ADD, CHECK = "Add a company", "Check pages"
+# A check says how far it got each time this many more boards are done.
+EVERY = 25
 
 
 @route("GET", "/api/companies")
@@ -85,6 +92,15 @@ def stars(request: Request) -> dict:
 @route("POST", "/api/companies/remove")
 def remove(request: Request) -> dict:
     """Stop fetching companies by their keys, built-in ones too, as companies remove and check --prune do."""
+    found = named_companies(request)
+    path = drop_companies(request.app.home, found)
+    if len(found) == 1:
+        return {"message": f"Removed {found[0].name} ({found[0].key}). It is listed under removed in {path.name}."}
+    return {"message": f"Stopped fetching {len(found)} boards. They are listed under removed in {path.name}."}
+
+
+def named_companies(request: Request) -> list[Company]:
+    """The companies in the list whose keys a request names, each once."""
     keys = request.body.get("keys")
     if not isinstance(keys, list) or not keys or not all(isinstance(key, str) for key in keys):
         raise ApiError("keys must be a list of companies, like lever:acme")
@@ -92,11 +108,7 @@ def remove(request: Request) -> dict:
     missing = [key for key in keys if key not in listed]
     if missing:
         raise NotFound(f"{missing[0]} is not in the list")
-    found = [listed[key] for key in dict.fromkeys(keys)]
-    path = drop_companies(request.app.home, found)
-    if len(found) == 1:
-        return {"message": f"Removed {found[0].name} ({found[0].key}). It is listed under removed in {path.name}."}
-    return {"message": f"Stopped fetching {len(found)} boards. They are listed under removed in {path.name}."}
+    return [listed[key] for key in dict.fromkeys(keys)]
 
 
 @route("POST", "/api/companies/add")
@@ -121,3 +133,39 @@ def add_board(app: App, task: Task, board: Company, name: str) -> dict:
     company = Company(board.ats, board.slug, name or note or plain_name(board))
     save_companies(app.home, [company])
     return {"summary": f"Added {company.name} ({company.key}) with {count(jobs, 'open job')}."}
+
+
+@route("POST", "/api/companies/check")
+def check(request: Request) -> dict:
+    """Start checking that the boards of the companies named still list jobs, as companies check does."""
+    found = named_companies(request)
+    task = request.server.tasks.start(CHECK, lambda app, task: check_pages(app, task, found))
+    return {"task": task.view()}
+
+
+def check_pages(app: App, task: Task, companies: list[Company]) -> dict:
+    """companies check, saying how far it got as it goes. The boards that are not live come back with why."""
+    task.say(f"Checking {count(len(companies), 'board')}")
+    sources = {ats: source_for(app, ats) for ats in {company.ats for company in companies}}
+    lock, done = threading.Lock(), itertools.count(1)
+
+    def checked(company: Company) -> tuple[str, int, str]:
+        found = board_state(sources[company.ats], company)
+        # Boards are checked side by side, so two can be done at once.
+        with lock:
+            number = next(done)
+            if number % EVERY == 0 or number == len(companies):
+                task.say(f"Checked {number} of {len(companies)}")
+        return found
+
+    with ThreadPoolExecutor(max_workers=CHECK_WORKERS) as pool:
+        states = list(pool.map(checked, companies))
+    counts = Counter(state for state, _, _ in states)
+    boards = [
+        {"key": company.key, "name": company.name, "page": web_link(careers_page(company)), "state": state,
+         "why": note}
+        for company, (state, _, note) in zip(companies, states) if state != "live"
+    ]
+    summary = (f"Checked {count(len(companies), 'board')}: {counts['live']} live, {counts['dead']} dead, "
+               f"{counts['unknown']} could not be checked.")
+    return {"summary": summary, "boards": boards}

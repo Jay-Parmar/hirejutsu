@@ -4,7 +4,7 @@ import time
 
 import pytest
 import yaml
-from fakes import FakeClient, fixture
+from fakes import FakeClient, fixture, http_error
 
 from hirejutsu.app import App
 from hirejutsu.companies import read_starred
@@ -199,4 +199,51 @@ def test_add_needs_a_link_that_names_a_board(client):
     ))
     response = client.send("POST", "/api/companies/add", {"link": " ", "name": "Acme"})
     assert (response.status, response.json) == (400, {"error": "Paste the link to its careers page or one of its jobs"})
+    assert client.get("/api/task") == {"task": None}
+
+
+BOARDS = "lever:\n  zoox: Zoox\n  gone: Gone\n  flaky: Flaky\n"
+
+
+def test_check_finds_the_boards_that_are_not_live(client, tmp_path, sites):
+    own_companies_only(tmp_path, BOARDS)
+    sites.routes[f"{LEVER}/zoox"] = fixture("lever.json")
+    sites.routes[f"{LEVER}/flaky"] = http_error(503)
+    started = client.post("/api/companies/check", {"keys": ["lever:zoox", "lever:gone", "lever:flaky"]})["task"]
+    assert started["name"] == "Check pages"
+    task = finish(client)
+    assert task["lines"] == ["Checking 3 boards", "Checked 3 of 3"]
+    assert task["result"]["summary"] == "Checked 3 boards: 1 live, 1 dead, 1 could not be checked."
+    boards = task["result"]["boards"]
+    assert [(board["key"], board["name"], board["state"]) for board in boards] == [
+        ("lever:gone", "Gone", "dead"), ("lever:flaky", "Flaky", "unknown"),
+    ]
+    assert boards[0]["page"] == "https://jobs.lever.co/gone"
+    assert boards[0]["why"].startswith("404 Client Error") and boards[1]["why"].startswith("503 Client Error")
+    # A check changes nothing by itself.
+    assert (tmp_path / "companies.yaml").read_text(encoding="utf-8") == BOARDS
+
+
+def test_check_asks_only_the_boards_named(client, tmp_path, sites):
+    own_companies_only(tmp_path, BOARDS)
+    sites.routes[f"{LEVER}/zoox"] = fixture("lever.json")
+    client.post("/api/companies/check", {"keys": ["lever:zoox"]})
+    task = finish(client)
+    assert (task["result"]["summary"], task["result"]["boards"]) == (
+        "Checked 1 board: 1 live, 0 dead, 0 could not be checked.", [],
+    )
+    assert [url for _, url, _, _ in sites.calls] == [f"{LEVER}/zoox"]
+
+
+def test_a_long_check_says_how_far_it_got(client, tmp_path):
+    own_companies_only(tmp_path, "lever:\n" + "".join(f"  b{number}: B{number}\n" for number in range(26)))
+    client.post("/api/companies/check", {"keys": [f"lever:b{number}" for number in range(26)]})
+    task = finish(client)
+    assert task["lines"] == ["Checking 26 boards", "Checked 25 of 26", "Checked 26 of 26"]
+    assert task["result"]["summary"] == "Checked 26 boards: 0 live, 26 dead, 0 could not be checked."
+
+
+def test_check_names_companies_in_the_list(client):
+    response = client.send("POST", "/api/companies/check", {"keys": ["lever:nobody"]})
+    assert (response.status, response.json) == (404, {"error": "lever:nobody is not in the list"})
     assert client.get("/api/task") == {"task": None}
