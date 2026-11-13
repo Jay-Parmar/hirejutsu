@@ -2,11 +2,14 @@
 
 import base64
 import shutil
+from io import BytesIO
 from pathlib import Path
 
 import pytest
+from pypdf import PdfWriter
 
 from hirejutsu.config import template
+from hirejutsu.ui.api import setup
 from uiclient import AppClient
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -127,3 +130,32 @@ def test_a_different_file_of_the_same_name_is_only_replaced_when_you_say_so(tmp_
 def test_the_same_file_again_needs_no_asking(tmp_path, client):
     (tmp_path / "cv.txt").write_bytes(RESUME.encode())
     assert client.post("/api/setup/resume", {"name": "cv.txt", "data": encoded(RESUME)}) == READ
+
+
+def test_a_resume_that_can_not_be_read_is_refused_and_not_kept(tmp_path, client):
+    blank = BytesIO()
+    writer = PdfWriter()
+    writer.add_blank_page(width=612, height=792)
+    writer.write(blank)
+    scanned = ("No text found in scan.pdf, it looks like a scanned PDF. Export your resume as a text PDF, or use a "
+               ".docx or .txt file.")
+    for name, data, error in (("scan.pdf", blank.getvalue(), scanned),
+                              ("cv.docx", b"not a document", "Cannot read cv.docx: it is not a valid .docx file."),
+                              ("cv.txt", b" \n", "No text found in cv.txt")):
+        response = client.send("POST", "/api/setup/resume", {"name": name, "data": base64.b64encode(data).decode()})
+        assert (response.status, response.json) == (400, {"error": error})
+    response = client.send("POST", "/api/setup/resume", {"name": "cv.pdf", "data": encoded("not a pdf")})
+    assert response.status == 400 and response.json["error"].startswith("Cannot read cv.pdf: ")
+    assert [path.name for path in tmp_path.iterdir()] == ["hirejutsu.db"]
+
+
+def test_a_file_that_trips_the_reader_is_refused_too(tmp_path, client, monkeypatch):
+    def broken(path):
+        raise ValueError("odd object")
+
+    monkeypatch.setattr(setup, "read_text", broken)
+    response = client.send("POST", "/api/setup/resume", {"name": "cv.pdf", "data": encoded("%PDF-1.7")})
+    assert (response.status, response.json) == (
+        400, {"error": "Can't read cv.pdf. Save it again from your editor, or use a .docx or .txt file."}
+    )
+    assert not (tmp_path / "cv.pdf").exists()

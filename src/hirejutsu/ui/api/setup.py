@@ -2,10 +2,12 @@
 
 import base64
 import re
+import tempfile
+from pathlib import Path
 
 from ...config import CONFIG_NAME, Config, init_home, load_config
 from ...errors import HirejutsuError
-from ...resume import load_profile
+from ...resume import load_profile, read_text
 from ...yamlfile import update_file
 from ..routes import ApiError, Request, route
 
@@ -37,6 +39,7 @@ def choose_resume(request: Request) -> dict:
     home = request.app.home
     if (home / name).exists() and (home / name).read_bytes() != data and request.body.get("replace") is not True:
         return {"exists": name}
+    check_text(name, data)
     init_home(home)
     (home / name).write_bytes(data)
     update_file(home / CONFIG_NAME, {("resume",): name})
@@ -78,3 +81,19 @@ def decoded(data: str) -> bytes:
     if not found:
         raise ApiError("That file is empty")
     return found
+
+
+def check_text(name: str, data: bytes) -> None:
+    """Refuse a resume hirejutsu can't read text from, before it is kept."""
+    with tempfile.TemporaryDirectory() as folder:
+        trial = Path(folder) / name
+        trial.write_bytes(data)
+        try:
+            text = read_text(trial)
+        except HirejutsuError as exc:
+            raise ApiError(str(exc).replace(str(trial), name)) from exc
+        except Exception as exc:
+            # A broken file can trip the PDF and Word readers in ways of their own.
+            raise ApiError(f"Can't read {name}. Save it again from your editor, or use a .docx or .txt file.") from exc
+    if not text.strip():
+        raise ApiError(f"No text found in {name}")
