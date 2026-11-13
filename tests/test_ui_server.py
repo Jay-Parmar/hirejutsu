@@ -72,6 +72,13 @@ def test_a_taken_port_is_left_for_the_next_free_one(tmp_path, client):
         assert port < started.port <= port + 20
 
 
+def test_the_app_server_answers_every_route_of_the_api_package(tmp_path):
+    started = server.start(tmp_path, 0)
+    started.server_close()
+    handler, values = started.routes.find("GET", "/api/status")
+    assert handler.__module__ == "hirejutsu.ui.api.shell"
+
+
 def test_no_free_port_is_an_error(tmp_path, monkeypatch):
     def taken(home, port, routes=None):
         raise OSError("in use")

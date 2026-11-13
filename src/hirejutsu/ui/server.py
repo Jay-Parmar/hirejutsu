@@ -15,7 +15,8 @@ from urllib.parse import parse_qsl, urlsplit
 
 from ..app import App
 from ..errors import HirejutsuError
-from .routes import ROUTES, ApiError, NotAllowed, NotFound, Request, Routes
+from . import api
+from .routes import ApiError, NotAllowed, NotFound, Request, Routes
 
 log = logging.getLogger(__name__)
 
@@ -56,7 +57,7 @@ class Server(ThreadingHTTPServer):
     def __init__(self, home: Path, port: int, routes: Routes | None = None):
         super().__init__((HOST, port), Handler)
         self.home = home
-        self.routes = routes or ROUTES
+        self.routes = routes or api.routes()
         self.token = secrets.token_urlsafe(32)
 
     def server_bind(self) -> None:
