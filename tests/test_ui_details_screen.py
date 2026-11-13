@@ -1,8 +1,11 @@
 """The Your details screen in a real browser, on a test data folder. Skipped without Playwright or Microsoft Edge."""
 
+import queue
+
 import pytest
 import yaml
 
+from hirejutsu.ui.api import details
 from uiclient import AppClient
 
 sync_api = pytest.importorskip("playwright.sync_api")
@@ -164,3 +167,52 @@ def test_saving_with_nothing_changed_says_so(page, home):
     page.get_by_role("button", name="Save").click()
     expect(page.locator(".toast span")).to_have_text("Nothing to save")
     assert saved(home) == DETAILS
+
+
+def test_new_details_start_from_your_resume(page, home):
+    (home / "applicant.yaml").unlink()
+    page.reload()
+    page.get_by_role("button", name="Start from my resume").click()
+    expect(page.get_by_label("First name")).to_have_value("Asha")
+    expect(page.get_by_label("Email")).to_have_value("asha@example.com")
+    page.get_by_role("button", name="Save").click()
+    expect(page.locator(".toast span").last).to_have_text("Saved")
+    found = yaml.safe_load(saved(home))
+    assert (found["first_name"], found["last_name"], found["email"], found["phone"]) == (
+        "Asha", "Rao", "asha@example.com", "9876543210")
+    expect(page.get_by_role("button", name="Start from my resume")).to_have_count(0)
+
+
+def test_open_applicant_yaml_opens_it_in_your_editor(page, home, monkeypatch):
+    opened = queue.Queue()
+    monkeypatch.setattr(details, "edit_file", opened.put)
+    page.get_by_role("button", name="Open applicant.yaml").click()
+    expect(page.locator(".toast span")).to_have_text("Opened applicant.yaml in your editor")
+    assert opened.get(timeout=10) == home / "applicant.yaml"
+
+
+def test_changes_made_in_your_editor_show_when_you_come_back(page, home):
+    (home / "applicant.yaml").write_text(DETAILS.replace("first_name: Asha", "first_name: Asha R"), encoding="utf-8")
+    page.evaluate("window.dispatchEvent(new Event('focus'))")
+    expect(page.get_by_label("First name")).to_have_value("Asha R")
+
+
+def test_a_job_you_removed_stays_removed_when_you_come_back(page):
+    jobs = card(page, "Jobs")
+    jobs.get_by_role("button", name="Remove").click()
+    page.evaluate("window.dispatchEvent(new Event('focus'))")
+    page.wait_for_timeout(500)
+    expect(jobs.locator(".entry")).to_have_count(0)
+
+
+def test_details_hirejutsu_can_not_use_can_be_opened_to_mend_them(page, home, monkeypatch, problems):
+    opened = queue.Queue()
+    monkeypatch.setattr(details, "edit_file", opened.put)
+    (home / "applicant.yaml").write_text("work:\n  - {title: X, company: Y, salary: 10}\n", encoding="utf-8")
+    page.reload()
+    expect(page.locator(".empty h2")).to_have_text("Your details did not load")
+    expect(page.locator(".empty p").first).to_contain_text("Unknown setting 'salary'")
+    page.get_by_role("button", name="Open applicant.yaml").click()
+    assert opened.get(timeout=10) == home / "applicant.yaml"
+    # The browser notes the answer 400 itself.
+    problems.clear()
