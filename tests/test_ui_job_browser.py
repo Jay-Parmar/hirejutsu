@@ -13,7 +13,7 @@ from fakes import fixture
 
 from hirejutsu.models import Job
 from hirejutsu.store import Store
-from hirejutsu.ui.api import files, shell, tailor
+from hirejutsu.ui.api import files, prep, shell, tailor
 from uiclient import AppClient
 
 sync_api = pytest.importorskip("playwright.sync_api")
@@ -81,6 +81,7 @@ def opened(monkeypatch):
     monkeypatch.setattr(files, "open_file", lambda path: found.put(("file", path)))
     monkeypatch.setattr(files, "edit_file", lambda path: found.put(("editor", path)))
     monkeypatch.setattr(tailor, "edit_file", lambda path: found.put(("editor", path)))
+    monkeypatch.setattr(prep, "open_url", lambda url: found.put(("browser", url)))
     return found
 
 
@@ -219,6 +220,28 @@ def test_a_bank_you_do_not_start_is_not_written(page, home):
     expect(page.get_by_role("button", name="Tailor resume")).to_be_enabled()
     expect(page.locator(".made")).to_be_hidden()
     assert not (home / "resume.yaml").exists()
+
+
+def test_the_prep_pack_opens_in_your_browser_and_shows_in_short(page, home, opened):
+    show_job(page, 1)
+    page.get_by_role("button", name="Write prep pack").click()
+    expect(page.locator(".toast span")).to_have_text("Opened the prep pack in your browser")
+    pack = home / "reports" / f"prep-Acme-{today()}.html"
+    assert opened.get(timeout=10) == ("browser", pack.as_uri())
+    written = card(page, "Prep pack")
+    expect(written.locator("p").first).to_have_text(re.compile(r"^Your resume shows \d of the \d skills they ask for$"))
+    assert "Years: the job doesn't say, you have 6" in texts(written, "p")
+    assert texts(written, ".files li") == [f"prep-Acme-{today()}.md", f"prep-Acme-{today()}.html"]
+    written.get_by_role("button", name=pack.name).click()
+    assert opened.get(timeout=10) == ("browser", pack.as_uri())
+
+
+def test_the_prep_pack_shows_under_what_tailor_wrote(page):
+    show_job(page, 1)
+    page.get_by_role("button", name="Write prep pack").click()
+    expect(page.locator(".made .card h2")).to_have_text(["Prep pack"])
+    page.get_by_role("button", name="Tailor resume").click()
+    expect(page.locator(".made .card h2")).to_have_text(["Resume and cover note", "Prep pack"])
 
 
 def test_in_a_narrow_window_what_tailor_wrote_fits(page):

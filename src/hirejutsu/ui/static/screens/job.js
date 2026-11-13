@@ -41,15 +41,17 @@ function actions(job, load, tools) {
     // A job whose link is not a web link has "#" for it and nothing to open.
     button("Open", () => open(job), { kind: "primary", disabled: job.url === "#" }),
     tools.tailor,
+    tools.prep,
     h("label", {}, "Status", choice),
     button("Set status", set),
   );
 }
 
-// The buttons that write files for the job: a resume and cover note tailored to it.
+// The buttons that write files for the job: a resume and cover note tailored to it, and its interview prep pack.
 function makers(job, made) {
   const tailor = button("Tailor resume", () => busy(tailor, () => tailorResume(job, made)));
-  return { tailor };
+  const prep = button("Write prep pack", () => busy(prep, () => writePrep(job, made)));
+  return { tailor, prep };
 }
 
 // Do what a button does, with the button off meanwhile, so a second click writes nothing twice.
@@ -68,7 +70,7 @@ function results() {
   const cards = {};
   const put = (name, part) => {
     cards[name] = part;
-    fill(element, cards.tailor);
+    fill(element, cards.tailor, cards.prep);
   };
   return { element, put };
 }
@@ -96,6 +98,13 @@ async function startBank(path, made) {
 async function openBank(name) {
   await post("/api/bank/open");
   toast(`Opened ${name} in your editor`);
+}
+
+// Write the job's interview prep pack, which opens in your own browser, and show it in short.
+async function writePrep(job, made) {
+  const data = await post(`/api/jobs/${job.id}/prep`);
+  made.put("prep", card("Prep pack", ...lines(data.lines), ...written(data)));
+  toast("Opened the prep pack in your browser");
 }
 
 function lines(texts) {
