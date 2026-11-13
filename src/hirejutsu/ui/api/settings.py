@@ -1,5 +1,6 @@
 """Settings: the settings people change most, saved in config.yaml without losing anything else in it."""
 
+import os
 from dataclasses import dataclass
 
 import yaml
@@ -123,9 +124,15 @@ def settings(request: Request) -> dict:
     hints = comments(template())
     return {
         "file": str(request.app.home / CONFIG_NAME),
-        "groups": [{"name": name, "fields": [shown(field, config, hints) for field in fields]}
-                   for name, fields in GROUPS],
+        "groups": [group(name, fields, config, hints) for name, fields in GROUPS],
     }
+
+
+def group(name: str, fields: list[Field], config: Config, hints: dict) -> dict:
+    """A group of settings as the screen gets it. A group with secrets says how they are kept."""
+    secrets = any(field.kind == "secret" for field in fields)
+    return {"name": name, "hint": secrets_hint() if secrets else "",
+            "fields": [shown(field, config, hints) for field in fields]}
 
 
 def starting_config(app) -> Config:
@@ -157,6 +164,8 @@ def shown(field: Field, config: Config, hints: dict) -> dict:
         found["choices"] = [[choice, choice or "off"] for choice in field.choices]
     if field.part:
         found["part"] = field.part
+    if field.kind == "secret":
+        found["status"] = secret_status(config, field.key, value)
     return found
 
 
@@ -167,3 +176,21 @@ def as_text(value) -> str:
     if isinstance(value, list):
         return ", ".join(str(item) for item in value)
     return str(value)
+
+
+def secret_status(config: Config, key: str, variable) -> str:
+    """Whether the secret an environment variable should hold is there, never the secret: set, missing, none when
+    no variable is named, or config when the secret is written in config.yaml itself, which notify takes too."""
+    section, *path = key.split(".")
+    if section == "notify" and channel_settings(config, path[0]).get(path[1].removesuffix("_env")):
+        return "config"
+    if not variable:
+        return "none"
+    return "set" if os.environ.get(str(variable)) else "missing"
+
+
+def secrets_hint() -> str:
+    """How secrets are kept and set, for a group that has some."""
+    how = "run setx NAME value in a terminal" if os.name == "nt" else "add export NAME=value to your shell profile"
+    return (f"Passwords, tokens and keys are kept in environment variables, not in config.yaml. To set one, {how}, "
+            "then open the app again.")

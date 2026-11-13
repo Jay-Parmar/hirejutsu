@@ -1,5 +1,8 @@
 """What the Settings screen gets and saves: the settings people change most, in config.yaml."""
 
+import json
+import os
+
 import pytest
 
 from hirejutsu.config import template
@@ -82,3 +85,31 @@ def test_without_a_config_the_settings_are_those_of_the_starter_config(tmp_path)
         found = fields(client.get("/api/settings"))
     assert (found["notify.email.host"]["value"], found["profile.locations"]["value"]) == ("smtp.gmail.com", "remote")
     assert not (tmp_path / "config.yaml").exists()
+
+
+def test_a_secret_says_whether_it_is_set_and_never_what_it_is(client, monkeypatch):
+    monkeypatch.setenv("MY_MAIL_PASSWORD", "hunter2")
+    monkeypatch.delenv("HIREJUTSU_TELEGRAM_TOKEN", raising=False)
+    data = client.get("/api/settings")
+    found = fields(data)
+    password = found["notify.email.password_env"]
+    assert (password["kind"], password["value"], password["status"]) == ("secret", "MY_MAIL_PASSWORD", "set")
+    assert found["notify.telegram.bot_token_env"]["status"] == "missing"
+    assert found["notify.ntfy.token_env"]["status"] == "none"
+    assert "hunter2" not in json.dumps(data)
+
+
+def test_a_secret_written_in_the_config_says_so_and_stays_there(tmp_path, client):
+    (tmp_path / "config.yaml").write_text("notify:\n  slack:\n    webhook_url: https://hooks.slack.com/x\n",
+                                          encoding="utf-8")
+    data = client.get("/api/settings")
+    assert fields(data)["notify.slack.webhook_url_env"]["status"] == "config"
+    assert "hooks.slack.com" not in json.dumps(data)
+
+
+def test_a_group_with_secrets_says_how_to_set_them(client):
+    hints = {group["name"]: group["hint"] for group in client.get("/api/settings")["groups"]}
+    assert hints["Notifications"].startswith("Passwords, tokens and keys are kept in environment variables")
+    assert ("setx NAME value" if os.name == "nt" else "export NAME=value") in hints["Notifications"]
+    assert hints["Recruiter emails and referrals"] == hints["Notifications"]
+    assert hints["What you are looking for"] == ""
