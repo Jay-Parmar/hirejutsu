@@ -6,6 +6,7 @@ from fakes import FakeClient, fixture
 
 from hirejutsu.companies import Company
 from hirejutsu.config import Config
+from hirejutsu.direct import careers_page
 from hirejutsu.models import Job
 from hirejutsu.sources.oracle import Oracle
 
@@ -168,3 +169,14 @@ def test_probe_asks_only_for_the_count(tmp_path):
     assert [call[2]["finder"] for call in client.calls] == [
         "findReqs;siteNumber=CX_1001,limit=1,offset=0,sortBy=POSTING_DATES_DESC",
     ]
+
+
+@pytest.mark.parametrize("board, page", [
+    (JPMC.slug, "https://jpmc.fa.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1001"),
+    (
+        "enterpriseplatform.dell.com/careers",
+        "https://enterpriseplatform.dell.com/hcmUI/CandidateExperience/en/sites/careers",
+    ),
+])
+def test_careers_pages_follow_the_board_name(board, page):
+    assert careers_page(Company("oracle", board)) == page
