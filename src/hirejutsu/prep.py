@@ -42,6 +42,11 @@ def evidence(job: Job, asked: list[tuple[str, str]], fit: Fit, bank: Bank) -> li
     return found
 
 
+def gaps(found: list[Evidence]) -> list[Evidence]:
+    """The skills the job asks for that neither your bullets nor your resume show."""
+    return [item for item in found if not item.bullets and not item.line]
+
+
 def _bullets(bank: Bank) -> list[tuple[Bullet, str]]:
     """Every bullet of your jobs, newest job first, then of your projects, each with where it is from."""
     found = [(bullet, _role(role)) for role in tailor.by_date(bank.work) for bullet in role.bullets]

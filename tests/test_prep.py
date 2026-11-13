@@ -3,7 +3,7 @@ from pathlib import Path
 from hirejutsu.bank import Bank, Bullet, Project, Role
 from hirejutsu.fit import Fit
 from hirejutsu.models import Job
-from hirejutsu.prep import Evidence, evidence
+from hirejutsu.prep import Evidence, evidence, gaps
 
 JOB = Job("greenhouse", "1", "Backend Engineer", "Acme", "https://acme.com/jobs/1", "Bengaluru",
           description="Requirements:\n- Python and Django\n- PostgreSQL\nNice to have:\n- Kafka", id=42)
@@ -59,3 +59,10 @@ def test_a_skill_no_bullet_shows_comes_with_the_resume_line_that_does():
 
 def test_your_resume_works_without_a_bank():
     assert shown([("Python", "required")], Bank()) == [Evidence("Python", "required", line="Python developer")]
+
+
+def test_what_neither_a_bullet_nor_your_resume_shows_is_a_gap():
+    found = [Evidence("Python", "required", [("Built APIs in Python.", "Engineer")]),
+             Evidence("Kubernetes", "required"), Evidence("Go", "other", line="Skills: Python, Go"),
+             Evidence("Rust", "nice to have")]
+    assert gaps(found) == [Evidence("Kubernetes", "required"), Evidence("Rust", "nice to have")]
