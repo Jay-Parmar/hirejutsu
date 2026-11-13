@@ -12,7 +12,7 @@ from .fit import PART_WEIGHTS, Fit
 from .followups import NO_REPLY
 from .learning import APPLIED
 from .models import Job
-from .referrals import same_company
+from .referrals import ASKED, Referrer, same_company
 from .resume import spellings
 from .store import Store
 
@@ -159,8 +159,28 @@ def applications(jobs: list[tuple[Job, list]], job: Job) -> list[str]:
     for other, history in jobs:
         went = _went(history)
         if other.id != job.id and went:
-            found.append(f"{other.title} (id {other.id}): {', '.join(went)}")
+            found.append(f"{_named(other)}: {', '.join(went)}")
     return found
+
+
+def known_people(jobs: list[tuple[Job, list]], people: list[Referrer], job: Job) -> list[tuple[Referrer, str]]:
+    """The people you know at the company, each with when you asked them for a referral, or that you did not.
+
+    An ask about this job counts before one about another job there, and a later ask before an earlier one.
+    """
+    notes = sorted(((at, note, other) for other, history in jobs for _, at, note in history),
+                   key=lambda item: (item[2].id == job.id, item[0]))
+    asked = {}
+    for at, note, other in notes:
+        found = ASKED.fullmatch(note)
+        if found:
+            about = "" if other.id == job.id else f" for {_named(other)}"
+            asked[found.group(1).lower()] = f"asked for a referral on {_day(at)}{about}"
+    return [(person, asked.get(person.name.lower(), "not asked yet")) for person in people]
+
+
+def _named(job: Job) -> str:
+    return f"{job.title} (id {job.id})"
 
 
 def _went(history: list) -> list[str]:

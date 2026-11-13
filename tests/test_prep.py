@@ -6,7 +6,10 @@ import pytest
 from hirejutsu.bank import Bank, Bullet, Project, Role
 from hirejutsu.fit import Fit
 from hirejutsu.models import Job
-from hirejutsu.prep import Evidence, applications, company_jobs, evidence, gaps, questions, stories, topics
+from hirejutsu.prep import (
+    Evidence, applications, company_jobs, evidence, gaps, known_people, questions, stories, topics,
+)
+from hirejutsu.referrals import Referrer
 from hirejutsu.store import Store
 
 JOB = Job("greenhouse", "1", "Backend Engineer", "Acme", "https://acme.com/jobs/1", "Bengaluru",
@@ -212,4 +215,22 @@ def test_your_other_applications_at_the_company_say_how_they_went(store):
     assert applications(company_jobs(store, job), job) == [
         "Data Engineer (id 2): applied on 2026-11-03, rejected on 2026-11-09",
         "Platform Engineer (id 3): applied on 2026-11-04, no reply after 21 days",
+    ]
+
+
+PRIYA = Referrer("Priya Sharma", "Acme", "SDE 2", "https://www.linkedin.com/in/priya")
+RAHUL = Referrer("Rahul Verma", "Acme")
+ANITA = Referrer("Anita Rao", "Acme")
+
+
+def test_the_people_you_know_there_say_whether_you_asked_them(store):
+    store.add_note(2, "Asked Priya Sharma for a referral", at=at(3))
+    store.add_note(1, "Asked priya sharma for a referral", at=at(2))
+    store.add_note(2, "Asked Rahul Verma for a referral", at=at(4))
+    store.add_note(5, "Asked Anita Rao for a referral", at=at(4))
+    job = store.get_job(1)
+    assert known_people(company_jobs(store, job), [PRIYA, RAHUL, ANITA], job) == [
+        (PRIYA, "asked for a referral on 2026-11-02"),
+        (RAHUL, "asked for a referral on 2026-11-04 for Data Engineer (id 2)"),
+        (ANITA, "not asked yet"),
     ]
