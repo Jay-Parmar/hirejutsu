@@ -23,7 +23,7 @@ USER_HEADER = (
 ATSES = (
     "greenhouse", "lever", "ashby", "smartrecruiters", "recruitee", "workable",
     "workday", "personio", "breezy", "bamboohr", "teamtailor",
-    "darwinbox", "keka", "zohorecruit",
+    "darwinbox", "keka", "zohorecruit", "oracle",
 )
 GREENHOUSE_HOSTS = {
     "boards.greenhouse.io", "job-boards.greenhouse.io", "boards.eu.greenhouse.io", "job-boards.eu.greenhouse.io",

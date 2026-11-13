@@ -2,12 +2,14 @@ import re
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from fakes import FakeClient, fixture
+from fakes import FakeClient, board_config, fixture
 
+from hirejutsu.alerts import load_settings
 from hirejutsu.companies import Company
 from hirejutsu.config import Config
 from hirejutsu.direct import careers_page
 from hirejutsu.models import Job
+from hirejutsu.outreach import OUTREACH_DEFAULTS
 from hirejutsu.sources.oracle import Oracle
 
 HOST = "jpmc.fa.oraclecloud.com"
@@ -17,7 +19,10 @@ JPMC = Company("oracle", f"{HOST}/CX_1001", "JPMorgan Chase")
 
 
 def source(tmp_path, client, max_age_days=100000, **settings):
-    config = Config({"search": {"max_age_days": max_age_days}, "sources": {"oracle": settings}}, tmp_path)
+    config = board_config(
+        tmp_path, "oracle", {JPMC.slug: JPMC.name},
+        search={"max_age_days": max_age_days}, sources={"oracle": settings},
+    )
     return Oracle(config, client)
 
 
@@ -169,6 +174,18 @@ def test_probe_asks_only_for_the_count(tmp_path):
     assert [call[2]["finder"] for call in client.calls] == [
         "findReqs;siteNumber=CX_1001,limit=1,offset=0,sortBy=POSTING_DATES_DESC",
     ]
+
+
+def test_fetch_reads_the_boards_in_the_company_list(tmp_path):
+    client = FakeClient({API: fixture("oracle.json"), DETAILS: fixture("oracle_job.json")})
+    jobs = source(tmp_path, client).fetch()
+    assert [job.external_id.partition(":")[2] for job in jobs] == ["210808774", "210808811", "210753463"]
+    assert all(job.description for job in jobs)
+
+
+def test_oracle_jobs_get_alerts_and_recruiter_emails(tmp_path):
+    assert "oracle" in load_settings(Config({}, tmp_path))["sources"]
+    assert "oracle" in OUTREACH_DEFAULTS["sources"]
 
 
 @pytest.mark.parametrize("board, page", [

@@ -45,7 +45,7 @@ def test_careers_page_of_a_board(board, page):
 
 
 def test_every_ats_has_a_careers_page():
-    assert {*CAREERS_PAGES, "workday", "darwinbox"} == set(ATSES)
+    assert {*CAREERS_PAGES, "workday", "darwinbox", "oracle"} == set(ATSES)
 
 
 def test_darwinbox_careers_pages_follow_the_board_name():
