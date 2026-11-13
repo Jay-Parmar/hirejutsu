@@ -98,6 +98,29 @@ def test_a_check_fetches_only_the_company_career_pages(client):
     assert [row["source"] for row in task["result"]["sources"]] == ["lever"]
 
 
+def test_a_check_with_nothing_to_watch_says_so(client, home):
+    with (home / "config.yaml").open("a", encoding="utf-8") as config:
+        config.write("alerts:\n  sources: [greenhouse]\n")
+    client.post("/api/watch")
+    assert finish(client)["error"] == (
+        "Nothing to watch: none of the sources in alerts.sources is on. See 'hirejutsu sources'."
+    )
+
+
+class Down(Source):
+    name = "lever"
+
+    def fetch(self):
+        raise RuntimeError("the board is down")
+
+
+def test_a_check_where_every_source_fails_says_so(client, monkeypatch):
+    monkeypatch.setattr(sources, "SOURCES", {"lever": Down})
+    result = started(client, "/api/watch")["result"]
+    assert result["summary"] == "No source could be fetched."
+    assert [row["problem"] for row in result["sources"]] == ["RuntimeError: the board is down"]
+
+
 def test_a_check_says_when_nothing_is_new(client):
     post("Acme", 3)
     morning(client)

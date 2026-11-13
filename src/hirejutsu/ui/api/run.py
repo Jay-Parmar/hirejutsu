@@ -13,6 +13,7 @@ from ...commands.report import todays_part
 from ...config import Config
 from ...daily import pick_today
 from ...direct import add_companies
+from ...errors import HirejutsuError
 from ...followups import count
 from ...models import Job
 from ...notify import SENDERS, alert_message, channel_settings, picks_message, send_all
@@ -87,8 +88,13 @@ def watch(app: App, task: Task, notify: bool) -> dict:
     profile = load_profile(app.config)
     formats = report_settings(app.config)["formats"]
     watched = alerts.load_settings(app.config)["sources"]
-    results = fetch(app, task, [source for source in load_sources(app.config, app.client) if source.name in watched])
+    found = [source for source in load_sources(app.config, app.client) if source.name in watched]
+    if not found:
+        raise HirejutsuError("Nothing to watch: none of the sources in alerts.sources is on. See 'hirejutsu sources'.")
+    results = fetch(app, task, found)
     seen = fetched(app, results)
+    if all(result.error for result in results):
+        return outcome("No source could be fetched.", **seen)
     task.say("Looking for new matches")
     # The jobs this fetch saw for the first time get a first_seen after now.
     matches = alerts.pick_alerts(app.store, app.config, profile, now, since=now)
