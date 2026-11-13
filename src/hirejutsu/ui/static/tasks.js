@@ -45,10 +45,18 @@ export function running() {
 function update(next, ended = false) {
   if (older(next)) return;
   ended = ended || Boolean(task && task.id === next.id && task.running && !next.running);
+  const changed = ended || !same(next);
   task = next;
   clearTimeout(timer);
   if (running()) timer = setTimeout(check, EVERY);
-  for (const listen of listeners) listen(task, ended);
+  // A screen shows a task again only when there is more to show, so what you opened on it stays open.
+  if (changed) for (const listen of listeners) listen(task, ended);
+}
+
+// True for an answer about the task as last seen, with no step more.
+function same(next) {
+  return Boolean(task && next && next.id === task.id && next.running === task.running
+    && next.lines.length === task.lines.length);
 }
 
 // True for an answer that came after a later one: about an earlier task, or about this one before it ended

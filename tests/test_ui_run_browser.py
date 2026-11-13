@@ -228,6 +228,18 @@ def test_run_now_shows_each_step_as_it_goes(page):
     ]
 
 
+def test_the_steps_you_opened_stay_open_when_you_come_back_to_the_window(page):
+    show_run(page)
+    page.get_by_role("button", name="Pick again without fetching").click()
+    expect(page.locator(".task .sub")).to_have_text(re.compile(r"^Done at"))
+    page.locator(".task").get_by_text("Steps").click()
+    expect(page.locator(".task .lines")).to_be_visible()
+    page.evaluate("window.dispatchEvent(new Event('focus'))")
+    # The window looks at the task again, which has not changed.
+    page.wait_for_timeout(500)
+    expect(page.locator(".task .lines")).to_be_visible()
+
+
 def test_a_task_goes_on_when_you_leave_the_screen_and_the_buttons_wait_for_it(page, client):
     work, ready, go = held("Fetching from 2 sources")
     show_run(page)
