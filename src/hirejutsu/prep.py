@@ -1,0 +1,42 @@
+"""Interview prep packs: what a job asks, what shows you have it and what to get ready, from what is saved."""
+
+from dataclasses import dataclass, field
+
+from . import tailor
+from .bank import Bank, Bullet, Role
+from .resume import spellings
+
+
+@dataclass
+class Evidence:
+    """A skill the job asks for, the part of the post it is in, and what shows you have it."""
+
+    skill: str
+    part: str
+    # Your bullets that show the skill, each with the job or project it is under.
+    bullets: list[tuple[str, str]] = field(default_factory=list)
+
+
+def evidence(asked: list[tuple[str, str]], bank: Bank) -> list[Evidence]:
+    """Each skill the job asks for, with its part as fit.job_skills gives them, and your bullets that show it."""
+    found = []
+    for skill, part in asked:
+        spelled = spellings(skill)
+        bullets = [(bullet.text, where) for bullet, where in _bullets(bank) if tailor.shows(_text(bullet), spelled)]
+        found.append(Evidence(skill, part, bullets))
+    return found
+
+
+def _bullets(bank: Bank) -> list[tuple[Bullet, str]]:
+    """Every bullet of your jobs, newest job first, then of your projects, each with where it is from."""
+    found = [(bullet, _role(role)) for role in tailor.by_date(bank.work) for bullet in role.bullets]
+    return found + [(bullet, project.name) for project in bank.projects for bullet in project.bullets]
+
+
+def _role(role: Role) -> str:
+    return f"{role.title} at {role.company}" if role.company else role.title
+
+
+def _text(bullet: Bullet) -> str:
+    """A bullet's text and tags, to match against a skill. Tags are never shown."""
+    return " ".join([bullet.text, *bullet.tags])
