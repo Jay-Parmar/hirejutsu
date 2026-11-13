@@ -849,6 +849,15 @@ kbd {
   margin-top: 8px;
 }
 
+.outcome p {
+  overflow-wrap: anywhere;
+}
+
+/* The sources keep a width their notes can be read at, and scroll sideways in a narrow window. */
+.outcome .sources table {
+  min-width: 36rem;
+}
+
 .task .failed {
   margin: 8px 0 0;
   color: var(--danger);

@@ -67,11 +67,14 @@ function folded(steps) {
 function outcome(result) {
   const today = h("p", { class: "more" }, h("a", { href: "#/today" }, "See them on Today"));
   const fetched = result.sources && result.sources.length > 0;
-  return [
+  const sources = h("div", { class: "sources" }, table(SOURCES, result.sources || []));
+  return h(
+    "div",
+    { class: "outcome" },
     result.picks.length > 0 && card("New picks", table(PICKS, result.picks), today),
-    fetched && card("Sources", table(SOURCES, result.sources), ...fetchNotes(result)),
+    fetched && card("Sources", sources, ...fetchNotes(result)),
     notes(result),
-  ];
+  );
 }
 
 // The sites being left alone after asking to slow down, and the postings taken down since the last fetch.

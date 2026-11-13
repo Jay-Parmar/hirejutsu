@@ -292,6 +292,17 @@ def test_a_run_shows_how_each_source_did(page, monkeypatch):
     ]
 
 
+def test_in_a_narrow_window_the_sources_keep_their_columns_and_scroll_sideways(page, monkeypatch):
+    monkeypatch.setattr(sources, "SOURCES", {"demo": Demo, "broken": Broken})
+    page.set_viewport_size({"width": 430, "height": 800})
+    show_run(page)
+    page.get_by_role("button", name="Run now").click()
+    found = card(page, "Sources")
+    expect(found.locator("tbody tr")).to_have_count(2)
+    frame = found.locator(".table").bounding_box()
+    assert frame["width"] <= 430 and found.locator("table").bounding_box()["width"] > frame["width"]
+
+
 def test_a_run_says_what_it_saved(page, home):
     show_run(page)
     page.get_by_role("button", name="Run now").click()
