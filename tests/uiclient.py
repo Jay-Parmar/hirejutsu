@@ -44,8 +44,8 @@ class AppClient:
         return f"127.0.0.1:{self.server.port}"
 
     def headers(self, method: str) -> dict:
-        """The headers the app window sends."""
-        found = {"Host": self.host}
+        """The headers the app window sends, with its session cookie."""
+        found = {"Host": self.host, "Cookie": f"{self.server.cookie}={self.server.token}"}
         if method == "POST":
             found["Content-Type"] = "application/json"
         return found

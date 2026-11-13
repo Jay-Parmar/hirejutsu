@@ -2,6 +2,8 @@
 
 import json
 import logging
+import secrets
+from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
@@ -15,6 +17,7 @@ log = logging.getLogger(__name__)
 HOST = "127.0.0.1"
 # The largest body a request may send, in bytes.
 MAX_BODY = 1_000_000
+SIGN_IN = "Open the app with hirejutsu ui"
 
 
 class Forbidden(ApiError):
@@ -26,7 +29,7 @@ class TooBig(ApiError):
 
 
 class Server(ThreadingHTTPServer):
-    """The app's server, which only listens on this computer."""
+    """The app's server, which only listens on this computer, and the session token of this start."""
 
     daemon_threads = True
 
@@ -34,10 +37,21 @@ class Server(ThreadingHTTPServer):
         super().__init__((HOST, port), Handler)
         self.home = home
         self.routes = routes or ROUTES
+        self.token = secrets.token_urlsafe(32)
 
     @property
     def port(self) -> int:
         return self.server_address[1]
+
+    @property
+    def start_url(self) -> str:
+        """The address the app window opens once, with the token that signs it in."""
+        return f"http://{HOST}:{self.port}/?token={self.token}"
+
+    @property
+    def cookie(self) -> str:
+        # Cookies are shared by every port of a host, so the name keeps one server's cookie from another's.
+        return f"hirejutsu_{self.port}"
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -52,10 +66,13 @@ class Handler(BaseHTTPRequestHandler):
             body = self.read_body() if method == "POST" else b""
             self.check_host()
             url = urlsplit(self.path)
+            query = dict(parse_qsl(url.query))
+            if method == "GET" and url.path == "/" and "token" in query:
+                return self.sign_in(query["token"])
+            self.check_cookie()
             handler, values = self.server.routes.find(method, url.path)
             data = json_object(body) if method == "POST" else {}
-            request = Request(App(self.server.home), values, dict(parse_qsl(url.query)), data, self.server)
-            self.send_json(200, handler(request))
+            self.send_json(200, handler(Request(App(self.server.home), values, query, data, self.server)))
         except ApiError as exc:
             self.send_json(exc.status, {"error": str(exc)})
         except HirejutsuError as exc:
@@ -65,6 +82,27 @@ class Handler(BaseHTTPRequestHandler):
         """Refuse requests for any other host, which a site could send through DNS rebinding."""
         if self.headers.get("Host") not in (f"{HOST}:{self.server.port}", f"localhost:{self.server.port}"):
             raise Forbidden("Wrong host")
+
+    def sign_in(self, token: str) -> None:
+        """Keep the token from the start URL in a cookie that pages of other sites can't send or read."""
+        if not same(token, self.server.token):
+            raise Forbidden(SIGN_IN)
+        self.send_response(303)
+        self.send_header("Location", "/")
+        self.send_header("Set-Cookie", f"{self.server.cookie}={self.server.token}; HttpOnly; SameSite=Strict; Path=/")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def check_cookie(self) -> None:
+        """Refuse requests without the cookie of this start, which only the app window has."""
+        cookies = SimpleCookie()
+        try:
+            cookies.load(self.headers.get("Cookie", ""))
+        except CookieError:
+            pass
+        sent = cookies.get(self.server.cookie)
+        if sent is None or not same(sent.value, self.server.token):
+            raise Forbidden(SIGN_IN)
 
     def read_body(self) -> bytes:
         """The whole body, read before answering so the connection closes cleanly whatever the answer is."""
@@ -89,6 +127,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def log_message(self, format: str, *args) -> None:
         log.debug(format, *args)
+
+
+def same(sent: str, token: str) -> bool:
+    """True when sent is the token, compared in constant time so the time taken gives nothing away."""
+    return secrets.compare_digest(sent.encode(), token.encode())
 
 
 def json_object(body: bytes) -> dict:
