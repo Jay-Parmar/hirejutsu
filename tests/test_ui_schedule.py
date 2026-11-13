@@ -93,3 +93,38 @@ def test_a_preview_takes_the_defaults_of_schedule(client):
 def test_a_preview_of_settings_that_are_no_good_says_why(client, query, error):
     response = client.send("GET", f"/api/schedule/{query}")
     assert (response.status, response.json) == (400, {"error": error})
+
+
+def test_the_daily_run_is_scheduled_as_install_does(client, run):
+    answer = client.post("/api/schedule/daily", {"time": "07:30", "weekdays": True, "wake": True})
+    assert answer == {"message": "hirejutsu will run every weekday at 07:30."}
+    assert run.calls[-1][:4] == ["schtasks", "/Create", "/TN", "hirejutsu"]
+    xml = run.task_file.decode("utf-16")
+    assert "T07:30:00</StartBoundary>" in xml and "<Friday />" in xml and "<WakeToRun>true</WakeToRun>" in xml
+
+
+def test_scheduling_that_fails_says_why(client, run):
+    run.replies["schtasks /Create"] = (1, "", "ERROR: Access is denied.\n")
+    response = client.send("POST", "/api/schedule/daily", {"time": "07:30"})
+    assert (response.status, response.json) == (400, {"error": "schtasks /Create failed: ERROR: Access is denied."})
+
+
+def test_settings_that_are_no_good_schedule_nothing(client, run):
+    for body in ({"time": "7.30"}, {"time": 730}, {"weekdays": "yes"}, {"wake": 1}):
+        assert client.send("POST", "/api/schedule/daily", body).status == 400
+    assert client.send("GET", "/api/schedule/daily").status == 405
+    assert run.calls == []
+
+
+def test_removing_the_daily_run_leaves_the_watch(client, run):
+    assert client.post("/api/schedule/daily/remove") == {"message": "Removed the daily run."}
+    assert [call[:4] for call in run.calls] == [
+        ["schtasks", "/Query", "/TN", "hirejutsu"], ["schtasks", "/Delete", "/TN", "hirejutsu"],
+    ]
+
+
+def test_removing_a_daily_run_that_is_not_there_says_so(client, run):
+    run.replies["schtasks /Query"] = MISSING
+    assert client.post("/api/schedule/daily/remove") == {
+        "message": "The daily run is not scheduled, nothing to remove.",
+    }

@@ -31,6 +31,21 @@ def watch_preview(request: Request) -> dict:
     return {"preview": schedule.watch_preview(request.app.home, *watch(request.query))}
 
 
+@route("POST", "/api/schedule/daily")
+def install_daily(request: Request) -> dict:
+    """Run hirejutsu by itself from now on, as schedule install does, in place of an earlier daily run."""
+    at, weekdays, wake = daily(request.body)
+    schedule.install(request.app.home, at, weekdays, wake)
+    return {"message": f"hirejutsu will run every {'weekday' if weekdays else 'day'} at {at:%H:%M}."}
+
+
+@route("POST", "/api/schedule/daily/remove")
+def remove_daily(request: Request) -> dict:
+    """Stop the daily run. The watch stays as it is."""
+    removed = schedule.remove()
+    return {"message": "Removed the daily run." if removed else "The daily run is not scheduled, nothing to remove."}
+
+
 def daily(values: dict) -> tuple[time, bool, bool]:
     """The time, weekdays and wake of the daily run asked for, with the defaults of schedule install."""
     return time_of(values, "time", "09:00"), yes(values, "weekdays"), yes(values, "wake")
