@@ -78,8 +78,10 @@ def test_the_hints_come_from_the_starter_config(client):
     hints = comments(template())
     assert found["ranking.top"]["hint"] == hints["ranking.top"] == "How many jobs to pick each day."
     assert found["notify.email.security"]["hint"] == hints["notify.email.security"]
-    # Unless a field has a shorter one of its own.
+    # Unless a field has a shorter one of its own, or one that names the boxes of the screen, not config keys.
     assert found["ranking.remote_from"]["hint"].startswith("Places that include you, like India, APAC, Asia.")
+    assert found["ranking.prefer_remote"]["hint"].startswith("When remote is one of your places,")
+    assert found["ranking.salary_currency"]["hint"].startswith("Currency of the lowest salary,")
 
 
 def test_without_a_config_the_settings_are_those_of_the_starter_config(tmp_path):
