@@ -2,6 +2,7 @@
 // whom you asked or wrote to.
 import { get, post } from "../api.js";
 import { ask, badge, button, card, copyable, draft, empty, fill, h, head, linkify, outside, toast } from "../parts.js";
+import { follow, running, start } from "../tasks.js";
 
 // The parts of the screen: its key in the address, the name of its button, the route of its data and what shows it.
 const PARTS = [
@@ -10,12 +11,21 @@ const PARTS = [
 ];
 
 export async function show(root, { query }) {
-  const screen = { root, part: PARTS.find((part) => part.key === query.get("show")) || PARTS[0], asked: 0 };
+  // The part that shows, the number of the last load asked for and the button that starts a search.
+  const screen = { root, part: PARTS.find((part) => part.key === query.get("show")) || PARTS[0], asked: 0, look: null };
   await load(screen);
-  // People you noted elsewhere, like with hirejutsu referrals asked, show when you come back to the window.
+  // What a search found and people you noted elsewhere, like with hirejutsu referrals asked, show when the search
+  // ends and when you come back to the window.
   const refresh = () => load(screen);
   window.addEventListener("focus", refresh);
-  return () => window.removeEventListener("focus", refresh);
+  // One task runs at a time, so the button that starts a search waits while one does.
+  const stop = follow((task) => {
+    if (screen.look) screen.look.disabled = Boolean(task && task.running);
+  });
+  return () => {
+    window.removeEventListener("focus", refresh);
+    stop();
+  };
 }
 
 // Show the part chosen. Only the answer to the last thing asked for counts, as an earlier one can come later.
@@ -24,7 +34,9 @@ async function load(screen) {
   const mine = ++screen.asked;
   const data = await get(part.path);
   if (mine !== screen.asked) return;
-  fill(screen.root, head("People", data.date, data.count), switcher(screen), part.show(data, () => load(screen)));
+  screen.look = null;
+  const shown = part.show(data, () => load(screen), screen);
+  fill(screen.root, head("People", data.date, data.count), switcher(screen), shown);
 }
 
 // The buttons that choose the part to show. The address keeps the choice, so Back comes back to it.
@@ -55,18 +67,25 @@ function referrals(data, load) {
 }
 
 // The picks worth an email, each with who to write to and the email, then those you wrote about.
-function recruiters(data, load) {
+function recruiters(data, load, screen) {
   if (!data.drafts.length && !data.emailed.length) {
     return data.left_out ? empty("No picks to write about", data.left_out) : noPicks("Who to write to shows here.");
   }
   const emailed = data.emailed.map((each) => h("li", {}, title(each), `: ${each.to}`));
   return [
+    data.drafts.length > 0 && looker(screen, "Find recruiters", "/api/outreach/find", data.finding, data.looked),
     data.problem && h("p", { class: "intro" }, data.problem),
     data.left_out && h("p", { class: "intro" }, data.left_out),
     data.unsigned && unsigned(),
     data.drafts.map((each) => card(title(each), whom(each), email(each, load))),
     emailed.length > 0 && card("Emailed already", h("ul", {}, emailed)),
   ];
+}
+
+// A button that starts a search in the background, then what it does and when it last ran today.
+function looker(screen, name, path, about, ran) {
+  screen.look = button(name, () => start(path), { kind: "primary", disabled: running() });
+  return h("div", { class: "looker" }, screen.look, h("p", {}, about, ran && ` Last done at ${ran}.`));
 }
 
 function noPicks(more) {

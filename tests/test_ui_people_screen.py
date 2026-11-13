@@ -1,5 +1,8 @@
 """The People screen in a real browser, on a test data folder. Skipped without Playwright or Microsoft Edge."""
 
+import re
+import threading
+import time
 from datetime import datetime, timezone
 
 import pytest
@@ -54,6 +57,10 @@ def home(tmp_path):
 def client(home):
     with AppClient(home) as client:
         yield client
+        # No task may outlive the fakes.
+        task, deadline = client.server.tasks.last, time.monotonic() + 15
+        while task and task.running and time.monotonic() < deadline:
+            time.sleep(0.02)
 
 
 @pytest.fixture(autouse=True)
@@ -274,6 +281,38 @@ def test_picks_from_job_boards_get_no_email(page, home):
     expect(page.locator(".intro")).to_have_text("Left out 1 of 4 picks because they come from job boards. Add their "
                                                 "sources to outreach.sources to write about them too.")
     expect(page.locator(".card h2")).to_have_count(3)
+
+
+def test_find_recruiters_looks_in_the_background_and_shows_what_it_found(page, web):
+    web.routes["https://razorpay.com/careers"] = "Write to talent@razorpay.com"
+    show_recruiters(page)
+    expect(page.locator(".looker p")).to_have_text("Reads the site of each company for hiring addresses like careers@.")
+    page.get_by_role("button", name="Find recruiters").click()
+    expect(page.locator(".toast span")).to_have_text("Find recruiters: Found who to write to for 1 of 3 picks.")
+    razorpay = card(page, "#1 Backend Engineer at Razorpay")
+    expect(razorpay.locator(".contacts .copyable")).to_have_text(["jobs@razorpay.com", "talent@razorpay.com"])
+    expect(card(page, "#2 Software Engineer at Microsoft").locator(".none")).to_have_text("Nobody found.")
+    expect(page.locator(".looker p")).to_have_text(re.compile(r"careers@\. Last done at \d\d:\d\d\.$"))
+    assert {url for _, url, _, _ in web.calls} == {"https://razorpay.com/", "https://razorpay.com/careers",
+                                                   "https://razorpay.com/jobs", "https://razorpay.com/contact"}
+
+
+def test_find_recruiters_waits_while_a_task_runs(page, client):
+    ready, go = threading.Event(), threading.Event()
+
+    def work(app, task):
+        task.say("Fetching from 2 sources")
+        ready.set()
+        go.wait(10)
+        return {"summary": "Added 3 picks."}
+
+    show_recruiters(page)
+    client.server.tasks.start("Run now", work)
+    ready.wait(10)
+    page.evaluate("window.dispatchEvent(new Event('focus'))")
+    expect(page.get_by_role("button", name="Find recruiters")).to_be_disabled()
+    go.set()
+    expect(page.get_by_role("button", name="Find recruiters")).to_be_enabled()
 
 
 def test_in_a_narrow_window_nothing_goes_past_its_edge(page):
