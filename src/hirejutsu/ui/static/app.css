@@ -1341,3 +1341,40 @@ button.file:hover {
   color: var(--muted);
   font-size: var(--text-sm);
 }
+
+/* The buttons that choose which part of People shows, and who to write to at a pick. */
+
+.switch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 16px;
+}
+
+.card .contacts {
+  padding: 0;
+  list-style: none;
+}
+
+.contacts li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  padding: 2px 0;
+}
+
+.contacts .found {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.badge.stated,
+.badge.site {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.card .find {
+  color: var(--muted);
+}

@@ -86,9 +86,10 @@ export function empty(title, ...lines) {
 }
 
 // Asks before something is done, in a dialog of the app's own. It gives true, or false when you cancel.
-// With field, the label of a box to type in, it gives the text typed, or null when you cancel.
-export function ask({ title, text = "", confirm = "OK", field = "" }) {
-  const box = field && h("input", { type: "text", autocomplete: "off" });
+// With field, the label of a box to type in, it gives the text typed, or null when you cancel. The box starts
+// with value in it.
+export function ask({ title, text = "", confirm = "OK", field = "", value = "" }) {
+  const box = field && h("input", { type: "text", autocomplete: "off", value });
   const buttons = h(
     "div",
     { class: "buttons" },

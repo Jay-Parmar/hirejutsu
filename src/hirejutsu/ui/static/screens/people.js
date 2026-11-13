@@ -1,22 +1,48 @@
-// People: who you know at the day's picks, with a message to copy asking each to refer you, and noting whom you
-// asked.
+// People: who you know at the day's picks and who to write to there, with a message to copy for each, and noting
+// whom you asked or wrote to.
 import { get, post } from "../api.js";
-import { button, card, draft, empty, fill, h, head, outside, toast } from "../parts.js";
+import { ask, badge, button, card, copyable, draft, empty, fill, h, head, linkify, outside, toast } from "../parts.js";
 
-export async function show(root) {
-  const load = async () => {
-    const data = await get("/api/referrals");
-    fill(root, head("People", data.date, data.count), referrals(data, load));
-  };
-  await load();
+// The parts of the screen: its key in the address, the name of its button, the route of its data and what shows it.
+const PARTS = [
+  { key: "referrals", name: "Referrals", path: "/api/referrals", show: referrals },
+  { key: "recruiters", name: "Recruiter emails", path: "/api/outreach", show: recruiters },
+];
+
+export async function show(root, { query }) {
+  const screen = { root, part: PARTS.find((part) => part.key === query.get("show")) || PARTS[0], asked: 0 };
+  await load(screen);
   // People you noted elsewhere, like with hirejutsu referrals asked, show when you come back to the window.
-  window.addEventListener("focus", load);
-  return () => window.removeEventListener("focus", load);
+  const refresh = () => load(screen);
+  window.addEventListener("focus", refresh);
+  return () => window.removeEventListener("focus", refresh);
+}
+
+// Show the part chosen. Only the answer to the last thing asked for counts, as an earlier one can come later.
+async function load(screen) {
+  const part = screen.part;
+  const mine = ++screen.asked;
+  const data = await get(part.path);
+  if (mine !== screen.asked) return;
+  fill(screen.root, head("People", data.date, data.count), switcher(screen), part.show(data, () => load(screen)));
+}
+
+// The buttons that choose the part to show. The address keeps the choice, so Back comes back to it.
+function switcher(screen) {
+  const buttons = PARTS.map((part) => {
+    const choose = () => {
+      screen.part = part;
+      history.replaceState(null, "", part === PARTS[0] ? "#/people" : `#/people?show=${part.key}`);
+      load(screen);
+    };
+    return button(part.name, choose, { pressed: part === screen.part });
+  });
+  return h("div", { class: "switch", role: "group", "aria-label": "Show" }, buttons);
 }
 
 // The picks where you know someone, each with a message to everyone you have not asked yet, then the others.
 function referrals(data, load) {
-  if (!data.picks.length) return noPicks();
+  if (!data.picks.length) return noPicks("Who you know at their companies shows here.");
   const known = data.picks.filter((pick) => pick.asks.length || pick.asked.length);
   const nobody = data.picks.filter((pick) => !pick.asks.length && !pick.asked.length);
   return [
@@ -28,10 +54,24 @@ function referrals(data, load) {
   ];
 }
 
-function noPicks() {
+// The picks worth an email, each with who to write to and the email, then those you wrote about.
+function recruiters(data, load) {
+  if (!data.drafts.length && !data.emailed.length) {
+    return data.left_out ? empty("No picks to write about", data.left_out) : noPicks("Who to write to shows here.");
+  }
+  const emailed = data.emailed.map((each) => h("li", {}, title(each), `: ${each.to}`));
+  return [
+    data.problem && h("p", { class: "intro" }, data.problem),
+    data.left_out && h("p", { class: "intro" }, data.left_out),
+    data.unsigned && unsigned(),
+    data.drafts.map((each) => card(title(each), whom(each), email(each, load))),
+    emailed.length > 0 && card("Emailed already", h("ul", {}, emailed)),
+  ];
+}
+
+function noPicks(more) {
   const run = h("a", { href: "#/run" }, "go to Run");
-  return empty("No picks for today yet", h("p", {}, "To get today's picks, ", run, " and click Run now."),
-    "Who you know at their companies shows here.");
+  return empty("No picks for today yet", h("p", {}, "To get today's picks, ", run, " and click Run now."), more);
 }
 
 // The messages are signed with the name in Your details.
@@ -76,6 +116,53 @@ async function noteAsked(pick, each, done, load) {
   }
   await load();
   toast(`Noted that you asked ${each.name} for a referral`);
+}
+
+// Who to write to, surest first: each address, which a click copies, how sure it is and where it was found. Then the
+// recruiters a search found, and searches to find someone yourself.
+function whom(each) {
+  const known = each.contacts.map((group) => {
+    const where = h("span", { class: "found" }, linkify(group.found));
+    return h("li", {}, group.addresses.map((address) => copyable(address)), badge(group.sure), where);
+  });
+  const nobody = h("p", { class: "none" }, each.looked ? "Nobody found." : "Nobody found yet.");
+  const people = each.people.map((recruiter, index) => {
+    const name = recruiter.link === "#" ? recruiter.name : outside(recruiter.link, recruiter.name);
+    return [index > 0 && "; ", name, `, ${recruiter.role}`];
+  });
+  const searches = each.searches.map((search, index) => [index > 0 && " | ", outside(search.url, search.label)]);
+  return [
+    h("h3", {}, "Who to write to"),
+    known.length > 0 ? h("ul", { class: "contacts" }, known) : nobody,
+    people.length > 0 && h("p", {}, "Recruiters found: ", people),
+    h("p", { class: "find" }, "Find someone yourself: ", searches),
+  ];
+}
+
+function email(each, load) {
+  const sent = button("Sent", () => noteSent(each, sent, load));
+  return [h("h3", {}, "Email"), draft(each, "email", sent)];
+}
+
+// Note whom you wrote to about a pick, which then gets no email again. The surest address is filled in.
+async function noteSent(each, sent, load) {
+  const addresses = await ask({
+    title: `Mark the email about #${each.number} as sent?`,
+    text: `${each.title} at ${each.company}`,
+    field: "Addresses you wrote to",
+    value: each.to,
+    confirm: "Mark sent",
+  });
+  if (addresses === null) return;
+  sent.disabled = true;
+  let noted;
+  try {
+    noted = await post(`/api/outreach/${each.id}/sent`, { addresses });
+  } finally {
+    sent.disabled = false;
+  }
+  await load();
+  toast(`Noted that you emailed ${noted.to}`);
 }
 
 // Names as they are listed in a sentence, like "#2 Globex, #3 Initech and #4 Hooli".

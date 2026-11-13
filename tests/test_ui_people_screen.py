@@ -3,8 +3,9 @@
 from datetime import datetime, timezone
 
 import pytest
-from fakes import fixture
+from fakes import FakeClient, fixture
 
+from hirejutsu.app import App
 from hirejutsu.models import Job, Match
 from hirejutsu.store import Store
 from hirejutsu.ui.api import shell
@@ -37,7 +38,8 @@ def home(tmp_path):
     (tmp_path / "applicant.yaml").write_text("first_name: Asha\nlast_name: Rao\n", encoding="utf-8")
     (tmp_path / "Connections.csv").write_text(fixture("linkedin_connections.csv"), encoding="utf-8")
     jobs = [
-        Job("greenhouse", "1", "Backend Engineer", "Razorpay", "https://razorpay.com/jobs/1"),
+        Job("greenhouse", "1", "Backend Engineer", "Razorpay", "https://razorpay.com/jobs/1",
+            description="Write to jobs@razorpay.com"),
         Job("lever", "2", "Software Engineer", "Microsoft", "https://jobs.lever.co/microsoft/2"),
         Job("lever", "3", "Platform Engineer", "Initech", "https://jobs.lever.co/initech/3"),
     ]
@@ -52,6 +54,14 @@ def home(tmp_path):
 def client(home):
     with AppClient(home) as client:
         yield client
+
+
+@pytest.fixture(autouse=True)
+def web(monkeypatch):
+    """The sites the app would read, answered by a fake, so no test reaches the internet."""
+    fake = FakeClient()
+    monkeypatch.setattr(App, "client", property(lambda app: fake))
+    return fake
 
 
 @pytest.fixture(autouse=True)
@@ -88,6 +98,10 @@ def page(browser, client, problems):
 
 def texts(page, selector: str) -> list[str]:
     return [text.strip() for text in page.locator(selector).all_inner_texts()]
+
+
+def card(page, title: str):
+    return page.locator(".card").filter(has=page.get_by_role("heading", name=title, exact=True))
 
 
 def person(page, name: str):
@@ -183,7 +197,88 @@ def test_follow_ups_lead_to_the_messages_on_people(page):
     expect(page.locator(".person")).to_have_count(2)
 
 
+def show_recruiters(page):
+    page.get_by_role("button", name="Recruiter emails").click()
+    expect(page.get_by_role("button", name="Recruiter emails")).to_have_attribute("aria-pressed", "true")
+    expect(page.locator(".card h3").first).to_have_text("Who to write to")
+
+
+def test_recruiter_emails_show_who_to_write_to_at_each_pick_with_the_email(page):
+    show_recruiters(page)
+    assert page.url.endswith("#/people?show=recruiters")
+    assert page.get_by_role("button", name="Referrals").get_attribute("aria-pressed") == "false"
+    expect(page.locator(".card h2")).to_have_text(["#1 Backend Engineer at Razorpay",
+                                                   "#2 Software Engineer at Microsoft",
+                                                   "#3 Platform Engineer at Initech"])
+    expect(page.locator(".head .sub span").last).to_have_text("3 emails to write")
+    razorpay = card(page, "#1 Backend Engineer at Razorpay")
+    assert texts(razorpay, ".contacts .copyable") == ["jobs@razorpay.com"]
+    assert (texts(razorpay, ".contacts .badge"), texts(razorpay, ".contacts .found")) == (["stated"], ["job post"])
+    assert texts(razorpay, ".find a") == ["Web search", "LinkedIn people search"]
+    assert texts(razorpay, ".draft dd") == ["jobs@razorpay.com", "Backend Engineer role at Razorpay"]
+    expect(card(page, "#2 Software Engineer at Microsoft").locator(".none")).to_have_text("Nobody found yet.")
+
+
+def test_the_email_and_each_address_are_copied_with_a_click(page):
+    show_recruiters(page)
+    razorpay = card(page, "#1 Backend Engineer at Razorpay")
+    email = copied(page, razorpay.get_by_role("button", name="Copy email"))
+    assert email == razorpay.locator(".draft pre").inner_text()
+    assert email.startswith("Hi Razorpay team,\n\nI saw the Backend Engineer role at Razorpay")
+    address = razorpay.locator(".contacts").get_by_role("button", name="Copy jobs@razorpay.com")
+    assert copied(page, address) == "jobs@razorpay.com"
+
+
+def test_sent_asks_whom_you_wrote_to_and_notes_it(page, home):
+    show_recruiters(page)
+    card(page, "#1 Backend Engineer at Razorpay").get_by_role("button", name="Sent").click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog.locator("h2")).to_have_text("Mark the email about #1 as sent?")
+    expect(dialog.get_by_label("Addresses you wrote to")).to_have_value("jobs@razorpay.com")
+    dialog.get_by_label("Addresses you wrote to").fill("jobs@razorpay.com, neha@razorpay.com")
+    dialog.get_by_role("button", name="Mark sent").click()
+    expect(page.locator(".toast span")).to_have_text("Noted that you emailed jobs@razorpay.com, neha@razorpay.com")
+    expect(card(page, "Emailed already").locator("li")).to_have_text(
+        "#1 Backend Engineer at Razorpay: jobs@razorpay.com, neha@razorpay.com")
+    expect(page.locator(".head .sub span").last).to_have_text("2 emails to write")
+    assert notes(home, 1) == ["Emailed jobs@razorpay.com, neha@razorpay.com"]
+
+
+def test_sent_says_what_is_wrong_with_an_address(page, home, problems):
+    show_recruiters(page)
+    card(page, "#2 Software Engineer at Microsoft").get_by_role("button", name="Sent").click()
+    expect(page.get_by_label("Addresses you wrote to")).to_have_value("")
+    page.get_by_label("Addresses you wrote to").fill("Jane")
+    page.keyboard.press("Enter")
+    expect(page.locator(".toast.error span")).to_have_text("Jane is not an email address")
+    assert notes(home, 2) == []
+    # The browser notes the answer 400 itself.
+    problems.clear()
+
+
+def test_back_comes_back_to_the_recruiter_emails(page):
+    show_recruiters(page)
+    page.get_by_role("link", name="Software Engineer").click()
+    expect(page.locator("h1")).to_have_text("Software Engineer")
+    page.get_by_role("link", name="Back").click()
+    expect(page.get_by_role("button", name="Recruiter emails")).to_have_attribute("aria-pressed", "true")
+    expect(page.locator(".card h3").first).to_have_text("Who to write to")
+
+
+def test_picks_from_job_boards_get_no_email(page, home):
+    with Store(home / "hirejutsu.db") as store:
+        store.upsert_jobs([Job("remoteok", "4", "Python Developer", "Hooli", "https://remoteok.com/remote-jobs/4")],
+                          datetime.now(timezone.utc))
+        store.record_picks(datetime.now().astimezone().date(), [Match(store.get_job(4), 0.4, [])])
+    show_recruiters(page)
+    expect(page.locator(".intro")).to_have_text("Left out 1 of 4 picks because they come from job boards. Add their "
+                                                "sources to outreach.sources to write about them too.")
+    expect(page.locator(".card h2")).to_have_count(3)
+
+
 def test_in_a_narrow_window_nothing_goes_past_its_edge(page):
     page.set_viewport_size({"width": 430, "height": 800})
     expect(page.locator(".person")).to_have_count(2)
+    assert page.locator("main").evaluate("element => element.scrollWidth <= element.clientWidth")
+    show_recruiters(page)
     assert page.locator("main").evaluate("element => element.scrollWidth <= element.clientWidth")
