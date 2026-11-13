@@ -54,12 +54,19 @@ def stories(found: list[Evidence]) -> list[tuple[str, str]]:
     """The skills to prepare a short story for, each with the bullet or resume line to build it on.
 
     Skills your bullets show come first, required ones before the rest and then those with more bullets. Skills
-    only your resume shows fill up to FEWEST_STORIES.
+    only your resume shows fill up to FEWEST_STORIES. Each story is built on a bullet that no story before it
+    uses, when the skill has one.
     """
     strong = sorted((item for item in found if item.bullets),
                     key=lambda item: (PART_WEIGHTS[item.part], len(item.bullets)), reverse=True)[:MOST_STORIES]
     weak = [item for item in found if item.line][:max(0, FEWEST_STORIES - len(strong))]
-    return [(item.skill, item.bullets[0][0] if item.bullets else item.line) for item in strong + weak]
+    picked, used = [], set()
+    for item in strong + weak:
+        lines = [text for text, _ in item.bullets] or [item.line]
+        line = next((text for text in lines if text not in used), lines[0])
+        used.add(line)
+        picked.append((item.skill, line))
+    return picked
 
 
 def _bullets(bank: Bank) -> list[tuple[Bullet, str]]:

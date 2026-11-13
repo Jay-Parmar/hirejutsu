@@ -97,3 +97,11 @@ def test_skills_only_your_resume_shows_make_up_three_stories():
     assert stories(found) == [("Python", "Built APIs in Python."), ("Go", "Skills: Python, Go"),
                               ("Docker", "Used Docker daily")]
     assert stories([Evidence("Go", "required")]) == []
+
+
+def test_each_story_is_built_on_a_bullet_no_other_story_uses_when_it_can_be():
+    payments = "Built payment APIs in Python and Django."
+    found = [Evidence("Python", "required", bullets(payments, "Wrote Python jobs.")),
+             Evidence("Django", "required", bullets(payments)),
+             Evidence("REST", "other", bullets(payments, "Designed REST APIs."))]
+    assert stories(found) == [("Python", payments), ("Django", payments), ("REST", "Designed REST APIs.")]
