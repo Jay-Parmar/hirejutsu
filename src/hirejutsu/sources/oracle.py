@@ -37,8 +37,12 @@ def remote(item: dict, location: str) -> bool | None:
 
 @register
 class Oracle(AtsSource):
+    """Lists newest jobs first, 200 at a time. Reading stops at old jobs and after max_pages, so a job
+    missing from a fetch may still be open and the source is not complete."""
+
     name = "oracle"
     label = "Oracle Recruiting Cloud career pages"
+    defaults = {**AtsSource.defaults, "max_pages": 5}
 
     def search(self, board: Company, offset: int, limit: int = PAGE) -> dict:
         """A page of the board's jobs, newest first."""
@@ -49,7 +53,15 @@ class Oracle(AtsSource):
         return (data.get("items") or [{}])[0]
 
     def board_jobs(self, board: Company) -> list[Job]:
-        return [self.to_job(board, item) for item in self.search(board, 0).get("requisitionList") or []]
+        jobs = []
+        for _ in range(self.settings["max_pages"]):
+            found = self.search(board, len(jobs))
+            listed = [self.to_job(board, item) for item in found.get("requisitionList") or []]
+            jobs += listed
+            old = all(job.posted_at and job.posted_at < self.since for job in listed)
+            if old or len(jobs) >= (found.get("TotalJobsCount") or 0):
+                break
+        return jobs
 
     def to_job(self, board: Company, item: dict) -> Job:
         host, _ = parts(board)

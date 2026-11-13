@@ -1,4 +1,5 @@
-from datetime import datetime, timezone
+import re
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from fakes import FakeClient, fixture
@@ -19,6 +20,23 @@ def source(tmp_path, client, max_age_days=100000, **settings):
 
 def board_jobs(tmp_path, answer):
     return source(tmp_path, FakeClient({API: answer})).board_jobs(JPMC)
+
+
+def offset(params):
+    return int(re.search(r"offset=(\d+)", params["finder"])[1])
+
+
+def pages(posted: list[str], total: int):
+    """A fake job list of total jobs, where posted[n] is the PostedDate of every job on page n."""
+    item = fixture("oracle.json")["items"][0]["requisitionList"][0]
+
+    def answer(params):
+        start = offset(params)
+        ids = range(start, min(start + 200, total))
+        jobs = [{**item, "Id": str(n), "PostedDate": posted[start // 200]} for n in ids]
+        return {"items": [{"TotalJobsCount": total, "requisitionList": jobs}]}
+
+    return answer
 
 
 def test_jobs_are_mapped(tmp_path):
@@ -65,3 +83,30 @@ def test_remote_jobs_by_their_location_when_the_type_is_missing(tmp_path):
     data = fixture("oracle.json")
     data["items"][0]["requisitionList"][0].update(PrimaryLocation="Remote, United States")
     assert board_jobs(tmp_path, data)[0].remote is True
+
+
+def test_big_boards_are_read_a_page_at_a_time(tmp_path):
+    client = FakeClient({API: pages(["2026-11-13", "2026-11-12", "2026-11-11"], 450)})
+    jobs = source(tmp_path, client).board_jobs(JPMC)
+    assert [offset(call[2]) for call in client.calls] == [0, 200, 400]
+    assert len(jobs) == 450
+    assert jobs[-1].external_id == "jpmc.fa.oraclecloud.com:449"
+
+
+def test_paging_stops_at_old_jobs(tmp_path):
+    today = datetime.now(timezone.utc).date()
+    recent, old = str(today), str(today - timedelta(days=30))
+    client = FakeClient({API: pages([recent, old, old], 600)})
+    jobs = source(tmp_path, client, max_age_days=14).board_jobs(JPMC)
+    assert [offset(call[2]) for call in client.calls] == [0, 200]
+    assert len(jobs) == 400
+
+
+def test_paging_stops_after_max_pages(tmp_path):
+    client = FakeClient({API: pages(["2026-11-13"] * 10, 2000)})
+    assert len(source(tmp_path, client).board_jobs(JPMC)) == 1000
+    assert len(source(tmp_path, client, max_pages=2).board_jobs(JPMC)) == 400
+
+
+def test_big_boards_are_not_read_in_full():
+    assert not Oracle.complete
