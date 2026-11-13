@@ -42,6 +42,14 @@ export function card(title, ...children) {
   return h("section", { class: "card" }, h("h2", {}, title), children);
 }
 
+// A table. Each column is [title, cell], where cell(row) gives the text or element of a cell. A third part,
+// "number", lines the column up on the right.
+export function table(columns, rows) {
+  const titles = columns.map(([title, , kind]) => h("th", { class: kind, scope: "col" }, title));
+  const lines = rows.map((row) => h("tr", {}, columns.map(([, cell, kind]) => h("td", { class: kind }, cell(row)))));
+  return h("div", { class: "table" }, h("table", {}, h("thead", {}, h("tr", {}, titles)), h("tbody", {}, lines)));
+}
+
 // A small label for the status of a job.
 export function badge(status) {
   return h("span", { class: `badge ${status}` }, status);

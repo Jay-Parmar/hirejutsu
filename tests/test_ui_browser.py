@@ -24,6 +24,15 @@ Requirements:
 - Kubernetes
 
 More about us: https://acme.example/team."""
+CONFIG = """\
+resume: resume.txt
+profile:
+  titles: [Backend Engineer]
+  years: 5
+  locations: [remote, Pune, Bengaluru]
+ranking:
+  exclude_title_words: [platform]
+"""
 
 
 @pytest.fixture(scope="module")
@@ -55,6 +64,9 @@ def home(tmp_path):
             Match(store.get_job(2), 0.74, ["Apply on Globex's careers page: https://boards.greenhouse.io/globex."]),
             Match(store.get_job(3), 0.61, []),
         ])
+    (tmp_path / "resume.txt").write_text("Asha Rao\nBackend Engineer\n- Built Django services in Python\n",
+                                         encoding="utf-8")
+    (tmp_path / "config.yaml").write_text(CONFIG, encoding="utf-8")
     return tmp_path
 
 
@@ -392,6 +404,59 @@ def test_a_job_shows_its_history_and_notes_oldest_first(page, home):
     expect(page.locator(".description")).to_have_text("No description saved.")
     show_job(page, 3)
     expect(page.locator(".history")).to_have_count(0)
+
+
+def card(page, title: str):
+    return page.locator(".card").filter(has=page.get_by_role("heading", name=title, exact=True))
+
+
+def test_a_job_shows_how_it_scores_as_explain_does(page):
+    show_job(page, 1)
+    score = card(page, "Score")
+    expect(score.locator(".total")).to_have_text(re.compile(r"^0\.\d\d$"))
+    assert texts(score, "th") == ["Part", "Score", "Weight"]
+    assert texts(score, "td:first-child") == ["skills", "text", "title", "seniority", "freshness", "location"]
+    assert texts(score, "tbody tr:first-child td") == ["skills", "1.00", "0.35"]
+    checks = texts(score, ".checks li")
+    assert "exclude_title_words: passed" in checks and checks[-1] == "shortlist: passed"
+    assert "Title close to Backend Engineer" in texts(score, ".reasons li")
+    expect(score.locator(".failed")).to_have_count(0)
+
+
+def test_a_job_says_which_filter_it_fails(page):
+    show_job(page, 2)
+    failed = card(page, "Score").locator(".checks .failed")
+    expect(failed.first).to_have_text("exclude_title_words: failed, title has platform")
+
+
+def test_a_job_shows_how_your_resume_fits_as_fit_does(page):
+    show_job(page, 1)
+    fit = card(page, "Fit")
+    expect(fit.locator("p").first).to_have_text(re.compile(r"^Resume: resume\.txt, fit 0\.\d\d$"))
+    assert texts(fit, "h3") == ["Skills your resume shows", "The job asks for these and your resume doesn't show them"]
+    assert texts(fit, ".shown li")[:2] == ["Python: Built Django services in Python",
+                                           "Django: Built Django services in Python"]
+    assert texts(fit, ".missing li") == ["Kubernetes (required)", "AWS"]
+    assert texts(fit, "p")[1:] == ["Years: the job asks 4+, you have 5",
+                                   "Title: close to your target titles (Backend Engineer)"]
+
+
+def test_a_job_without_skills_says_so(page):
+    show_job(page, 3)
+    fit = card(page, "Fit")
+    expect(fit.locator("p").nth(1)).to_have_text("No skills found in the job.")
+    assert texts(fit, "h3") == []
+
+
+def test_a_job_that_cannot_be_scored_says_why_in_its_cards(page, home, problems):
+    (home / "resume.txt").unlink()
+    show_job(page, 1)
+    for title in ("Score", "Fit"):
+        expect(card(page, title).locator(".none")).to_have_text(re.compile(r"^Resume not found at .*resume\.txt"))
+    expect(page.locator(".toast")).to_have_count(0)
+    expect(page.locator(".details dt").first).to_have_text("ID")
+    # The browser notes the answer 400 itself.
+    problems.clear()
 
 
 def test_a_job_that_is_not_there_says_so(page, problems):

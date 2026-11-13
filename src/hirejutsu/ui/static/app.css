@@ -249,10 +249,84 @@ button:disabled {
   font-weight: 650;
 }
 
+.card h3 {
+  margin: 12px 0 4px;
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.card p {
+  margin: 0 0 4px;
+  font-size: var(--text-sm);
+}
+
 .card ul {
   margin: 0;
   padding-left: 1.1rem;
   font-size: var(--text-sm);
+}
+
+.table {
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+}
+
+th,
+td {
+  padding: 8px 12px;
+  text-align: left;
+  vertical-align: top;
+}
+
+th {
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+td {
+  border-top: 1px solid var(--line);
+}
+
+tbody tr:first-child td {
+  border-top: 0;
+}
+
+th.number,
+td.number {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+/* A table in a card has the card for its frame. */
+.card .table {
+  border: 0;
+  border-radius: 0;
+}
+
+.card th,
+.card td {
+  padding-top: 5px;
+  padding-bottom: 5px;
+}
+
+.card th:first-child,
+.card td:first-child {
+  padding-left: 0;
+}
+
+.card th:last-child,
+.card td:last-child {
+  padding-right: 0;
 }
 
 .badge {
@@ -594,10 +668,23 @@ kbd {
   font-variant-numeric: tabular-nums;
 }
 
-.none {
+.card .none {
   margin: 0;
   color: var(--muted);
-  font-size: var(--text-sm);
+}
+
+.total {
+  font-variant-numeric: tabular-nums;
+}
+
+.card .total {
+  margin: 0 0 4px;
+  font-size: var(--text-xl);
+  font-weight: 650;
+}
+
+.checks .failed {
+  color: var(--danger);
 }
 
 .description {
