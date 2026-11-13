@@ -2,8 +2,11 @@ from pathlib import Path
 
 from hirejutsu.bank import Bank, Bullet, Project, Role
 from hirejutsu.fit import Fit
+from hirejutsu.models import Job
 from hirejutsu.prep import Evidence, evidence
 
+JOB = Job("greenhouse", "1", "Backend Engineer", "Acme", "https://acme.com/jobs/1", "Bengaluru",
+          description="Requirements:\n- Python and Django\n- PostgreSQL\nNice to have:\n- Kafka", id=42)
 BANK = Bank(
     work=[
         Role("Engineer", "Initech", start="2016-01", end="2018-06", bullets=[Bullet("Wrote billing jobs in Python.")]),
@@ -19,7 +22,7 @@ RESUME = Fit(Path("resume.pdf"), shown=[("Python", "Python developer"), ("Go", "
 
 
 def shown(asked, bank=BANK):
-    return evidence(asked, RESUME, bank)
+    return evidence(JOB, asked, RESUME, bank)
 
 
 def test_each_skill_comes_with_your_bullets_that_show_it_newest_job_first():
@@ -30,6 +33,16 @@ def test_each_skill_comes_with_your_bullets_that_show_it_newest_job_first():
         Evidence("PostgreSQL", "required", [("Cut report times by 40% with a read replica.",
                                               "Senior Engineer at Globex")]),
         Evidence("Apache Kafka", "nice to have", [("Streams card payments through Kafka.", "Streamer")]),
+    ]
+
+
+def test_a_skill_keeps_the_three_bullets_that_fit_the_job_best():
+    bank = Bank(work=[Role("Engineer", bullets=[
+        Bullet("Wrote Python scripts."), Bullet("Taught Python."), Bullet("Built Django apps in Python on PostgreSQL."),
+        Bullet("Ran Python meetups."),
+    ])])
+    assert [text for text, _ in shown([("Python", "required")], bank)[0].bullets] == [
+        "Built Django apps in Python on PostgreSQL.", "Wrote Python scripts.", "Taught Python.",
     ]
 
 
