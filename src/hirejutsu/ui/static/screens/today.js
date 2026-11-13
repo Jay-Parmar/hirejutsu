@@ -1,6 +1,6 @@
 // Today: the day's picks and what you do with each, by button or by key.
 import { get, post } from "../api.js";
-import { ask, badge, button, card, fill, h, keys, linkify, toast } from "../parts.js";
+import { ask, badge, button, card, empty, fill, h, head, keys, linkify, toast } from "../parts.js";
 
 // The status each button gives a pick, the name of the button and what the toast then says about the pick.
 const MARKS = [
@@ -16,7 +16,7 @@ export async function show(root) {
   const screen = { root, picks: [], items: [], selected: 0, last: Promise.resolve() };
   await load(screen);
   const on = (does) => () => queue(screen, () => does(screen.selected));
-  return keys({
+  const stop = keys({
     j: on((index) => select(screen, index + 1)),
     k: on((index) => select(screen, index - 1)),
     a: on((index) => mark(screen, index, "applied")),
@@ -24,6 +24,13 @@ export async function show(root) {
     l: on((index) => mark(screen, index, "saved")),
     o: on((index) => open(screen.picks[index])),
   });
+  // Picks made while the window was in the back, by hirejutsu run or watch, show when you come back to it.
+  const refresh = () => queue(screen, () => load(screen));
+  window.addEventListener("focus", refresh);
+  return () => {
+    stop();
+    window.removeEventListener("focus", refresh);
+  };
 }
 
 // Do one thing at a time, in the order asked for. A key pressed while a pick is being marked then acts on
@@ -40,12 +47,26 @@ async function load(screen) {
   const count = data.picks.length === 1 ? "1 pick" : `${data.picks.length} picks`;
   fill(
     screen.root,
-    h("div", { class: "head" }, h("h1", {}, "Today"), h("p", { class: "sub" }, h("span", {}, data.date), h("span", {}, count))),
+    head("Today", data.date, count),
     data.todo.length && card("To do", h("ul", {}, data.todo.map((line) => h("li", {}, line)))),
-    h("ol", { class: "picks" }, screen.items),
-    h("p", { class: "keys" }, KEYS.map(([key, does]) => h("span", {}, h("kbd", {}, key), ` ${does}`))),
+    data.picks.length ? h("ol", { class: "picks" }, screen.items) : noPicks(),
+    data.picks.length && keysLine(),
   );
   select(screen, screen.selected);
+}
+
+function keysLine() {
+  return h("p", { class: "keys" }, KEYS.map(([key, does]) => h("span", {}, h("kbd", {}, key), ` ${does}`)));
+}
+
+// How to get the day's picks when there are none yet. For now that is a command.
+function noPicks() {
+  return empty(
+    "No picks for today yet",
+    "To fetch jobs and pick today's best, run this in a terminal or double-click run-jobs.bat:",
+    h("p", {}, h("code", {}, "hirejutsu run")),
+    "The picks show here when you come back to this window.",
+  );
 }
 
 function pickItem(screen, pick, index) {
@@ -112,8 +133,8 @@ async function mark(screen, index, status) {
   if (!pick || pick.status === status) return;
   const change = { status };
   if (status === "skipped") {
-    const title = `Skip #${pick.number}?`;
-    change.reason = await ask({ title, text: `${pick.title} at ${pick.company}`, field: "Reason (optional)", confirm: "Skip" });
+    const text = `${pick.title} at ${pick.company}`;
+    change.reason = await ask({ title: `Skip #${pick.number}?`, text, field: "Reason (optional)", confirm: "Skip" });
     if (change.reason === null) return;
   }
   await post(`/api/jobs/${pick.id}/status`, change);

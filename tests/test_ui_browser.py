@@ -124,6 +124,29 @@ def test_today_starts_with_what_to_do_and_keeps_it_up_to_date(page):
     expect(page.locator(".card")).to_have_count(0)
 
 
+def test_a_day_without_picks_says_how_to_get_them(page, home):
+    with Store(home / "hirejutsu.db") as store, store.conn:
+        store.conn.execute("DELETE FROM picks")
+    page.reload()
+    expect(page.locator(".empty h2")).to_have_text("No picks for today yet")
+    expect(page.locator(".empty code")).to_have_text("hirejutsu run")
+    expect(page.locator(".keys")).to_have_count(0)
+    for key in "jkaslo":
+        page.keyboard.press(key)
+    expect(page.locator(".toast")).to_have_count(0)
+
+
+def test_new_picks_show_when_you_come_back_to_the_window(page, home):
+    page.wait_for_selector(".pick")
+    with Store(home / "hirejutsu.db") as store:
+        store.upsert_jobs([Job("lever", "d", "Site Reliability Engineer", "Hooli", "https://x/d")],
+                          datetime.now(timezone.utc))
+        store.record_picks(datetime.now().astimezone().date(), [Match(store.get_job(4), 0.5, [])])
+    page.evaluate("window.dispatchEvent(new Event('focus'))")
+    expect(page.locator(".pick h2")).to_have_count(4)
+    expect(page.locator(".pick h2").last).to_have_text("Site Reliability Engineer")
+
+
 def test_each_pick_has_its_reasons_with_the_links_in_them(page):
     page.wait_for_selector(".pick")
     assert texts(page, ".pick:first-child .reasons li") == ["Skills: python, django", "Title close to Backend Engineer"]

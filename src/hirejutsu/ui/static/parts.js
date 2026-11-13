@@ -31,6 +31,12 @@ export function button(label, onClick, { kind = null, pressed = null, disabled =
   return h("button", { type: "button", class: kind, "aria-pressed": state, disabled, onClick }, label);
 }
 
+// The top of a screen: its name, and a few short facts on the right.
+export function head(title, ...facts) {
+  const sub = h("p", { class: "sub" }, shown(facts).map((fact) => h("span", {}, fact)));
+  return h("div", { class: "head" }, h("h1", {}, title), sub);
+}
+
 // A titled box for one part of a screen.
 export function card(title, ...children) {
   return h("section", { class: "card" }, h("h2", {}, title), children);
@@ -103,7 +109,8 @@ export function ask({ title, text = "", confirm = "OK", field = "" }) {
 // A short message at the bottom of the window that goes away by itself. undo, a function, adds an Undo
 // button that calls it.
 export function toast(message, { error = false, undo = null } = {}) {
-  const item = h("div", { class: error ? "toast error" : "toast", role: error ? "alert" : null }, h("span", {}, message));
+  const kind = error ? { class: "toast error", role: "alert" } : { class: "toast" };
+  const item = h("div", kind, h("span", {}, message));
   if (undo) {
     const act = () => {
       item.remove();
