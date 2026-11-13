@@ -208,6 +208,58 @@ def test_undo_gives_a_pick_back_the_status_it_had(page, home):
     assert statuses(home)[1] == "saved"
 
 
+def test_j_and_k_move_between_picks(page):
+    selected = page.locator(".pick.selected .number")
+    expect(selected).to_have_text("1")
+    page.keyboard.press("j")
+    expect(selected).to_have_text("2")
+    page.keyboard.press("j")
+    page.keyboard.press("j")
+    expect(selected).to_have_text("3")
+    page.keyboard.press("k")
+    expect(selected).to_have_text("2")
+    assert texts(page, ".keys kbd") == ["j", "k", "a", "s", "l", "o"]
+
+
+def test_a_s_and_l_mark_the_selected_pick_and_go_on_to_the_next(page, home):
+    page.wait_for_selector(".pick")
+    page.keyboard.press("a")
+    expect(page.locator(".pick:first-child .badge")).to_have_text("applied")
+    expect(page.locator(".pick.selected .number")).to_have_text("2")
+    page.keyboard.press("s")
+    page.keyboard.type("too far")
+    page.keyboard.press("Enter")
+    expect(page.locator(".pick:nth-child(2) .badge")).to_have_text("skipped")
+    page.keyboard.press("l")
+    expect(page.locator(".pick:last-child .badge")).to_have_text("saved")
+    assert statuses(home) == {1: "applied", 2: "skipped", 3: "saved"}
+    assert notes(home, 2) == ["Skipped: too far"]
+
+
+def test_o_opens_the_selected_pick(page, opened):
+    page.wait_for_selector(".pick")
+    page.keyboard.press("j")
+    page.keyboard.press("o")
+    expect(page.locator(".toast span")).to_have_text("Opened #2 in your browser")
+    assert opened == ["https://boards.greenhouse.io/globex/b"]
+
+
+def test_keys_do_nothing_while_you_type_or_hold_ctrl(page, home):
+    page.locator(".pick:first-child").get_by_role("button", name="Skip").click()
+    page.get_by_label("Reason (optional)").press_sequentially("salary")
+    expect(page.get_by_label("Reason (optional)")).to_have_value("salary")
+    page.keyboard.press("Escape")
+    page.keyboard.press("Control+a")
+    page.keyboard.press("j")
+    expect(page.locator(".pick.selected .number")).to_have_text("2")
+    assert statuses(home) == {1: "new", 2: "new", 3: "new"}
+
+
+def test_clicking_a_pick_selects_it(page):
+    page.locator(".pick:last-child h2").click()
+    expect(page.locator(".pick.selected .number")).to_have_text("3")
+
+
 def test_a_request_that_fails_says_why_in_a_toast(page, client, monkeypatch, problems):
     def broken(url):
         raise HirejutsuError("No browser to open it with")

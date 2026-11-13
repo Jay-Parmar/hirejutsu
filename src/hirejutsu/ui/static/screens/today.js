@@ -1,6 +1,6 @@
-// Today: the day's picks and what you do with each.
+// Today: the day's picks and what you do with each, by button or by key.
 import { get, post } from "../api.js";
-import { ask, badge, button, fill, h, linkify, toast } from "../parts.js";
+import { ask, badge, button, fill, h, keys, linkify, toast } from "../parts.js";
 
 // The status each button gives a pick, the name of the button and what the toast then says about the pick.
 const MARKS = [
@@ -8,29 +8,46 @@ const MARKS = [
   ["skipped", "Skip", "skipped"],
   ["saved", "Later", "saved for later"],
 ];
+// The keys and what each does, as the line under the picks says it.
+const KEYS = [["j", "next"], ["k", "previous"], ["a", "applied"], ["s", "skip"], ["l", "later"], ["o", "open"]];
 
 export async function show(root) {
-  await load(root);
+  // The picks, the list item of each and the place of the one the keys act on.
+  const screen = { root, picks: [], items: [], selected: 0 };
+  await load(screen);
+  const act = (does) => () => screen.picks.length && does(screen.selected);
+  return keys({
+    j: act((index) => select(screen, index + 1)),
+    k: act((index) => select(screen, index - 1)),
+    a: act((index) => mark(screen, index, "applied")),
+    s: act((index) => mark(screen, index, "skipped")),
+    l: act((index) => mark(screen, index, "saved")),
+    o: act((index) => open(screen.picks[index])),
+  });
 }
 
 // Get the day's picks and show them.
-async function load(root) {
+async function load(screen) {
   const data = await get("/api/today");
+  screen.picks = data.picks;
+  screen.items = data.picks.map((pick, index) => pickItem(screen, pick, index));
   const count = data.picks.length === 1 ? "1 pick" : `${data.picks.length} picks`;
   fill(
-    root,
+    screen.root,
     h("div", { class: "head" }, h("h1", {}, "Today"), h("p", { class: "sub" }, h("span", {}, data.date), h("span", {}, count))),
-    h("ol", { class: "picks" }, data.picks.map((pick) => pickItem(root, pick))),
+    h("ol", { class: "picks" }, screen.items),
+    h("p", { class: "keys" }, KEYS.map(([key, does]) => h("span", {}, h("kbd", {}, key), ` ${does}`))),
   );
+  select(screen, screen.selected);
 }
 
-function pickItem(root, pick) {
+function pickItem(screen, pick, index) {
   const marked = pick.status !== "new";
   return h(
     "li",
-    { class: marked ? "pick marked" : "pick" },
+    { class: marked ? "pick marked" : "pick", onClick: () => select(screen, index) },
     h("span", { class: "number" }, pick.number),
-    h("div", {}, h("h2", {}, pick.title), facts(pick), reasons(pick), actions(root, pick)),
+    h("div", {}, h("h2", {}, pick.title), facts(pick), reasons(pick), actions(screen, pick, index)),
     h("div", { class: "aside" }, score(pick.score), marked && badge(pick.status)),
   );
 }
@@ -55,24 +72,34 @@ function reasons(pick) {
   return h("ul", { class: "reasons" }, pick.reasons.map((reason) => h("li", {}, linkify(reason))));
 }
 
-function actions(root, pick) {
+function actions(screen, pick, index) {
   return h(
     "div",
     { class: "actions" },
     // A job whose link is not a web link has "#" for it and nothing to open.
     button("Open", () => open(pick), { kind: "primary", disabled: pick.url === "#" }),
-    MARKS.map(([status, name]) => button(name, () => mark(root, pick, status), { pressed: pick.status === status })),
+    MARKS.map(([status, name]) => button(name, () => mark(screen, index, status), { pressed: pick.status === status })),
   );
+}
+
+// Make the pick at a place in the list the one the keys act on, staying inside the list, and bring it in view.
+function select(screen, index) {
+  screen.selected = Math.max(0, Math.min(index, screen.picks.length - 1));
+  screen.items.forEach((item, place) => item.classList.toggle("selected", place === screen.selected));
+  if (screen.items.length) screen.items[screen.selected].scrollIntoView({ block: "nearest" });
 }
 
 // Show the job on its site in your own browser, to read it and apply there.
 async function open(pick) {
+  if (pick.url === "#") return;
   await post("/api/open", { url: pick.url });
   toast(`Opened #${pick.number} in your browser`);
 }
 
-// Give a pick a status, then show the picks as they are now. A skip first asks why, which you may leave empty.
-async function mark(root, pick, status) {
+// Give a pick a status, show the picks as they are now and go on to the next one. A skip first asks why,
+// which you may leave empty.
+async function mark(screen, index, status) {
+  const pick = screen.picks[index];
   if (pick.status === status) return;
   const change = { status };
   if (status === "skipped") {
@@ -81,15 +108,16 @@ async function mark(root, pick, status) {
     if (change.reason === null) return;
   }
   await post(`/api/jobs/${pick.id}/status`, change);
-  await load(root);
+  screen.selected = index + 1;
+  await load(screen);
   const [, , said] = MARKS.find(([name]) => name === status);
-  toast(`#${pick.number} ${said}`, { undo: () => restore(root, pick) });
+  toast(`#${pick.number} ${said}`, { undo: () => restore(screen, pick) });
 }
 
 // Give a pick back the status it had before it was marked, after a slip of the hand.
-async function restore(root, pick) {
+async function restore(screen, pick) {
   await post(`/api/jobs/${pick.id}/status`, { status: pick.status });
-  await load(root);
+  await load(screen);
 }
 
 // The score as a number and as a bar that is full at 1.

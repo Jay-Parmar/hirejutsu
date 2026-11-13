@@ -110,6 +110,23 @@ export function toast(message, { error = false, undo = null } = {}) {
   setTimeout(() => item.remove(), error ? 8000 : 5000);
 }
 
+// Calls the handler of each key pressed, like keys({ j: next, k: previous }), unless you are typing in a box,
+// a dialog is open or Ctrl, Alt or the Windows key is held. It gives a function that stops listening, for a
+// screen to return from show.
+export function keys(handlers) {
+  const listen = (event) => {
+    const handler = handlers[event.key];
+    if (!handler || event.ctrlKey || event.altKey || event.metaKey) return;
+    if (document.querySelector("dialog[open]") || event.target.closest("input, select, textarea")) return;
+    // Enter on a link or a button is for that link or button.
+    if (event.key === "Enter" && event.target.closest("a, button")) return;
+    event.preventDefault();
+    handler();
+  };
+  document.addEventListener("keydown", listen);
+  return () => document.removeEventListener("keydown", listen);
+}
+
 // Shows text in the status area of the header.
 export function status(text) {
   document.getElementById("status").textContent = text;

@@ -374,6 +374,17 @@ dialog .buttons {
   border-top: 0;
 }
 
+/* The pick the keys act on. Only its Open button is filled, so one button stands out in the list. */
+.pick.selected {
+  background: var(--bg);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.pick:not(.selected) button.primary:enabled {
+  background: var(--panel);
+  color: var(--accent);
+}
+
 .pick .number {
   color: var(--muted);
   font-size: var(--text-lg);
@@ -406,6 +417,7 @@ dialog .buttons {
   margin: 8px 0 0;
   padding-left: 1.1rem;
   font-size: var(--text-sm);
+  list-style: disc;
   overflow-wrap: anywhere;
 }
 
@@ -454,4 +466,22 @@ dialog .buttons {
   display: block;
   height: 100%;
   background: var(--accent);
+}
+
+.keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 12px 0 0;
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+kbd {
+  padding: 1px 5px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--panel);
+  color: var(--ink);
+  font: var(--text-xs) var(--mono);
 }
