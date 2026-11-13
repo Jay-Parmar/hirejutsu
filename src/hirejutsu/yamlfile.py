@@ -5,30 +5,36 @@ import re
 
 import yaml
 
-from .errors import HirejutsuError
-
 # A key at the start of a line, after its indentation: a plain name, or any name in quotes.
 KEY = re.compile(r"""( *)(?:([A-Za-z_][\w-]*)|"([^"\\]*)"|'([^']*)') *:(?=\s|$)""")
 
 
 def update(text: str, changes: dict) -> str:
-    """The text with the value at each key path in changes, like ("ranking", "top"), changed on its own lines."""
+    """The text with the value at each key path in changes, like ("ranking", "top"), changed on its own lines.
+
+    A key that is missing is added at the end of its section, and a missing section at the end of the text.
+    """
     lines = text.split("\n")
+    # A text that ends with a line break keeps ending with one when a key is added at the end.
+    ended = lines[-1] == ""
+    if ended:
+        lines.pop()
     for path, value in changes.items():
         lines = put(lines, path, value)
-    return "\n".join(lines)
+    return "\n".join(lines) + ("\n" if ended else "")
 
 
 def put(lines: list[str], path: tuple, value) -> list[str]:
     """The lines with the key at path set to value."""
-    start, end = 0, len(lines)
+    start, end, indent = 0, len(lines), 0
     for depth, key in enumerate(path):
         number = find(lines, start, end, key)
         if number is None:
-            raise HirejutsuError(f"There is no {'.'.join(path)} to change")
+            found, at = keys_in(lines, start, end)
+            return added(lines, at, indent if found is None else found, path[depth:], value, apart=depth == 0)
         if depth == len(path) - 1:
             return replaced(lines, number, value)
-        start, end = number + 1, value_end(lines, number)
+        start, end, indent = number + 1, value_end(lines, number), indentation(lines[number]) + 2
 
 
 def find(lines: list[str], start: int, end: int, key: str) -> int | None:
@@ -58,6 +64,28 @@ def value_end(lines: list[str], number: int) -> int:
             break
         end = below + 1
     return end
+
+
+def keys_in(lines: list[str], start: int, end: int) -> tuple[int | None, int]:
+    """The indentation of the keys in lines start to end and the line after the last that is not blank or a
+    comment. Without any, None and end."""
+    numbers = [number for number in range(start, end) if content(lines[number])]
+    if not numbers:
+        return None, end
+    return indentation(lines[numbers[0]]), numbers[-1] + 1
+
+
+def added(lines: list[str], at: int, indent: int, keys: tuple, value, apart: bool) -> list[str]:
+    """The lines with keys added at a line, each in the one before, and value under the last.
+
+    apart puts a blank line before them, as between the sections of a config.
+    """
+    new = [" " * (indent + 2 * step) + f"{inline(key)}:" for step, key in enumerate(keys[:-1])]
+    written = inline(value)
+    new.append(" " * (indent + 2 * (len(keys) - 1)) + f"{inline(keys[-1])}:" + (f" {written}" if written else ""))
+    if apart and at and lines[at - 1].strip():
+        new.insert(0, "")
+    return [*lines[:at], *new, *lines[at:]]
 
 
 def replaced(lines: list[str], number: int, value) -> list[str]:

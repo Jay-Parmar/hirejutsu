@@ -100,3 +100,37 @@ def test_a_hash_in_quotes_is_part_of_the_value():
     text = "pitch: \"We are #1\"  # mine\nname: 'it''s # here' # c\nnote: I'm #1\n"
     changed = update(text, {("pitch",): "Fast", ("name",): "Asha", ("note",): "Hi"})
     assert changed == "pitch: Fast  # mine\nname: Asha # c\nnote: Hi #1\n"
+
+
+def test_a_missing_key_is_added_at_the_end_of_its_section():
+    changed = update(CONFIG, {("ranking", "min_score"): 0.5})
+    assert changed == CONFIG.replace('  "quoted key": x\n', '  "quoted key": x\n  min_score: 0.5\n')
+
+
+def test_an_added_key_lines_up_with_the_others_above_the_comments_of_what_follows():
+    text = "ranking:\n    top: 10\n    # min_score: 0.4\n\n# What answers teach\nlearning:\n    enabled: true\n"
+    assert update(text, {("ranking", "min_score"): 0.5}) == (
+        "ranking:\n    top: 10\n    min_score: 0.5\n    # min_score: 0.4\n\n# What answers teach\nlearning:\n"
+        "    enabled: true\n"
+    )
+
+
+def test_a_key_is_added_to_an_empty_section():
+    text = "address:\nlinks:\n  github:\n"
+    assert update(text, {("address", "city"): "Pune"}) == "address:\n  city: Pune\nlinks:\n  github:\n"
+
+
+def test_missing_sections_are_added_with_the_key():
+    assert update("resume: cv.pdf\n", {("notify", "email", "enabled"): True}) == (
+        "resume: cv.pdf\n\nnotify:\n  email:\n    enabled: true\n"
+    )
+    text = "notify:\n  slack:\n    enabled: false\n"
+    assert update(text, {("notify", "email", "to"): ["me@example.com"]}) == (
+        "notify:\n  slack:\n    enabled: false\n  email:\n    to: [me@example.com]\n"
+    )
+
+
+def test_a_missing_key_at_the_top_goes_at_the_end_after_a_blank_line():
+    assert update(CONFIG, {("resumes",): ["a.pdf"]}) == CONFIG + "\nresumes: [a.pdf]\n"
+    assert update("# Nothing yet\n", {("resume",): "cv.pdf"}) == "# Nothing yet\n\nresume: cv.pdf\n"
+    assert update("", {("resume",): "cv.pdf"}) == "resume: cv.pdf\n"
