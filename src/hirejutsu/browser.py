@@ -9,7 +9,7 @@ from functools import cache
 from importlib import resources
 
 from .errors import HirejutsuError
-from .forms import Field, WindowClosed, best_option
+from .forms import Field, WindowClosed, best_option, place_option
 
 CHANNELS = {"msedge": "msedge", "chrome": "chrome", "chromium": None}
 NAMES = {"msedge": "Microsoft Edge", "chrome": "Google Chrome", "chromium": "Chromium"}
@@ -291,7 +291,11 @@ class FormPage(Tab):
         # Key by key, as Lever looks places up on each key. Only the first part, so a place is found by its city.
         control.press_sequentially(re.split(r"[,(]", value)[0].strip() or value)
         try:
-            index = best_option(value, self.listed())
+            options = self.listed()
+            index = best_option(value, options)
+            if index is None:
+                # A list can name a place with more parts than you gave, like its state.
+                index = place_option(value, options)
             if index is not None:
                 self.frame.locator(f'[data-hirejutsu-option="{index}"]').click()
             return index is not None

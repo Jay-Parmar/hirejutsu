@@ -139,6 +139,16 @@ def best_option(answer: str, options: list[str]) -> int | None:
     return next((index for index, option in enumerate(found) if option.startswith(wanted + " ")), None)
 
 
+def place_option(place: str, options: list[str]) -> int | None:
+    """The index of the first option that starts with the first part of a place, like Pune, and names its last."""
+    parts = [words(part) for part in place.split(",") if words(part)]
+    if len(parts) < 2:
+        return None
+    first, last = f"{parts[0]} ", f" {parts[-1]} "
+    found = [f"{words(option)} " for option in options]
+    return next((index for index, option in enumerate(found) if option.startswith(first) and last in option), None)
+
+
 def fill_values(page, wants: list[Want], report: Report) -> None:
     """Put each value in its field, when the field is on the page and still empty."""
     for want in wants:

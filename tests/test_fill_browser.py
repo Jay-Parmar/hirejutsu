@@ -211,6 +211,21 @@ def test_dropdowns_and_radio_buttons_are_answered_on_lever(window):
     assert (fields["Veteran status"].value, fields["Pronouns"].value) == ("", "")
 
 
+def test_your_place_is_picked_from_the_places_lever_finds(window):
+    page = open_page(window, "lever.html")
+    fill_form(page, "lever", replace(DETAILS, address={"city": "Pune", "country": "India"}))
+    assert by_label(page)["Current location"].value == "Pune, Maharashtra, India"
+    picked = window.tab.evaluate("document.getElementById('selected-location').value")
+    assert picked == '{"name":"Pune, Maharashtra, India"}'
+
+
+def test_a_place_lever_does_not_find_is_left_empty(window, monkeypatch):
+    monkeypatch.setattr(browser, "OPTIONS_WAIT", 1)
+    page = open_page(window, "lever.html")
+    fill_form(page, "lever", replace(DETAILS, address={"city": "Mysuru", "country": "India"}))
+    assert by_label(page)["Current location"].value == ""
+
+
 def test_nothing_is_agreed_to_and_nothing_is_sent(window):
     page = open_page(window, "lever.html")
     fill_form(page, "lever", DETAILS)

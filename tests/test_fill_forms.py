@@ -3,7 +3,7 @@ from dataclasses import replace
 from fakes import FakePage
 from hirejutsu.applicant import Applicant, Position, School
 from hirejutsu.fill import fill_form
-from hirejutsu.forms import Field
+from hirejutsu.forms import Field, place_option
 
 DETAILS = Applicant(
     first_name="Asha",
@@ -105,6 +105,19 @@ def test_your_place_goes_in_the_location_box():
         page = FakePage([box, Field(2, ("c3d4",), "Location preference", "select")])
         fill_form(page, "greenhouse", DETAILS)
         assert [item.value for item in page.fields()] == ["Pune, Maharashtra, India", ""]
+
+
+def test_a_place_is_found_in_a_list_by_its_city_and_country():
+    listed = ["Punjab, India", "Pune, Texas, United States", "Pune, Maharashtra, India", "Pune, Pune District, India"]
+    assert place_option("Pune, India", listed) == 2
+    assert place_option("Pune, MH, India", listed) == 2
+    assert place_option("New York, United States", ["New York, NY, United States"]) == 0
+
+
+def test_a_place_needs_its_country_in_the_list():
+    assert place_option("Pune, India", ["Pune, Texas, United States", "Punjab, India"]) is None
+    assert place_option("Pune", ["Pune, Maharashtra, India"]) is None
+    assert place_option("Yes", ["Yes", "No"]) is None
 
 
 def test_a_place_is_only_the_parts_you_gave():
