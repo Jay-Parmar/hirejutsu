@@ -8,14 +8,14 @@ from rich.markup import escape
 from . import __version__, runlog
 from .app import App
 from .commands import (
-    ai, applicant, companies, daily, doctor, explain, fetch, fit, followups, notify, outreach, referrals, report,
+    ai, applicant, companies, daily, doctor, explain, fetch, fit, followups, notify, outreach, prep, referrals, report,
     resume, schedule, setup, tailor, track, watch, workday,
 )
 from .config import HOME_ENV, resolve_home
 from .errors import HirejutsuError
 
 COMMANDS = [
-    setup, resume, applicant, workday, tailor, fetch, companies, daily, explain, fit, report, track, followups,
+    setup, resume, applicant, workday, tailor, fetch, companies, daily, explain, fit, report, track, followups, prep,
     outreach, referrals, notify, schedule, watch, ai, doctor,
 ]
 
