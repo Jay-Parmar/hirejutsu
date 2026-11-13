@@ -16,6 +16,7 @@ JavaScript modules. Nothing is built, installed or loaded from the internet.
 | `src/hirejutsu/ui/routes.py` | the route registry: `route`, the `Request` a handler gets, the errors |
 | `src/hirejutsu/ui/files.py` | the files the app wrote, by number, which are the only files it opens |
 | `src/hirejutsu/ui/api/` | the API, a module for each screen: `today.py`, `jobs.py`, `shell.py` |
+| `src/hirejutsu/ui/searches.py` | what a search of the web found, kept for the day |
 | `src/hirejutsu/ui/window.py` | finds Edge or Chrome and opens the app window |
 | `src/hirejutsu/ui/static/index.html` | the page shell: header, navigation, content |
 | `src/hirejutsu/ui/static/app.js` | the list of screens, the navigation, the status area, Quit |
@@ -126,7 +127,9 @@ What to know when writing one:
 
 - `parts.js` has the pieces: `h` for elements, `fill`, `head`, `card`, `table`, `badge`, `button`,
   `empty`, `toast`, `ask` for a question in a dialog, `keys`, `linkify` and `outside` for links to
-  other sites, and `status` for the header. Use them before writing new ones.
+  other sites, `status` for the header, `copy` to put text on the clipboard and say so, `copyable`
+  for a short text a click copies, and `draft` for a message to send with buttons to copy it. Use
+  them before writing new ones.
 - `h` and `fill` leave out `null`, `false` and `""` but show a number, so leave out a part with
   `list.length > 0 && part`. With `list.length && part`, an empty list shows a 0.
 - `get` and `post` from `api.js` return the JSON answered. A request that fails shows why in a
@@ -200,6 +203,11 @@ def run(app: App, task: Task) -> dict:
 - A task about one job, like Fill application, starts with the job's id:
   `tasks.start("Fill application", work, job.id)`. The task then has it as `job`, and the Job screen
   of that job shows the task's steps as Run does.
+- A search of the web, like reading company sites or asking Tavily, is a task, never part of a
+  request, and its requests go through `app.client`, which paces them for each site. The task keeps
+  what it found for the day with `save` from `src/hirejutsu/ui/searches.py`, and the screen's GET
+  reads it back with `load`, so the screen shows it again without searching again.
+  `api/recruiters.py` and `api/people.py` do this for the People screen.
 
 In the front end, `tasks.js` does the rest:
 
