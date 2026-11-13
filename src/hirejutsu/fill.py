@@ -63,6 +63,7 @@ def fill_form(page, system: str, details: Applicant) -> Report:
     report = Report(f"{NAMES[system]} form")
     fill_values(page, contact(details, page.fields()), report)
     fill_values(page, current_job(details), report)
+    fill_values(page, links(details.links), report)
     # A check box left empty is an answer too, unless the form needs it ticked.
     report.left = [item for item in page.fields() if not item.value and (item.required or item.kind != "checkbox")]
     return report
@@ -96,4 +97,14 @@ def current_job(details: Applicant) -> list[Want]:
     return [
         Want(current.company, ("org",), r"current (company|employer)( name)?$"),
         Want(current.title, (), r"current (job )?title$|current (role|position)$"),
+    ]
+
+
+def links(urls: dict) -> list[Want]:
+    """Where LinkedIn, GitHub and your own site go. Your site is the portfolio link, or else any other one."""
+    site = urls.get("portfolio") or next((url for name, url in urls.items() if name not in ("linkedin", "github")), "")
+    return [
+        Want(urls.get("linkedin", ""), ("urls[LinkedIn]",), r"linkedin"),
+        Want(urls.get("github", ""), ("urls[GitHub]",), r"github"),
+        Want(site, ("urls[Portfolio]",), r"(personal )?(website|portfolio)"),
     ]

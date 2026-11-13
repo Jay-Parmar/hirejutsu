@@ -131,6 +131,36 @@ def test_your_current_job_gives_the_company_and_title():
     assert [item.value for item in page.fields()] == ["Acme", "Backend Engineer", ""]
 
 
+SITE = {**DETAILS.links, "portfolio": "https://asha.dev"}
+
+
+def test_links_go_in_their_boxes_on_lever():
+    page = FakePage([
+        Field(1, ("urls[LinkedIn]",), "LinkedIn URL"),
+        Field(2, ("urls[Twitter]",), "Twitter URL"),
+        Field(3, ("urls[GitHub]",), "GitHub URL"),
+        Field(4, ("urls[Portfolio]",), "Portfolio URL"),
+        Field(5, ("urls[Other]",), "Other website"),
+    ])
+    fill_form(page, "lever", replace(DETAILS, links=SITE))
+    assert [item.value for item in page.fields()] == [
+        "https://www.linkedin.com/in/asha", "", "https://github.com/asha", "https://asha.dev", "",
+    ]
+
+
+def test_links_are_found_by_their_label_on_greenhouse_and_ashby():
+    for labels in (("LinkedIn Profile", "Website"), ("Linkedin Profile", "Portfolio or other website")):
+        page = FakePage([Field(1, ("question_1",), labels[0]), Field(2, ("question_2",), labels[1])])
+        fill_form(page, "greenhouse", replace(DETAILS, links=SITE))
+        assert [item.value for item in page.fields()] == ["https://www.linkedin.com/in/asha", "https://asha.dev"]
+
+
+def test_any_other_link_is_your_website():
+    page = FakePage([Field(1, ("question_2",), "Website")])
+    fill_form(page, "greenhouse", replace(DETAILS, links={**DETAILS.links, "blog": "https://asha.blog"}))
+    assert page.value(1) == "https://asha.blog"
+
+
 def test_without_a_current_job_the_company_is_left():
     page = FakePage(current_job())
     fill_form(page, "lever", replace(DETAILS, work=[Position("Developer", "Globex", "Mumbai", "2018-07", "2021-03")]))
