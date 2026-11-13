@@ -13,7 +13,7 @@ from urllib.parse import parse_qs, urlparse
 from .applicant import Applicant
 from .companies import GREENHOUSE_HOSTS
 from .config import Config
-from .forms import ANSWERABLE, UPLOADS, Field, Report, Want, answer_key, fill_values, find, words
+from .forms import ANSWERABLE, PAUSE, UPLOADS, Field, Report, Want, answer_key, fill_values, find, settle, words
 from .tailor import FOLDER, _file_name
 from .workday import job_page
 
@@ -96,6 +96,13 @@ def tailored(config: Config, details: Applicant, company: str) -> tuple[Path | N
     newest = found[max(found)]
     letter = newest.with_name(note + newest.stem[len(resume):] + ".docx")
     return newest, letter if letter.exists() else None
+
+
+def wait_for_form(page) -> None:
+    """Wait until the page shows a form and its fields stop changing. Raises WindowClosed when the window is closed."""
+    while not page.fields():
+        page.wait(PAUSE)
+    settle(page)
 
 
 def fill_form(
