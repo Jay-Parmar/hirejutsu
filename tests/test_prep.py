@@ -1,3 +1,4 @@
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -5,7 +6,8 @@ import pytest
 from hirejutsu.bank import Bank, Bullet, Project, Role
 from hirejutsu.fit import Fit
 from hirejutsu.models import Job
-from hirejutsu.prep import Evidence, evidence, gaps, questions, stories, topics
+from hirejutsu.prep import Evidence, applications, company_jobs, evidence, gaps, questions, stories, topics
+from hirejutsu.store import Store
 
 JOB = Job("greenhouse", "1", "Backend Engineer", "Acme", "https://acme.com/jobs/1", "Bengaluru",
           description="Requirements:\n- Python and Django\n- PostgreSQL\nNice to have:\n- Kafka", id=42)
@@ -171,3 +173,43 @@ def test_engineering_roles_also_ask_about_releases_and_on_call(title):
     asked = questions(posting("", title))
     assert asked[2] == "How does the team release changes, and how does on-call work?"
     assert len(asked) == 4
+
+
+def at(day, hour=10):
+    """A local time on a day of November 2026."""
+    return datetime(2026, 11, day, hour).astimezone()
+
+
+@pytest.fixture
+def store(tmp_path):
+    with Store(tmp_path / "test.db") as store:
+        store.upsert_jobs([
+            Job("greenhouse", "1", "Backend Engineer", "Acme", "https://acme.com/jobs/1"),
+            Job("lever", "2", "Data Engineer", "Acme Inc.", "https://jobs.lever.co/acme/2"),
+            Job("lever", "3", "Platform Engineer", "ACME", "https://jobs.lever.co/acme/3"),
+            Job("lever", "4", "Site Reliability Engineer", "Acme", "https://jobs.lever.co/acme/4"),
+            Job("lever", "5", "Data Engineer", "Globex", "https://jobs.lever.co/globex/5"),
+            Job("lever", "6", "Frontend Engineer", "Acme", "https://jobs.lever.co/acme/6"),
+        ], at(1))
+        yield store
+
+
+def test_the_jobs_at_the_company_are_those_with_a_history(store):
+    for job_id in (5, 4, 2, 1):
+        store.set_status(job_id, "saved", at=at(2))
+    assert [job.id for job, _ in company_jobs(store, store.get_job(1))] == [4, 2, 1]
+
+
+def test_your_other_applications_at_the_company_say_how_they_went(store):
+    store.set_status(1, "applied", at=at(2))
+    store.set_status(2, "applied", at=at(3))
+    store.set_status(2, "rejected", at=at(9))
+    store.set_status(3, "applied", at=at(4))
+    store.add_note(3, "No reply after 21 days", at=at(25))
+    store.set_status(4, "saved", at=at(5))
+    store.set_status(5, "applied", at=at(5))
+    job = store.get_job(1)
+    assert applications(company_jobs(store, job), job) == [
+        "Data Engineer (id 2): applied on 2026-11-03, rejected on 2026-11-09",
+        "Platform Engineer (id 3): applied on 2026-11-04, no reply after 21 days",
+    ]

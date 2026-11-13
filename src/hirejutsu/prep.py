@@ -2,14 +2,19 @@
 
 import re
 from dataclasses import dataclass, field
+from datetime import datetime
 from functools import cache
 from importlib import resources
 
 from . import tailor
 from .bank import Bank, Bullet, Role
 from .fit import PART_WEIGHTS, Fit
+from .followups import NO_REPLY
+from .learning import APPLIED
 from .models import Job
+from .referrals import same_company
 from .resume import spellings
+from .store import Store
 
 # Most bullets shown for one skill, the ones that fit the job best.
 MAX_BULLETS = 3
@@ -136,6 +141,42 @@ def questions(job: Job) -> list[str]:
     if ENGINEERING.search(job.title):
         asked.append("How does the team release changes, and how does on-call work?")
     return asked + ["What are the next steps, and when can I expect to hear back?"]
+
+
+def company_jobs(store: Store, job: Job) -> list[tuple[Job, list]]:
+    """The jobs at the job's company that have a history, this one too, each with its history from Store.history."""
+    found = []
+    for job_id, history in store.histories().items():
+        other = job if job_id == job.id else store.get_job(job_id)
+        if other is job or same_company(other.company, job.company):
+            found.append((other, history))
+    return found
+
+
+def applications(jobs: list[tuple[Job, list]], job: Job) -> list[str]:
+    """Your other applications among the company's jobs, each with how it went."""
+    found = []
+    for other, history in jobs:
+        went = _went(history)
+        if other.id != job.id and went:
+            found.append(f"{other.title} (id {other.id}): {', '.join(went)}")
+    return found
+
+
+def _went(history: list) -> list[str]:
+    """How an application went, like ["applied on 2026-10-01", "rejected on 2026-10-20"]. Empty for no application."""
+    steps = []
+    for status, at, note in history:
+        if status in APPLIED:
+            steps.append(f"{status} on {_day(at)}")
+        elif NO_REPLY.fullmatch(note):
+            steps.append(note.lower())
+    return steps
+
+
+def _day(at: datetime) -> str:
+    """A stored time as the date in your time zone, like 2026-11-03."""
+    return at.astimezone().date().isoformat()
 
 
 def _bullets(bank: Bank) -> list[tuple[Bullet, str]]:
