@@ -84,7 +84,13 @@ So far it has these screens:
   and `l` mark the selected one, `o` opens it and Enter shows it in full.
 - **Job**: one job in full, with its details and description, how it scored and which filters it
   passed, which of its skills your resume shows and which it doesn't, and its history and notes.
-  Set its status or add a note here.
+  Set its status or add a note here. **Tailor resume** writes a resume and cover note for it, as
+  `tailor` does, and shows the skills it matched, what the resume doesn't show and the files, each
+  opened with a click, or their folder. Without `resume.yaml` it offers to start it from your
+  resume, for you to check. **Write prep pack** writes the job's interview prep pack, as `prep`
+  does, and opens it in your browser. For a job on Greenhouse, Lever, Ashby or Workday, **Fill
+  application** fills its form in a browser window of its own, as `fill` does, and shows each step
+  here and in the header until you close that window.
 - **Jobs**: the jobs you marked, with a status filter and a search box.
 - **Run**: does what `hirejutsu run` does at the press of a button, and sends the new picks to your
   notify channels unless you untick that. It shows each source as it is fetched, then what each one
