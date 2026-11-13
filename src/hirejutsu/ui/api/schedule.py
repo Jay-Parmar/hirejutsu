@@ -16,6 +16,8 @@ def status(request: Request) -> dict:
         "daily": schedule.status(),
         "watch": schedule.watch_status(),
         "log": {"name": log.name, "lines": runlog.tail(log)} if log else None,
+        # Only Task Scheduler can wake the PC to run.
+        "wake": schedule.WINDOWS,
     }
 
 
@@ -44,6 +46,22 @@ def remove_daily(request: Request) -> dict:
     """Stop the daily run. The watch stays as it is."""
     removed = schedule.remove()
     return {"message": "Removed the daily run." if removed else "The daily run is not scheduled, nothing to remove."}
+
+
+@route("POST", "/api/schedule/watch")
+def install_watch(request: Request) -> dict:
+    """Check for new jobs every few hours from now on, as schedule watch does, in place of an earlier watch."""
+    start, end, every = watch(request.body)
+    schedule.install_watch(request.app.home, start, end, every)
+    hours_between = "hour" if every == 1 else f"{every} hours"
+    return {"message": f"hirejutsu will check for new jobs every {hours_between} from {start:%H:%M} to {end:%H:%M}."}
+
+
+@route("POST", "/api/schedule/watch/remove")
+def remove_watch(request: Request) -> dict:
+    """Stop the watch. The daily run stays as it is."""
+    removed = schedule.remove_watch()
+    return {"message": "Removed the watch." if removed else "The watch is not scheduled, nothing to remove."}
 
 
 def daily(values: dict) -> tuple[time, bool, bool]:

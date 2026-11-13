@@ -128,3 +128,31 @@ def test_removing_a_daily_run_that_is_not_there_says_so(client, run):
     assert client.post("/api/schedule/daily/remove") == {
         "message": "The daily run is not scheduled, nothing to remove.",
     }
+
+
+def test_the_watch_is_scheduled_as_schedule_watch_does(client, run):
+    answer = client.post("/api/schedule/watch", {"every": 2, "from": "07:30", "to": "22:00"})
+    assert answer == {"message": "hirejutsu will check for new jobs every 2 hours from 07:30 to 22:00."}
+    assert run.calls[-1][:4] == ["schtasks", "/Create", "/TN", "hirejutsu-watch"]
+    assert "<Interval>PT2H</Interval>" in run.task_file.decode("utf-16")
+    answer = client.post("/api/schedule/watch", {"every": "1", "from": "08:00", "to": "09:00"})
+    assert answer["message"] == "hirejutsu will check for new jobs every hour from 08:00 to 09:00."
+
+
+def test_a_watch_that_would_end_before_it_starts_is_not_scheduled(client, run):
+    response = client.send("POST", "/api/schedule/watch", {"from": "21:00", "to": "08:00"})
+    assert (response.status, response.json) == (400, {"error": "To has to be later than from"})
+    assert run.calls == []
+
+
+def test_removing_the_watch_leaves_the_daily_run(client, run):
+    assert client.post("/api/schedule/watch/remove") == {"message": "Removed the watch."}
+    assert run.calls[-1][:4] == ["schtasks", "/Delete", "/TN", "hirejutsu-watch"]
+    run.replies["schtasks /Query"] = MISSING
+    assert client.post("/api/schedule/watch/remove") == {"message": "The watch is not scheduled, nothing to remove."}
+
+
+def test_waking_the_pc_is_offered_on_windows_only(client, run, monkeypatch):
+    assert client.get("/api/schedule")["wake"] is True
+    monkeypatch.setattr(schedule, "WINDOWS", False)
+    assert client.get("/api/schedule")["wake"] is False
