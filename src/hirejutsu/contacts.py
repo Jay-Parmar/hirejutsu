@@ -33,7 +33,8 @@ SHARED_SITES = {
     "myworkdayjobs.com", "myworkdaysite.com", "personio.de", "personio.com", "breezy.hr", "bamboohr.com",
     "teamtailor.com", "remoteok.com", "remotive.com", "weworkremotely.com", "himalayas.app", "jobicy.com",
     "workingnomads.com", "4dayweek.io", "arbeitnow.com", "ycombinator.com", "linkedin.com", "indeed.com",
-    "naukri.com", "glassdoor.com", "ziprecruiter.com",
+    "naukri.com", "glassdoor.com", "ziprecruiter.com", "darwinbox.in", "darwinbox.com", "keka.com",
+    "zohorecruit.in", "zohorecruit.com",
 }
 # Labels such as the co in acme.co.uk, below which companies register their names.
 SECOND_LEVEL = {"ac", "co", "com", "edu", "gov", "net", "org"}

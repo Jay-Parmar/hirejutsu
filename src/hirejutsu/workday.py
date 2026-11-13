@@ -9,6 +9,7 @@ import re
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import urlparse
 
 from .applicant import Applicant, Position, School
 from .config import Config
@@ -113,6 +114,13 @@ def load_settings(config: Config) -> dict:
         raise ConfigError("workday.profile_folder must be a folder inside the data folder")
     settings["profile_folder"] = folder
     return settings
+
+
+def job_page(link: str) -> str:
+    """A job link in lower case without its scheme, query, language part like /en-US and the apply form after it."""
+    url = urlparse(link if "://" in link else f"https://{link}")
+    path = re.sub(r"^/[a-z]{2}-[a-z]{2}(?=/)|/apply(/.*)?$|/+$", "", url.path.lower())
+    return url.netloc.lower() + path
 
 
 def steps(page):

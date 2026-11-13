@@ -14,6 +14,7 @@ from rich.table import Table
 from rich.text import Text
 
 from .config import Config
+from .direct import reason_html
 from .errors import HirejutsuError
 from .models import Job, Match
 from .sources import available
@@ -106,8 +107,10 @@ def print_picks(console, matches: list[Match], title: str | None = None) -> None
         console.print(Text(f"{number}. {match.job.url} via {source_label(match.job.source)}"))
 
 
-def markdown(matches: list[Match], day: date) -> str:
+def markdown(matches: list[Match], day: date, todo: list[str] | None = None) -> str:
     lines = [f"# Job picks for {day.isoformat()}", ""]
+    if todo:
+        lines += ["## Today", "", *(f"- {line}" for line in todo), ""]
     for number, match in enumerate(matches, start=1):
         job = match.job
         since = age(job, day)
@@ -121,14 +124,16 @@ def markdown(matches: list[Match], day: date) -> str:
     return "\n".join(lines)
 
 
-def html_page(matches: list[Match], day: date) -> str:
+def html_page(matches: list[Match], day: date, todo: list[str] | None = None) -> str:
     """The day's picks as one HTML file that loads nothing from the internet."""
     page = Template(resources.files("hirejutsu").joinpath("data", "report.html").read_text(encoding="utf-8"))
     count = len(matches)
+    items = "".join(f"<li>{escape(line)}</li>" for line in todo or [])
     return page.substitute(
         title=f"Job picks for {day.isoformat()}",
         heading=f"Job picks for {day:%A}, {day.day} {day:%B %Y}",
         count=f"{count} job picked" if count == 1 else f"{count} jobs picked",
+        todo=f'<section class="today"><h2>Today</h2><ul>{items}</ul></section>' if items else "",
         picks="\n".join(_pick_html(number, match, day) for number, match in enumerate(matches, start=1)),
     )
 
@@ -136,7 +141,7 @@ def html_page(matches: list[Match], day: date) -> str:
 def _pick_html(number: int, match: Match, day: date) -> str:
     job = match.job
     link = escape(web_link(job.url))
-    reasons = "".join(f"<li>{escape(reason)}</li>" for reason in match.reasons)
+    reasons = "".join(f"<li>{reason_html(reason)}</li>" for reason in match.reasons)
     command = f"hirejutsu applied {job.id}"
     return f"""<li class="pick">
 <div class="rank">{number}</div>
@@ -210,22 +215,23 @@ def json_text(matches: list[Match]) -> str:
     return json.dumps(rows, indent=2, ensure_ascii=False) + "\n"
 
 
-def render(fmt: str, matches: list[Match], day: date) -> str:
+def render(fmt: str, matches: list[Match], day: date, todo: list[str] | None = None) -> str:
     if fmt == "html":
-        return html_page(matches, day)
+        return html_page(matches, day, todo)
     if fmt == "csv":
         return csv_text(matches)
     if fmt == "json":
         return json_text(matches)
-    return markdown(matches, day)
+    return markdown(matches, day, todo)
 
 
-def write_reports(matches: list[Match], config: Config, day: date) -> list[Path]:
+def write_reports(matches: list[Match], config: Config, day: date, todo: list[str] | None = None) -> list[Path]:
     """Save the day's picks in each configured format. Returns the files written."""
-    return save_reports(matches, config, day, report_settings(config)["formats"])
+    return save_reports(matches, config, day, report_settings(config)["formats"], todo)
 
 
-def save_reports(matches: list[Match], config: Config, day: date, formats: list[str]) -> list[Path]:
+def save_reports(matches: list[Match], config: Config, day: date, formats: list[str],
+                 todo: list[str] | None = None) -> list[Path]:
     """Save the day's picks in the given formats and delete old reports. Returns the files written."""
     folder = config.reports_dir
     folder.mkdir(parents=True, exist_ok=True)
@@ -233,7 +239,7 @@ def save_reports(matches: list[Match], config: Config, day: date, formats: list[
     for fmt in formats:
         path = folder / f"{day.isoformat()}.{fmt}"
         # Excel only reads a CSV file as UTF-8 when it starts with a byte order mark.
-        path.write_text(render(fmt, matches, day), encoding="utf-8-sig" if fmt == "csv" else "utf-8")
+        path.write_text(render(fmt, matches, day, todo), encoding="utf-8-sig" if fmt == "csv" else "utf-8")
         paths.append(path)
     prune_reports(folder, day, report_settings(config)["keep_days"])
     return paths

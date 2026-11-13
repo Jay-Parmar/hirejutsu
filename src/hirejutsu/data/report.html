@@ -64,6 +64,19 @@ code {
   font: 0.875rem ui-monospace, "Cascadia Mono", Consolas, monospace;
 }
 
+.today {
+  margin: 24px 0 0;
+  padding: 16px 20px;
+  border-radius: 8px;
+  background: var(--soft);
+}
+
+.today ul {
+  margin: 8px 0 0;
+  padding-left: 1.1rem;
+  font-size: 0.875rem;
+}
+
 .picks {
   margin: 32px 0 0;
   padding: 0;
@@ -216,6 +229,7 @@ button:focus-visible {
 <main>
 <h1>$heading</h1>
 <p class="intro">$count for your resume. Apply on each job's site, then run <code>hirejutsu applied &lt;id&gt;</code> to mark it.</p>
+$todo
 <ol class="picks">
 $picks
 </ol>

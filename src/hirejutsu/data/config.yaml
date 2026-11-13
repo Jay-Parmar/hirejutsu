@@ -4,8 +4,21 @@
 # Your resume: pdf, docx, txt or md. Run "hirejutsu resume" to see what is read from it.
 resume: resume.pdf
 
+# Other versions of your resume, like [backend.pdf, data.pdf]. Each pick names the one that fits it
+# best, and "hirejutsu workday" uploads that one. "hirejutsu fit <id>" shows how they fit a job.
+resumes: []
+
 # Your details for forms and emails. Run "hirejutsu applicant --edit" to start them from your resume.
 applicant: applicant.yaml
+
+# "hirejutsu tailor <id>" writes a resume and cover note for a job from your lines in resume.yaml.
+# Its settings, shown here with their defaults. Uncomment a line to change it.
+# tailor:
+#   # Your summary lines, skills, jobs with their bullets, projects and schools.
+#   # "hirejutsu tailor --init" starts it from your resume.
+#   bank: resume.yaml
+#   # Most lines on the page. About 52 fit an A4 page.
+#   max_lines: 52
 
 # "hirejutsu workday <job link>" fills Workday application forms with your details.
 # Its settings, shown here with their defaults. Uncomment a line to change it.
@@ -37,7 +50,8 @@ search:
 # to see them all. Uncomment a line to use it.
 sources:
   # Company career pages have one source per ATS: greenhouse, lever, ashby, smartrecruiters,
-  # recruitee, workable, workday, personio, breezy, bamboohr and teamtailor.
+  # recruitee, workable, workday, personio, breezy, bamboohr, teamtailor, darwinbox, keka and
+  # zohorecruit.
   # They all take these settings, shown here with their defaults:
   # greenhouse:
   #   enabled: true
@@ -142,6 +156,19 @@ ranking:
   # Currency of min_salary, like INR or USD. Salaries in other currencies are kept.
   salary_currency: ""
 
+# Learning from your applications. Once there are enough of them, they move the picks a little.
+# "hirejutsu stats" shows the answer rates behind it.
+learning:
+  enabled: true
+  # A company that answered none of your applications, when at least min_ignored of them are
+  # wait_days old, loses penalty from its jobs' scores.
+  min_ignored: 3
+  wait_days: 30
+  penalty: 0.1
+  # When career pages or job boards answer at least twice as often as the other, with 10 or more
+  # applications to each, their jobs gain boost.
+  boost: 0.05
+
 # AI second opinion, off by default. When on, your resume and the job details go to the provider.
 ai:
   enabled: false
@@ -175,6 +202,13 @@ report:
   open: false
   # Delete reports older than this many days. 0 keeps them all.
   keep_days: 60
+
+# Picks from job boards like LinkedIn point you to the company's own careers page, where
+# applications are more likely to be read.
+direct:
+  # Add the careers pages named in those picks to companies.yaml, so later fetches read those
+  # companies directly.
+  add_companies: true
 
 # Send the daily picks to you. Nothing is sent until you set enabled: true on a channel.
 # Passwords, tokens and webhook URLs are read from the environment variables named by *_env.
@@ -218,7 +252,7 @@ notify:
 alerts:
   # Sources a watch reads. Remotive and the big job boards are never read.
   sources: [greenhouse, lever, ashby, smartrecruiters, recruitee, workable, workday, personio, breezy,
-            bamboohr, teamtailor]
+            bamboohr, teamtailor, darwinbox, keka, zohorecruit]
   # Alert on new jobs that score at least this, from 0 to 1. Empty means a job has to score
   # as well as the day's ranking.top-th best job, so it would make your daily picks.
   min_score:
@@ -229,7 +263,7 @@ alerts:
 outreach:
   # Sources whose picks get an email. Job boards are left out, their listings rarely say who to write to.
   sources: [greenhouse, lever, ashby, smartrecruiters, recruitee, workable, workday, personio, breezy,
-            bamboohr, teamtailor, hackernews]
+            bamboohr, teamtailor, darwinbox, keka, zohorecruit, hackernews]
   # One line about you for every email, like "Last year I cut our API response times in half."
   pitch: ""
   # Search for recruiters with a web search API: tavily, or empty for no search.
@@ -255,3 +289,11 @@ referrals:
   search_key_env: TAVILY_API_KEY
   # Most companies to search in one run.
   max_searches: 5
+
+# The day's to-do list and the follow-ups on what you sent, for "hirejutsu followups".
+followups:
+  # Working days after you apply, email someone or ask for a referral until a follow-up is due.
+  # Saturday and Sunday do not count.
+  after_days: 6
+  # Days after you apply until an application with no answer is noted as no reply.
+  no_reply_days: 21

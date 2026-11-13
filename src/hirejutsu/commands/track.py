@@ -1,6 +1,7 @@
 """Commands for keeping track of what you did with each job."""
 
 import csv
+import statistics
 from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -12,7 +13,10 @@ from rich.text import Text
 
 from ..desktop import open_url
 from ..errors import HirejutsuError
+from ..learning import FEW, Application, Group, answer_days, by_channel, by_score, by_timing, load_applications
 from ..models import Job, Match
+from ..ranking import RANKING_DEFAULTS
+from ..skips import RECENT_DAYS, skip_reasons, skipped_note, suggestion
 from ..store import STATUSES, Store
 
 DESCRIPTION_LINES = 40
@@ -23,6 +27,7 @@ EXPORT_COLUMNS = [
 ]
 REVIEW_PROMPT = "[a]pplied [s]kip [l]ater [o]pen [n]ext [q]uit "
 REVIEW_STATUSES = {"a": "applied", "s": "skipped", "l": "saved"}
+REASON_PROMPT = "Reason (optional): "
 
 
 def register(sub) -> None:
@@ -34,6 +39,8 @@ def register(sub) -> None:
         parser = sub.add_parser(name, help=summary)
         add_ids(parser)
         parser.add_argument("--note", metavar="TEXT", help="a note to keep with the change")
+        if status == "skipped":
+            parser.add_argument("--reason", metavar="TEXT", help='why you skip them, like "too senior"')
         parser.set_defaults(func=mark, status=status)
 
     parser = sub.add_parser("status", help="set any status, like interview, offer or rejected")
@@ -127,8 +134,16 @@ def mark(app, args) -> int:
     jobs = named_jobs(app, args)
     for job in jobs:
         app.store.set_status(job.id, args.status, args.note)
+        # Only skip takes a reason.
+        note_reason(app.store, job.id, getattr(args, "reason", None))
         app.console.print(Text(f"Marked job {job.id} as {args.status}: {job.title} at {job.company}"))
     return 0 if len(jobs) == len(args.ids) else 1
+
+
+def note_reason(store: Store, job_id: int, reason: str | None) -> None:
+    """Keep why you skipped a job as a note, for stats to count. No reason, no note."""
+    if reason and reason.strip():
+        store.add_note(job_id, skipped_note(reason.strip()))
 
 
 def note(app, args) -> int:
@@ -280,7 +295,47 @@ def stats(app, args) -> int:
     top = Counter(company for company, _, _ in applications).most_common(5)
     if top:
         console.print(Text("Top companies: " + ", ".join(f"{company} ({count})" for company, count in top)))
+    print_answers(console, load_applications(app.store))
+    reasons = skip_reasons(app.store, datetime.now(timezone.utc))
+    print_skips(console, reasons, app.config.section("ranking", RANKING_DEFAULTS))
     return 0
+
+
+def print_answers(console, applications: list[Application]) -> None:
+    """How many applications got an answer, by where, how soon and at what score you applied, and how fast."""
+    if not applications:
+        return
+    table = Table("Applied", Column("Jobs", justify="right"), Column("Answers", justify="right"),
+                  Column("Rate", justify="right"), title="What gets answers",
+                  caption="An answer is an interview, offer or rejection")
+    for groups in (by_channel(applications), by_timing(applications), by_score(applications)):
+        for group in groups:
+            if group.applications:
+                table.add_row(group.label, str(len(group.applications)), str(group.answers), answer_rate(group))
+        table.add_section()
+    console.print(table)
+    days = answer_days(applications)
+    if days:
+        answers = "1 answer" if len(days) == 1 else f"{len(days)} answers"
+        few = ", too few to tell" if len(days) < FEW else ""
+        console.print(f"Median days until an answer: {statistics.median(days):g} (from {answers}{few})")
+
+
+def answer_rate(group: Group) -> Text:
+    """The share of a group's applications that got an answer, unless the group is too small to tell."""
+    return Text("too few to tell", style="dim") if group.too_few else Text(f"{group.rate:.0%}")
+
+
+def print_skips(console, reasons: dict[str, list[Job]], ranking: dict) -> None:
+    """The reasons you gave most often for skipping jobs lately, and a setting to try for the clear ones."""
+    if not reasons:
+        return
+    common = ", ".join(f"{reason} ({len(jobs)})" for reason, jobs in list(reasons.items())[:5])
+    console.print(Text(f"Skip reasons in the last {RECENT_DAYS} days: {common}"))
+    for reason, jobs in reasons.items():
+        tip = suggestion(reason, jobs, ranking)
+        if tip:
+            console.print(Text(f"{len(jobs)} skips said {reason}: {tip}"))
 
 
 def export_row(job: Job, history: list) -> list:
@@ -330,7 +385,9 @@ def review_picks(app, picks: list[Match], ask) -> int:
             break
         if choice in REVIEW_STATUSES:
             status = REVIEW_STATUSES[choice]
+            reason = ask_reason(ask) if status == "skipped" else ""
             app.store.set_status(match.job.id, status)
+            note_reason(app.store, match.job.id, reason)
             console.print(f"Marked as {status}.")
             done[status] += 1
     summary = ", ".join(f"{count} {status}" for status, count in done.items())
@@ -348,6 +405,14 @@ def ask_choice(console, ask) -> str:
         if choice in ("a", "s", "l", "o", "n", "q"):
             return choice
         console.print("Type a, s, l, o, n or q.")
+
+
+def ask_reason(ask) -> str:
+    """Why you skip a pick, or "" when you give no reason. End of input means no reason."""
+    try:
+        return ask(REASON_PROMPT)
+    except EOFError:
+        return ""
 
 
 def print_pick(console, number: int, total: int, match: Match) -> None:

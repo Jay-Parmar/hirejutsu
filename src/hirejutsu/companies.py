@@ -23,6 +23,7 @@ USER_HEADER = (
 ATSES = (
     "greenhouse", "lever", "ashby", "smartrecruiters", "recruitee", "workable",
     "workday", "personio", "breezy", "bamboohr", "teamtailor",
+    "darwinbox", "keka", "zohorecruit",
 )
 GREENHOUSE_HOSTS = {
     "boards.greenhouse.io", "job-boards.greenhouse.io", "boards.eu.greenhouse.io", "job-boards.eu.greenhouse.io",
@@ -36,6 +37,7 @@ SUBDOMAINS = {
     "bamboohr.com": "bamboohr",
     "teamtailor.com": "teamtailor",
     "workable.com": "workable",
+    "keka.com": "keka",
 }
 RESERVED = {"www", "app", "api", "apply", "jobs"}
 LOCALE = re.compile(r"[a-z]{2}-[a-z]{2}", re.I)
@@ -227,6 +229,15 @@ def detect(text: str) -> tuple[str, str] | None:
         found = "workable", "" if board == "j" else board
     elif domain.endswith(".myworkdayjobs.com") or domain == "myworkdaysite.com":
         found = "workday", _workday(host, [part for part in path if not LOCALE.fullmatch(part)])
+    elif domain in ("darwinbox.in", "darwinbox.com") and sub not in RESERVED:
+        # Boards on darwinbox.in go by their subdomain, the ones on darwinbox.com by their host.
+        board = sub if domain == "darwinbox.in" else host
+        # A board shared by a group of companies names the company, as in /ms/candidatev2/a651fd/careers.
+        company = _after(path, "candidatev2") or _after(path, "candidate")
+        found = "darwinbox", board if company in ("", "main", "careers") else f"{board}/{company}"
+    elif domain.startswith("zohorecruit.") and sub not in RESERVED:
+        # Each region has a domain of its own, like acme.zohorecruit.in, so the board is the whole host.
+        found = "zohorecruit", host
     elif domain in SUBDOMAINS and sub not in RESERVED:
         found = SUBDOMAINS[domain], sub
     else:

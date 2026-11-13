@@ -1,0 +1,85 @@
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from hirejutsu.alerts import pick_alerts
+from hirejutsu.config import Config
+from hirejutsu.daily import candidates, pick_today, ranking_settings
+from hirejutsu.models import Job, Profile
+from hirejutsu.ranking import rank
+from hirejutsu.store import Store
+
+NOW = datetime(2026, 11, 12, 9, 0, tzinfo=timezone.utc)
+PROFILE = Profile(text="Python and Django developer", skills=["python", "django"])
+
+
+def job(name, company, description="python", source="lever"):
+    return Job(source, name, f"Python Engineer {name}", company, f"https://x/{name}", description=description)
+
+
+def apply(store, company, count, days=40, answered=0, source="lever"):
+    """Apply to count jobs at company days ago, of which the first answered got an answer."""
+    for number in range(count):
+        store.upsert_jobs([job(f"{company}-{source}-{number}", company, source=source)], NOW - timedelta(days=days))
+        job_id = max(stored.id for stored in store.find_jobs())
+        store.set_status(job_id, "applied", at=NOW - timedelta(days=days))
+        if number < answered:
+            store.set_status(job_id, "rejected", at=NOW - timedelta(days=days - 5))
+
+
+def picked(matches):
+    return [match.job.external_id for match in matches]
+
+
+@pytest.fixture
+def store(tmp_path):
+    with Store(tmp_path / "test.db") as store:
+        yield store
+
+
+def test_jobs_at_a_company_that_never_answers_move_down(store, tmp_path):
+    apply(store, "Globex", 3)
+    store.upsert_jobs([job("a", "Globex", "python django"), job("b", "Initech")], NOW)
+    matches = pick_today(store, Config({"learning": {"penalty": 0.5}}, tmp_path), PROFILE, NOW)
+    assert picked(matches) == ["b", "a"]
+    assert matches[1].reasons[0] == "No answer to 3 applications here"
+    assert store.picks(NOW.date())[1].reasons[0] == "No answer to 3 applications here"
+
+
+def test_jobs_from_the_channel_that_answers_more_move_up(store, tmp_path):
+    apply(store, "Pages", 10, answered=1)
+    apply(store, "Boards", 10, answered=5, source="remoteok")
+    store.upsert_jobs([job("a", "Globex", "python django"), job("b", "Initech", source="remoteok")], NOW)
+    matches = pick_today(store, Config({"learning": {"boost": 0.5}}, tmp_path), PROFILE, NOW)
+    assert picked(matches) == ["b", "a"]
+    assert matches[0].reasons[0] == "Job boards answered 50% of your applications, career pages 10%"
+
+
+def test_learning_enabled_false_leaves_the_picks_alone(store, tmp_path):
+    apply(store, "Globex", 3)
+    store.upsert_jobs([job("a", "Globex", "python django"), job("b", "Initech")], NOW)
+    config = Config({"learning": {"enabled": False, "penalty": 0.5}}, tmp_path)
+    matches = pick_today(store, config, PROFILE, NOW)
+    assert picked(matches) == ["a", "b"]
+    assert "No answer to 3 applications here" not in matches[0].reasons
+
+
+@pytest.mark.parametrize("count, answered, days", [(0, 0, 40), (2, 0, 40), (3, 1, 40), (3, 0, 20)])
+def test_the_picks_stay_the_same_until_there_is_enough_to_learn_from(store, tmp_path, count, answered, days):
+    apply(store, "Company 1", count, days, answered)
+    store.upsert_jobs([job(str(n), f"Company {n % 5}", "python django" if n % 2 else "python") for n in range(10)],
+                      NOW)
+    config = Config({"ranking": {"top": 4, "per_company": 1}}, tmp_path)
+    expected = rank(candidates(store, NOW), PROFILE, ranking_settings(config), NOW)
+    assert len(expected) == 4
+    assert pick_today(store, config, PROFILE, NOW) == expected
+
+
+@pytest.mark.parametrize("enabled, alerted", [(True, []), (False, ["new"])])
+def test_alerts_learn_from_your_applications_like_the_daily_picks(store, tmp_path, enabled, alerted):
+    apply(store, "Globex", 3)
+    store.upsert_jobs([job("old1", "Initech", "python django"), job("old2", "Hooli", "python django")],
+                      NOW - timedelta(hours=3))
+    store.upsert_jobs([job("new", "Globex", "python django")], NOW)
+    config = Config({"ranking": {"top": 2}, "learning": {"enabled": enabled}}, tmp_path)
+    assert picked(pick_alerts(store, config, PROFILE, NOW, since=NOW)) == alerted

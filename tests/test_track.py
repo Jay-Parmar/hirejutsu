@@ -240,7 +240,7 @@ def test_review_records_each_choice(home, monkeypatch, capsys):
     opened = []
     monkeypatch.setattr(track, "open_url", opened.append)
     pick_today(home, 1, 2, 3)
-    assert review(home, answers("a", "o", "S", "what", "l")) == 0
+    assert review(home, answers("a", "o", "S", "", "what", "l")) == 0
     assert statuses(home) == {1: "applied", 2: "skipped", 3: "saved"}
     assert opened == ["https://x/b"]
     out = capsys.readouterr().out
@@ -257,7 +257,7 @@ def test_review_next_and_quit_leave_picks_new(home):
 def test_review_leaves_out_picks_that_have_a_status(home, capsys):
     pick_today(home, 1, 2)
     hj(home, "applied", "1")
-    assert review(home, answers("s")) == 0
+    assert review(home, answers("s", "")) == 0
     assert statuses(home) == {1: "applied", 2: "skipped", 3: "new"}
     out = capsys.readouterr().out
     assert "Pick 2 of 2" in out and "Pick 1 of 2" not in out

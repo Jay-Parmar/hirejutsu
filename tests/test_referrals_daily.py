@@ -11,7 +11,7 @@ from hirejutsu.ranking import rank
 from hirejutsu.store import Store
 
 NOW = datetime(2026, 11, 10, 9, 0, tzinfo=timezone.utc)
-PROFILE = Profile(text="Python developer", skills=["python", "django"])
+PROFILE = Profile(text="Python and Django developer", skills=["python", "django"])
 PRIYA = "- {name: Priya Sharma, company: Razorpay, position: SDE 2}\n"
 
 

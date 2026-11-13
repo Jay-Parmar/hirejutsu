@@ -3,7 +3,7 @@
 from collections import Counter
 from datetime import datetime, timedelta
 
-from . import ai, referrals
+from . import ai, direct, fit, learning, referrals
 from .config import Config
 from .eligibility import applicant_notice, notice_days
 from .http import Client
@@ -38,6 +38,7 @@ def pick_today(store: Store, config: Config, profile: Profile, now: datetime, cl
     """Add the best candidates to today's picks and return them. With ai.enabled an AI rescores a longer shortlist."""
     settings = ranking_settings(config)
     network = referrals.load_network(config, strict=False)
+    lessons = learning.load_lessons(store, config, now)
     ai_settings = ai.load_settings(config)
     jobs = candidates(store, now)
     earlier = store.picks(now.date())
@@ -45,11 +46,14 @@ def pick_today(store: Store, config: Config, profile: Profile, now: datetime, cl
         # Room for the earlier picks, which are likely on the shortlist again.
         shortlist = rank(jobs, profile, {**settings, "top": ai_settings["candidates"] + len(earlier)}, now)
         rescored = ai.rerank(shortlist, profile, ai_settings, store, client or ai.make_client(ai_settings))
-        matches = pick_more(network.rerank(rescored), earlier, settings["top"], settings["per_company"])
+        matches = pick_more(lessons.rerank(network.rerank(rescored)), earlier, settings["top"], settings["per_company"])
     else:
         # Any job ranked in full can move up when you know someone there.
-        shortlist = network.rerank(rank_all(jobs, profile, settings, now))
+        shortlist = lessons.rerank(network.rerank(rank_all(jobs, profile, settings, now)))
         matches = pick_more(shortlist, earlier, settings["top"], settings["per_company"])
+    # Picks from job boards point you to the company's own site, where applications get read.
+    matches = direct.point(matches, jobs, profile, settings, now, config)
+    matches = fit.add_best_resume(matches, profile, config)
     store.record_picks(now.date(), matches)
     return matches
 

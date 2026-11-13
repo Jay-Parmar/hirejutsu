@@ -1,0 +1,244 @@
+"""Learning from your own applications: which ways of applying get answers, and moving the picks by it."""
+
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+
+from .companies import ATSES
+from .config import Config
+from .models import Job, Match
+from .outreach import EMAILED
+from .referrals import ASKED, company_key
+from .store import Store
+
+LEARNING_DEFAULTS = {
+    "enabled": True,
+    "min_ignored": 3,
+    "wait_days": 30,
+    "penalty": 0.1,
+    "boost": 0.05,
+}
+# Statuses that mean you applied, and the ones among them that mean the company answered.
+APPLIED = ("applied", "interview", "offer", "rejected")
+ANSWERS = ("interview", "offer", "rejected")
+# A referral ask or a recruiter email counts for an application when it came before it or at most
+# this many days after.
+NOTE_DAYS = 3
+# Fewer applications than this are too few to tell anything from their answer rate.
+FEW = 5
+# Career pages and job boards each need this many applications before their answer rates move the picks.
+CHANNEL_MIN = 10
+CAREER_PAGE = "career page"
+JOB_BOARD = "job board"
+# How soon after a job was posted you applied: the most days of each band, and its name.
+TIMING = [
+    (1, "within a day of posting"),
+    (3, "2 to 3 days after posting"),
+    (7, "4 to 7 days after posting"),
+    (None, "8 or more days after posting"),
+]
+# The score a job was picked with: the lowest score of each band, and its name.
+SCORES = [
+    (0.7, "to picks scoring 0.70 and up"),
+    (0.6, "to picks scoring 0.60 to 0.69"),
+    (0.5, "to picks scoring 0.50 to 0.59"),
+    (0.0, "to picks scoring below 0.50"),
+]
+
+
+@dataclass
+class Application:
+    """A job you applied to, when you did and when the company answered."""
+
+    job: Job
+    applied: datetime
+    # The first interview, offer or rejection. None while there is none.
+    answered: datetime | None = None
+    # You asked someone for a referral, or emailed a recruiter, around the time you applied.
+    asked: bool = False
+    emailed: bool = False
+    # The job came from a fresh alert.
+    alerted: bool = False
+    # The job's score when it was picked. None when it never was.
+    score: float | None = None
+
+    @property
+    def days_after_posting(self) -> int:
+        """Days from when the job was posted, or first seen if that was earlier, to when you applied."""
+        posted = min(when for when in (self.job.posted_at, self.job.first_seen) if when)
+        return max(0, days_between(posted, self.applied))
+
+    @property
+    def days_to_answer(self) -> int | None:
+        """Days from applying to the first answer. None without an answer that came after applying."""
+        if self.answered is None or self.answered <= self.applied:
+            return None
+        return days_between(self.applied, self.answered)
+
+
+def days_between(start: datetime, end: datetime) -> int:
+    """Calendar days in your time zone from start to end."""
+    return (end.astimezone().date() - start.astimezone().date()).days
+
+
+def load_applications(store: Store) -> list[Application]:
+    """Every job you applied to or got further with."""
+    alerted = store.alerted_job_ids()
+    scores = store.pick_scores()
+    return [
+        application(job, store.history(job.id), job.id in alerted, scores.get(job.id))
+        for job in store.find_jobs(statuses=APPLIED)
+    ]
+
+
+def application(job: Job, history: list, alerted: bool = False, score: float | None = None) -> Application:
+    """What the history of a job you applied to says about the application."""
+    applied = next(at for status, at, _ in history if status in APPLIED)
+    answered = next((at for status, at, _ in history if status in ANSWERS), None)
+    until = applied + timedelta(days=NOTE_DAYS)
+    notes = [note for _, at, note in history if note and at <= until]
+    return Application(
+        job, applied, answered,
+        asked=any(ASKED.fullmatch(note) for note in notes),
+        emailed=any(note.startswith(EMAILED) for note in notes),
+        alerted=alerted,
+        score=score,
+    )
+
+
+def channel(source: str) -> str:
+    """Career page for jobs from the company career page sources, job board for the rest."""
+    return CAREER_PAGE if source in ATSES else JOB_BOARD
+
+
+@dataclass
+class Group:
+    """Applications that have something in common, like where you applied."""
+
+    label: str
+    applications: list[Application]
+
+    @property
+    def answers(self) -> int:
+        return sum(1 for application in self.applications if application.answered)
+
+    @property
+    def rate(self) -> float:
+        """The share of the applications that got an answer."""
+        return self.answers / len(self.applications) if self.applications else 0.0
+
+    @property
+    def too_few(self) -> bool:
+        return len(self.applications) < FEW
+
+
+def channels(applications: list[Application]) -> dict[str, Group]:
+    """The applications made on career pages and on job boards, by channel."""
+    groups = {name: Group(f"on a {name}", []) for name in (CAREER_PAGE, JOB_BOARD)}
+    for application in applications:
+        groups[channel(application.job.source)].applications.append(application)
+    return groups
+
+
+def by_channel(applications: list[Application]) -> list[Group]:
+    """Applications by where and how you applied. One can be in more than one group."""
+    return [
+        *channels(applications).values(),
+        Group("with a referral ask", [application for application in applications if application.asked]),
+        Group("with a recruiter email", [application for application in applications if application.emailed]),
+        Group("from a fresh alert", [application for application in applications if application.alerted]),
+    ]
+
+
+def by_timing(applications: list[Application]) -> list[Group]:
+    """Applications by how many days after the job was posted you applied."""
+    groups = {name: Group(name, []) for _, name in TIMING}
+    for application in applications:
+        days = application.days_after_posting
+        name = next(name for most, name in TIMING if most is None or days <= most)
+        groups[name].applications.append(application)
+    return list(groups.values())
+
+
+def by_score(applications: list[Application]) -> list[Group]:
+    """Applications by the score the job was picked with, leaving out jobs that were never picked."""
+    groups = {name: Group(name, []) for _, name in SCORES}
+    for application in applications:
+        if application.score is not None:
+            name = next(name for lowest, name in SCORES if application.score >= lowest)
+            groups[name].applications.append(application)
+    return list(groups.values())
+
+
+def answer_days(applications: list[Application]) -> list[int]:
+    """Days until the first answer, for each application that got one."""
+    return [application.days_to_answer for application in applications if application.days_to_answer is not None]
+
+
+class Lessons:
+    """What your applications so far say about the picks, and the score changes that come with it."""
+
+    def __init__(self, settings: dict, ignored: dict[str, int] | None = None, better: tuple[str, str] | None = None):
+        self.settings = settings
+        # How many applications went unanswered, by company key, at companies that answered none.
+        self.ignored = ignored or {}
+        # The channel that answers you more often and the reason to show for it, or None.
+        self.better = better
+
+    def __bool__(self) -> bool:
+        return bool(self.ignored or self.better)
+
+    def rerank(self, matches: list[Match]) -> list[Match]:
+        """The matches best first, after the changes learned. Unchanged when nothing was learned."""
+        if not self:
+            return matches
+        return sorted((self._moved(match) for match in matches), key=lambda match: match.score, reverse=True)
+
+    def _moved(self, match: Match) -> Match:
+        change, reasons = 0.0, []
+        ignored = self.ignored.get(company_key(match.job.company))
+        if ignored:
+            change -= self.settings["penalty"]
+            reasons.append(f"No answer to {ignored} applications here")
+        if self.better and channel(match.job.source) == self.better[0]:
+            change += self.settings["boost"]
+            reasons.append(self.better[1])
+        if not reasons:
+            return match
+        score = min(1.0, max(0.0, match.score + change))
+        return Match(match.job, round(score, 3), [*reasons, *match.reasons])
+
+
+def load_lessons(store: Store, config: Config, now: datetime) -> Lessons:
+    """What your applications so far say about the picks. Nothing when learning is off."""
+    settings = config.section("learning", LEARNING_DEFAULTS)
+    if not settings["enabled"]:
+        return Lessons(settings)
+    applications = load_applications(store)
+    return Lessons(settings, ignored_companies(applications, settings, now), better_channel(applications))
+
+
+def ignored_companies(applications: list[Application], settings: dict, now: datetime) -> dict[str, int]:
+    """Companies that answered none of your applications when at least min_ignored are wait_days old, by key."""
+    cutoff = now - timedelta(days=settings["wait_days"])
+    companies: dict[str, list[Application]] = {}
+    for application in applications:
+        key = company_key(application.job.company)
+        if key:
+            companies.setdefault(key, []).append(application)
+    ignored = {}
+    for key, found in companies.items():
+        waited = [application for application in found if application.applied <= cutoff]
+        if len(waited) >= settings["min_ignored"] and not any(application.answered for application in found):
+            ignored[key] = len(waited)
+    return ignored
+
+
+def better_channel(applications: list[Application]) -> tuple[str, str] | None:
+    """The channel that answers you at least twice as often as the other, and why, once both have CHANNEL_MIN."""
+    groups = channels(applications)
+    for name, other in ((CAREER_PAGE, JOB_BOARD), (JOB_BOARD, CAREER_PAGE)):
+        best, rest = groups[name], groups[other]
+        enough = min(len(best.applications), len(rest.applications)) >= CHANNEL_MIN
+        if enough and best.answers and best.rate >= 2 * rest.rate:
+            return name, f"{name.capitalize()}s answered {best.rate:.0%} of your applications, {other}s {rest.rate:.0%}"
+    return None

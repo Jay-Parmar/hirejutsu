@@ -395,10 +395,10 @@ def _learn(pool: list[_Entry], run: _Run) -> None:
 
 def _learn_text(run: _Run) -> None:
     """Weigh words by how rare they are in the shortlisted descriptions, and turn your resume into a vector."""
-    docs = [_terms(_text(entry.job)) for entry in run.shortlist]
+    docs = [word_counts(_text(entry.job)) for entry in run.shortlist]
     counts = Counter(word for doc in docs for word in doc)
     run.idf = {word: _rarity(count, len(docs)) for word, count in counts.items()}
-    run.resume = _vector(_terms(run.profile.text.lower()), run.idf)
+    run.resume = tfidf_vector(word_counts(run.profile.text.lower()), run.idf)
 
 
 def _score_quick(entry: _Entry, run: _Run) -> None:
@@ -415,9 +415,9 @@ def _score_quick(entry: _Entry, run: _Run) -> None:
 
 def _score_fully(entry: _Entry, text: str, run: _Run) -> None:
     """Add what needs the whole description: the years it asks for and how close it is to your resume."""
-    entry.asked = _years_asked(text)
+    entry.asked = years_asked(text)
     entry.parts["seniority"] = _seniority(entry, run)
-    entry.parts["text"] = _similarity(_vector(_terms(text), run.idf), run.resume) if run.resume else NEUTRAL
+    entry.parts["text"] = cosine(tfidf_vector(word_counts(text), run.idf), run.resume) if run.resume else NEUTRAL
     entry.score = _combine(entry.parts, run.settings["weights"])
 
 
@@ -499,7 +499,7 @@ def _level(words: list[str]) -> str | None:
     return entry[0] if entry else max(found, key=lambda word: LEVELS[word][0])
 
 
-def _years_asked(text: str) -> tuple[int, int | None] | None:
+def years_asked(text: str) -> tuple[int, int | None] | None:
     """Years of experience a description asks for, as (low, high) with high None when open ended."""
     asked = None
     for match in YEARS.finditer(text):
@@ -592,20 +592,20 @@ def _location(job: Job, run: _Run) -> float:
     return 1.0 if place else 0.0
 
 
-def _terms(text: str) -> Counter:
+def word_counts(text: str) -> Counter:
     """Word counts for comparing text, without stopwords, numbers and single letters."""
     words = WORD.findall(text)
     return Counter(word for word in words if len(word) > 1 and word[0].isalpha() and word not in STOPWORDS)
 
 
-def _vector(counts: Counter, idf: dict[str, float]) -> dict[str, float]:
+def tfidf_vector(counts: Counter, idf: dict[str, float]) -> dict[str, float]:
     """Unit length TF-IDF vector over the words in idf."""
     vector = {word: (1 + math.log(count)) * idf[word] for word, count in counts.items() if word in idf}
     norm = math.sqrt(sum(value * value for value in vector.values()))
     return {word: value / norm for word, value in vector.items()} if norm else {}
 
 
-def _similarity(a: dict[str, float], b: dict[str, float]) -> float:
+def cosine(a: dict[str, float], b: dict[str, float]) -> float:
     """Cosine similarity of two unit vectors."""
     if len(a) > len(b):
         a, b = b, a

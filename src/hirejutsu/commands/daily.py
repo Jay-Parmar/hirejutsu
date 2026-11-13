@@ -2,11 +2,15 @@
 
 from datetime import date, datetime
 
+from rich.text import Text
+
 from ..daily import candidates, pick_today, ranking_settings
+from ..direct import add_companies
 from ..ranking import rank
-from ..report import print_picks, report_settings, write_reports
+from ..report import print_picks, report_settings, source_label, write_reports
 from ..resume import load_profile
 from .fetch import fetch_jobs, print_results
+from .followups import today_part
 from .notify import send_picks
 from .report import show_saved
 
@@ -43,10 +47,13 @@ def run(app, args) -> int:
     if kept:
         app.console.print(f"Kept {kept} {'pick' if kept == 1 else 'picks'} from earlier today, added {len(added)}.")
     print_picks(app.console, matches, title=f"Picks for {now.date()}")
-    files = write_reports(matches, app.config, now.date())
+    for company, job in add_companies(app.config, added):
+        app.console.print(Text(f"Added {company.name} ({company.key}) from a pick on {source_label(job.source)}."))
+    todo = today_part(app, now)
+    files = write_reports(matches, app.config, now.date(), todo)
     show_saved(app, files, args.open or reports["open"])
     if added and not args.no_notify:
-        send_picks(app, added, now.date(), files, first=kept + 1)
+        send_picks(app, added, now.date(), files, first=kept + 1, todo=todo)
     return 0
 
 

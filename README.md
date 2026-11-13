@@ -7,16 +7,21 @@ shows you the 10 best each day. Everything stays on your computer, and it never 
 anywhere for you. On Workday career sites it can type your details into the application form in a
 browser window you control, and you sign in and submit.
 
-- 448 company career pages on Greenhouse, Lever, Ashby, Workday and 7 more applicant tracking
-  systems, plus any company you add
+- 595 company career pages on Greenhouse, Lever, Ashby, Workday and 10 more applicant tracking
+  systems, many of them hiring in India, plus any company you add
 - 9 remote job boards and Hacker News "Who is hiring?"
 - Optional: LinkedIn, Indeed, Naukri, Glassdoor and ZipRecruiter
+- Points picks from job boards to the company's own careers page, where applications get read
 - Reads PDF, DOCX, TXT and MD resumes for skills, titles and years of experience
+- Shows what each job asks that your resume doesn't, and which of your resume versions fits best
+- Builds a one-page resume and cover note for a job from your own bullets, without inventing any
 - Skips jobs you can't get: far more years than you have, a language you don't speak, a shorter
   notice period than yours or a work permit you don't have
 - Leaves out reposted, evergreen and taken down postings, and notes when a job you applied to
   closes
 - Explains every pick, writes a daily HTML report and tracks what you applied to
+- Keeps a daily to-do list of jobs to apply to, people to ask and follow-ups due, with drafts
+- Shows which ways of applying get answers and stops wasting picks on companies that never reply
 - Finds who to write to at the companies and drafts the emails, for you to send yourself
 - Shows who you know at each company from your LinkedIn connections and drafts referral asks
 - Fills Workday application forms with your details, for you to check and submit
@@ -112,7 +117,8 @@ hirejutsu doctor
 ```
 
 `doctor` looks at Python, the config, your resume, your applicant details, the sources, the last
-fetch, the schedule, notifications, AI, recruiter emails and referrals, and says what to fix.
+fetch, the schedule, notifications, AI, recruiter emails, referrals and your bullet bank, and says
+what to fix.
 
 ## Resume
 
@@ -128,6 +134,36 @@ Skills are matched against a built-in list of common skills, technical and non-t
 Anything you set under `profile` in the config wins: `skills` are added to the ones found,
 while `titles` and `years` replace the ones detected.
 
+### Resume versions and fit
+
+To see how your resume fits a saved job:
+
+```
+hirejutsu fit 42      # the job id, as shown by run, today and top
+hirejutsu fit -t 3    # today's pick #3
+```
+
+It lists the job's skills your resume shows, each with the line that shows it, and the ones the job
+asks for that your resume doesn't show. Skills under a heading like Requirements or Must have come
+first, and those under Nice to have, Bonus or Preferred are marked. Skills come from the built-in
+list and `profile.skills`. It also gives the years the job asks against yours, and whether the
+title is close to the titles you want.
+
+If you keep more than one resume, like one for backend jobs and one for data jobs, put the others in
+the data folder and list them under `resumes`:
+
+```yaml
+resume: resume.pdf
+resumes: [backend.pdf, data.pdf]
+```
+
+Each pick in the report then gets a line like "Best resume: backend.pdf; missing: Go, Kubernetes",
+with the version that fits the job best and up to 3 skills the job asks for that it doesn't show,
+leaving out nice to have ones. A version fits better the more of the job's skills it shows, those
+under a required heading counting double and nice to have ones half, and the closer its words are
+to the job's. Without `resumes` the line only names what your resume doesn't show. `fit` gives the
+score of each version, and `doctor` checks that each one can be read.
+
 ## Applicant details
 
 ```
@@ -139,6 +175,59 @@ hirejutsu applicant          # show what is filled in and what is missing
 name, email, phone, address, links, jobs, education and answers to common questions like your
 notice period. The first `--edit` fills in the name, email, phone and links found in your resume.
 The file stays on your computer.
+
+## Tailored resumes
+
+`hirejutsu tailor <id>` writes a resume and a short cover note for one saved job, with your most
+relevant experience first. It only picks and orders lines you wrote yourself, so it never makes
+anything up, and it uses no AI.
+
+Your lines live in `resume.yaml` in the data folder: a few summary lines to choose from, your skills
+by group, your jobs and projects with their bullets, and your schools. Your name and contact details
+come from `applicant.yaml`. Start the file from your resume, then check it, as where each line goes
+is a guess:
+
+```
+hirejutsu tailor --init    # start resume.yaml from your resume
+hirejutsu tailor 42        # a resume and cover note for job 42
+hirejutsu tailor -t 3      # or for today's pick #3
+```
+
+A bullet can have tags, words it shows without naming them. Tags count when matching a job and are
+never printed:
+
+```yaml
+work:
+  - title: Senior Software Engineer
+    company: Acme Payments
+    start: 2021-01
+    end:
+    bullets:
+      - Built payment services in Go and Python on AWS.
+      - text: Cut report times by 40% with a read replica.
+        tags: [PostgreSQL, performance]
+```
+
+For each job it:
+
+- keeps the bullets that show the most of the job's skills, in any spelling, and then of the words
+  it uses most. The current job keeps up to 6, the next 4, then 3 and older ones 2. Every job keeps
+  at least one, jobs stay newest first and bullets stay in your order.
+- adds a project only when it shows skills of the job that your jobs don't.
+- puts the job's skills first in each skill group and picks the summary line that names most of
+  them.
+- keeps to one A4 page, `tailor.max_lines` (52) lines, by dropping the bullets that fit least.
+
+It prints the skills it matched and how many bullets each job kept. The files go to the `tailored`
+folder in the data folder: `Asha_Rao_Resume_Acme_2026-11-12.docx` with a `.md` copy, and
+`Asha_Rao_Cover_Note_Acme_2026-11-12.txt` and `.docx`. A second run on the same day adds `_2`, so
+nothing is written over. The resume is one plain column with standard headings and no tables, text
+boxes or images, which applicant tracking systems read well. The cover note names the role and gives
+your years of experience and two or three of the chosen bullets as you wrote them, in about 150
+words.
+
+`tailor.bank` in the config moves `resume.yaml` elsewhere. `hirejutsu doctor` counts the jobs and
+bullets in it and points out mistakes, like a bullet with a colon that needs quotes.
 
 ## Workday forms
 
@@ -181,6 +270,9 @@ What it fills:
 - Voluntary Disclosures and Self Identify: only what you filled in under `gender`, `ethnicity`,
   `veteran_status` and `disability`.
 
+With `resumes` set, it uploads the version that fits the job best when the link is a job hirejutsu
+saved, and your main resume otherwise. Add `--resume <file>` to upload another one.
+
 It never changes a field that already has a value, never ticks a box that asks you to agree or
 consent, never clicks Save and Continue or Submit, and never signs in, creates an account or
 solves a captcha.
@@ -211,8 +303,9 @@ A source that fails is reported and skipped, the others still run.
 ## Company career pages
 
 hirejutsu reads jobs straight from company career pages on Greenhouse, Lever, Ashby,
-SmartRecruiters, Recruitee, Workable, Workday, Personio, Breezy HR, BambooHR and Teamtailor.
-Each of these is a source of its own, and 448 companies come built in.
+SmartRecruiters, Recruitee, Workable, Workday, Personio, Breezy HR, BambooHR, Teamtailor,
+Darwinbox, Keka and Zoho Recruit. Each of these is a source of its own, and 595 companies come
+built in, among them Indian product companies and the India tech centres of many global firms.
 
 ```
 hirejutsu companies                                 # companies per ATS, and the list
@@ -229,12 +322,16 @@ hirejutsu companies unstar Stripe
 Your changes go to `companies.yaml` in the data folder. Set `builtin: false` under `companies`
 in the config to read only your own companies.
 
-To keep the daily fetch to about two minutes, these sources keep only jobs posted within
+Zoho Recruit boards are read from the careers page's RSS feed. Some companies turn it off, and it
+can leave out some of the jobs the page shows.
+
+To keep the daily fetch to a few minutes, these sources keep only jobs posted within
 `search.max_age_days` and, when you have keywords or target titles, jobs whose title shares a
 word with them ("Backend Engineer" also keeps "Engineering Manager"). Set `title_filter: false`
 for a source to keep every job. Greenhouse, SmartRecruiters, Workday and BambooHR need one more
 request per job for its description. They read up to `max_details` (300) new jobs per fetch,
-newest first, and the rest on the next fetch.
+newest first, and the rest on the next fetch. Workday takes the longest, as it lists 20 jobs a
+request; a lower `max_pages` for `workday` makes it quicker.
 
 ## Remote job boards
 
@@ -295,6 +392,26 @@ These sites forbid scraping in their terms of use. That is why they stay off unt
 on, at your own risk. hirejutsu only reads job listings, a few searches a day, and never logs in
 or applies for you. If a site starts refusing requests (usually a temporary rate limit on your
 IP address), `hirejutsu fetch` shows the error and skips that site's other searches for the run.
+
+## Apply on the company site
+
+An application on the company's own site is more likely to be read than one sent through a job
+board: in CareerPlug's data, career pages brought 13% of applicants but 26% of hires, while job
+boards brought 61% of applicants and 42% of hires. So when a pick comes from LinkedIn, Indeed,
+Naukri, Glassdoor, ZipRecruiter or a remote job board other than Hacker News, hirejutsu points you to
+the company's careers page:
+
+- If hirejutsu also read the same job (same company and title) from the company's career page and
+  it passes your filters, that copy becomes the pick, with the same score and reasons.
+- Otherwise, if hirejutsu reads the company's career page, built in or added by you, the first
+  reason links it, like "Apply on Acme's careers page: https://jobs.lever.co/acme".
+- Otherwise, if the job's link or description points to a careers page, the first reason links that
+  one, and the company is added to `companies.yaml` so later fetches read its jobs directly. `run`
+  prints what it added, like "Added Acme (lever:acme) from a pick on LinkedIn."
+
+Set `add_companies: false` under `direct` in the config to keep your companies as they are. A board
+you removed with `companies remove` is never added back. The links in the reasons are clickable in
+the HTML report.
 
 ## Daily picks
 
@@ -385,6 +502,18 @@ hirejutsu explain 42
 
 The id is shown by `run`, `today` and `top`.
 
+### What gets answers
+
+Once you have applied to enough jobs, the answers you got move the picks a little:
+
+- A company that answered none of your applications, when 3 or more of them are at least 30 days
+  old, loses 0.1 from its jobs' scores, and the reason says "No answer to 3 applications here".
+- When career pages or job boards answer you at least twice as often as the other, with 10 or
+  more applications to each, their jobs gain 0.05 and the reason gives both answer rates.
+
+Until then the picks stay as they are. The `learning` section of the config changes the numbers,
+and `enabled: false` turns it off. `hirejutsu stats` shows the answer rates behind it.
+
 ## Tracking applications
 
 Apply on the company's site, then record it here. A typical morning:
@@ -393,7 +522,7 @@ Apply on the company's site, then record it here. A typical morning:
 hirejutsu run              # fetch and pick today's jobs
 hirejutsu review           # go through the picks: applied, skip, later or open
 hirejutsu applied -t 1 3 7 # or mark picks #1, #3 and #7 as applied in one go
-hirejutsu stats            # statuses, applications per week, response rate
+hirejutsu stats            # statuses, response rate and what gets answers
 ```
 
 Commands take job ids from the ID column, or today's pick numbers (the # column) with `-t`.
@@ -412,10 +541,51 @@ hirejutsu export           # CSV of tracked jobs in the data folder
 `status` takes new, saved, applied, interview, offer, rejected or skipped. Jobs you mark are left
 out of later picks.
 
-Career pages on Greenhouse, Lever, Ashby, Recruitee, Workable, Personio, Breezy HR, BambooHR and
-Teamtailor list every open job, so hirejutsu notices when one is taken down and no longer picks it.
+`stats` also shows what gets answers: how many of your applications led to an interview, offer or
+rejection, by where and how soon you applied and by the pick's score, and how long answers took.
+A group of fewer than 5 applications is too few to tell. When you skip a job, say why with
+`hirejutsu skip 12 --reason "too senior"` or when `review` asks. `stats` lists the common reasons
+of the last 30 days and, for clear ones, a setting to try. It never changes your config.
+
+Career pages on Greenhouse, Lever, Ashby, Recruitee, Workable, Personio, Breezy HR, BambooHR,
+Teamtailor, Darwinbox and Keka list every open job, so hirejutsu notices when one is taken down and
+no longer picks it.
 If you saved it, applied or have an interview, `fetch` names it and `show` gives the date it closed,
 but its status stays as it is.
+
+## Follow-ups
+
+An email or referral ask that got no answer often gets one after a polite nudge. `followups`, or
+`todo` for short, lists what to do today and drafts a short nudge for each follow-up that is due.
+It never sends anything.
+
+```
+hirejutsu followups            # today's to-do list
+hirejutsu followups --open     # open the page when it is done
+hirejutsu followups done 42    # after you followed up
+```
+
+The list has, in this order:
+
+- today's picks you have not marked yet, to apply to
+- people you know at today's picks that you have not asked for a referral yet
+- follow-ups that are due, each with a short message
+- applications that just went to no reply
+
+A follow-up is due `followups.after_days` (6) working days after you mark a job applied, record an
+email with `outreach sent` or ask someone with `referrals asked`. Saturday and Sunday don't count.
+The message goes to the address you emailed or the person you asked. For an application it says to
+check the status on the site where you applied and, when `outreach` found a hiring address for the
+job, adds an email to it. Messages are signed with the name in `applicant.yaml`.
+
+Each of these gets one follow-up. Once you have sent it, record it with
+`hirejutsu followups done <id>` and it waits for an answer. Jobs at interview, offer, rejected or
+skipped need no follow-up. An application with no answer `followups.no_reply_days` (21) days after
+you applied, and `after_days` working days after its follow-up was done or due, gets "No reply after
+21 days" in its history and leaves the list. Its status stays applied.
+
+The list is saved in `reports/todo-YYYY-MM-DD.md` and `.html` in the data folder. The daily report
+and notification start with a short Today part: the counts and the first few of each.
 
 ## Recruiter emails
 
@@ -713,12 +883,15 @@ ai:
 | `init`, `config --edit`, `doctor` | create the data folder, edit the config, check the setup |
 | `resume`, `applicant` | show what was read from your resume, and your details for forms and emails |
 | `workday <link>` | fill a Workday application in a browser window, for you to check and submit |
+| `tailor <id>`, `tailor --init` | write a resume and cover note for one job from your own bullets |
 | `sources`, `fetch`, `companies` | list sources, download jobs, manage company career pages |
 | `run`, `today`, `top` | pick today's jobs, show them again, rank without recording |
 | `explain <id>` | show how one job scored |
+| `fit <id>` | show which of a job's skills your resume shows and which version of it fits best |
 | `report` | rebuild a day's report files |
 | `review`, `applied`, `skip`, `save`, `status`, `note` | record what you did with a job |
 | `show`, `open`, `list`, `stats`, `export` | look back at tracked jobs |
+| `followups` (`todo`), `followups done <id>` | the day's to-do list with drafts for the follow-ups due, note a follow-up |
 | `outreach`, `outreach sent <id> <address>` | draft emails to recruiters about the day's picks, note who you emailed |
 | `referrals`, `referrals asked <id> <name>` | see who you know at the day's picks and draft referral asks, note who you asked |
 | `notify` | send the picks again or test your channels |

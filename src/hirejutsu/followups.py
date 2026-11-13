@@ -1,0 +1,404 @@
+"""Following up on what you sent about a job, and the day's to-do list. Nothing here sends anything."""
+
+import re
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta
+from html import escape
+from importlib import resources
+from pathlib import Path
+from string import Template
+
+from .config import Config
+from .models import Job, Match
+from .outreach import EMAILED, and_list, mailto, role
+from .referrals import ASKED, Network, Referrer, asked
+from .report import web_link
+from .store import Store
+
+FOLLOWUPS_DEFAULTS = {"after_days": 6, "no_reply_days": 21}
+# A job that moved to one of these needs no follow-up.
+MOVED_ON = ("interview", "offer", "rejected", "skipped")
+FOLLOWED_UP = "Followed up"
+NO_REPLY = re.compile(r"No reply after \d+ days")
+# The id line of a job on a saved outreach page and its surest contact, as outreach.markdown writes them.
+# Guessed addresses can bounce, so only those from the job post or the company's site count.
+SAVED_CONTACT = re.compile(r"\| id (\d+)\n\nWho to write to:\n- ([^\s,]+)[^\n]* \((?:stated|site)\):")
+# How many things of each part of the to-do list the daily report names.
+SHOWN = 3
+
+
+@dataclass
+class Followup:
+    """Something you did about a job that is worth one follow-up: applying, an email or a referral ask."""
+
+    # applied, emailed or asked
+    kind: str
+    at: datetime
+    # The addresses you emailed, or the person you asked.
+    who: str = ""
+    # When you followed up.
+    done: datetime | None = None
+
+
+@dataclass
+class Step:
+    """What to do for one follow-up, and the message to send for it, if any."""
+
+    note: str
+    to: str = ""
+    subject: str = ""
+    text: str = ""
+
+
+@dataclass
+class Due:
+    """A job with follow-ups due, and the steps for them once they are drafted."""
+
+    job: Job
+    followups: list[Followup]
+    # True when you applied and neither emailed nor asked anyone about the job.
+    plain: bool
+    steps: list[Step] = field(default_factory=list)
+
+
+@dataclass
+class Todo:
+    """The day's to-do list, in the order to work through it."""
+
+    # Today's picks you have not marked yet, with their pick numbers.
+    picks: list[tuple[int, Match]]
+    # People you know at today's picks that you have not asked to refer you yet.
+    asks: list[tuple[Match, Referrer]]
+    due: list[Due]
+    # Applications that went to no reply today.
+    quiet: list[Job]
+
+    def __bool__(self) -> bool:
+        return bool(self.picks or self.asks or self.due or self.quiet)
+
+
+def working_days_after(day: date, count: int) -> date:
+    """The date count working days after day. Saturday and Sunday do not count."""
+    while count > 0:
+        day += timedelta(days=1)
+        if day.weekday() < 5:
+            count -= 1
+    return day
+
+
+def due_date(followup: Followup, after_days: int) -> date:
+    """The day a follow-up is due: after_days working days after the day you did it, in your time zone."""
+    return working_days_after(followup.at.astimezone().date(), after_days)
+
+
+def open_followups(history: list, after_days: int) -> list[Followup]:
+    """What you did about a job that still needs a follow-up or an answer, oldest first, from Store.history."""
+    found = []
+    for status, at, note in history:
+        ask = ASKED.fullmatch(note)
+        if status in MOVED_ON or NO_REPLY.fullmatch(note):
+            found = []
+        elif status:
+            # Applying again starts the wait over, and taking a job back to new or saved drops the application.
+            found = [item for item in found if item.kind != "applied"]
+            if status == "applied":
+                found.append(Followup("applied", at))
+        elif note.startswith(EMAILED):
+            found.append(Followup("emailed", at, note[len(EMAILED):]))
+        elif ask:
+            found.append(Followup("asked", at, ask.group(1)))
+        elif note == FOLLOWED_UP:
+            follow_up(found, at, after_days)
+    return found
+
+
+def follow_up(found: list[Followup], at: datetime, after_days: int) -> None:
+    """Mark the follow-ups that were due by then as done, or all that wait when none was due yet."""
+    waiting = [item for item in found if not item.done]
+    due = [item for item in waiting if due_date(item, after_days) <= at.astimezone().date()]
+    for item in due or waiting:
+        item.done = at
+
+
+def make_todo(store: Store, picks: list[Match], network: Network, settings: dict, now: datetime) -> Todo:
+    """The to-do list for the day of now, given its picks. First notes no reply on applications that waited too long."""
+    note_no_replies(store, settings, now)
+    today = now.astimezone().date()
+    due, quiet = [], []
+    for job_id, history in store.histories().items():
+        found = open_followups(history, settings["after_days"])
+        waiting = [item for item in found if not item.done and due_date(item, settings["after_days"]) <= today]
+        if waiting:
+            due.append(Due(store.get_job(job_id), waiting, all(item.kind == "applied" for item in found)))
+        if any(NO_REPLY.fullmatch(note) and at.astimezone().date() == today for _, at, note in history):
+            quiet.append(store.get_job(job_id))
+    unmarked = [(number, match) for number, match in enumerate(picks, start=1) if match.job.status == "new"]
+    due.sort(key=lambda item: item.followups[0].at)
+    return Todo(unmarked, referral_asks(store, picks, network), due, quiet)
+
+
+def referral_asks(store: Store, picks: list[Match], network: Network) -> list[tuple[Match, Referrer]]:
+    """Everyone you know at the picks that you have not asked about them, leaving out jobs that moved on."""
+    asks = []
+    for match in picks:
+        if match.job.status not in MOVED_ON:
+            done = asked(store, match.job.id)
+            asks += [(match, person) for person in network.at(match.job.company) if person.name.lower() not in done]
+    return asks
+
+
+def note_no_replies(store: Store, settings: dict, now: datetime) -> None:
+    """Note on each application that waited too long for an answer that it got none. Its status stays applied."""
+    today = now.astimezone().date()
+    for job_id, history in store.histories().items():
+        if no_reply(open_followups(history, settings["after_days"]), settings, today):
+            store.add_note(job_id, f"No reply after {settings['no_reply_days']} days", now)
+
+
+def no_reply(found: list[Followup], settings: dict, today: date) -> bool:
+    """True once you applied no_reply_days ago, and its follow-up was done or due after_days working days ago."""
+    application = next((item for item in found if item.kind == "applied"), None)
+    if application is None:
+        return False
+    after_days = settings["after_days"]
+    nudged = application.done.astimezone().date() if application.done else due_date(application, after_days)
+    return (today >= application.at.astimezone().date() + timedelta(days=settings["no_reply_days"])
+            and today >= working_days_after(nudged, after_days))
+
+
+def day_text(at: datetime) -> str:
+    """The day in your time zone, like "3 November"."""
+    day = at.astimezone()
+    return f"{day.day} {day:%B}"
+
+
+def what_you_did(followup: Followup) -> str:
+    """Like "Emailed jobs@acme.com on 3 November"."""
+    if followup.kind == "emailed":
+        return f"Emailed {followup.who} on {day_text(followup.at)}"
+    if followup.kind == "asked":
+        return f"Asked {followup.who} for a referral on {day_text(followup.at)}"
+    return f"Applied on {day_text(followup.at)}"
+
+
+def message(job: Job, followup: Followup, name: str) -> str:
+    """A short, friendly nudge about what you sent, signed with your name."""
+    day = day_text(followup.at)
+    if followup.kind == "asked":
+        greeting = f"Hi {followup.who.split()[0]},"
+        lines = [
+            f"I am following up on my message of {day} about the {role(job)} at {job.company} ({job.url}).",
+            "Would you be open to referring me? I would be happy to send you my resume.",
+            "No worries at all if now is not a good time.",
+        ]
+    else:
+        greeting = f"Hi {job.company} team,"
+        if followup.kind == "emailed":
+            first = f"I wrote to you on {day} about the {role(job)} at {job.company} ({job.url})."
+        else:
+            first = f"I applied for the {role(job)} at {job.company} on {day} ({job.url})."
+        lines = [
+            first,
+            "I am still very interested and would be glad to tell you more about my experience.",
+            "Could you let me know where things stand?",
+        ]
+    sign_off = f"Thanks,\n{name}" if name else "Thanks,"
+    return f"{greeting}\n\n" + "\n".join(lines) + f"\n\n{sign_off}"
+
+
+def found_addresses(folder: Path) -> dict[int, str]:
+    """The hiring address each outreach page saved in folder found for a job, by job id."""
+    found = {}
+    for path in sorted(folder.glob("outreach-*.md")):
+        for job_id, address in SAVED_CONTACT.findall(path.read_text(encoding="utf-8")):
+            found[int(job_id)] = address
+    return found
+
+
+def draft(todo: Todo, name: str, found: dict[int, str]) -> None:
+    """Write the steps for each job due, signed with name. found has the hiring addresses outreach found."""
+    for due in todo.due:
+        due.steps = [step(due, item, name, found.get(due.job.id, "")) for item in due.followups]
+
+
+def step(due: Due, followup: Followup, name: str, address: str) -> Step:
+    """The note and message for one follow-up. A plain application gets an email when there is an address."""
+    job = due.job
+    did = what_you_did(followup)
+    if followup.kind == "emailed":
+        return Step(f"{did}.", followup.who.replace(" ", ""), f"Re: {role(job)} at {job.company}",
+                    message(job, followup, name))
+    if followup.kind == "asked":
+        return Step(f"{did}.", text=message(job, followup, name))
+    if due.plain and address:
+        return Step(f"{did}. Check the status on the site where you applied, or write to {address}.", address,
+                    f"My application for the {role(job)} at {job.company}", message(job, followup, name))
+    return Step(f"{did}. Check the status on the site where you applied.")
+
+
+def markdown(todo: Todo, day: date) -> str:
+    lines = [f"# To do for {day.isoformat()}", ""]
+    if not todo:
+        lines += ["Nothing to do today.", ""]
+    if todo.picks:
+        lines += ["## Apply", ""]
+        lines += [f"- #{number} {job_line(match.job)}" for number, match in todo.picks]
+        lines.append("")
+    if todo.asks:
+        lines += ["## Ask for a referral", ""]
+        lines += [f"- {person.name} for {job_line(match.job)}" for match, person in todo.asks]
+        lines += ["", "Run `hirejutsu referrals` for the messages.", ""]
+    if todo.due:
+        lines += ["## Follow up", ""]
+        for due in todo.due:
+            job = due.job
+            lines += [f"### {job.title} at {job.company}", f"{job.url} | id {job.id}", ""]
+            for item in due.steps:
+                lines += step_lines(item)
+            lines += [f"After following up: `hirejutsu followups done {job.id}`", ""]
+    if todo.quiet:
+        lines += ["## No reply", ""]
+        lines += [f"- {job_line(job)}" for job in todo.quiet]
+        lines.append("")
+    return "\n".join(lines)
+
+
+def job_line(job: Job) -> str:
+    return f"[{job.title} at {job.company}]({job.url}) | id {job.id}"
+
+
+def step_lines(item: Step) -> list[str]:
+    """The note, then the message with its subject and a link that writes the email, when there is one."""
+    lines = [item.note, ""]
+    if item.text:
+        subject = [f"Subject: {item.subject}", ""] if item.subject else []
+        lines += ["```", *subject, item.text, "```", ""]
+    if item.to:
+        lines += [f"[Write email]({mailto(item.to, item.subject, item.text)})", ""]
+    return lines
+
+
+def save_pages(todo: Todo, config: Config, day: date) -> list[Path]:
+    """Write the to-do list to todo-YYYY-MM-DD.md and .html in the reports folder. Returns the files."""
+    folder = config.reports_dir
+    folder.mkdir(parents=True, exist_ok=True)
+    paths = []
+    for suffix, render in (("md", markdown), ("html", html_page)):
+        path = folder / f"todo-{day.isoformat()}.{suffix}"
+        path.write_text(render(todo, day), encoding="utf-8")
+        paths.append(path)
+    return paths
+
+
+def html_page(todo: Todo, day: date) -> str:
+    """The to-do list as one HTML file that loads nothing from the internet."""
+    page = Template(resources.files("hirejutsu").joinpath("data", "todo.html").read_text(encoding="utf-8"))
+    parts = [
+        _part("Apply", [_pick_html(number, match) for number, match in todo.picks]),
+        _part("Ask for a referral", [_ask_html(match, person) for match, person in todo.asks],
+              "Run <code>hirejutsu referrals</code> for the messages."),
+        _part("Follow up", [_due_html(due) for due in todo.due]),
+        _part("No reply", [f"<li>{_job_html(job)}</li>" for job in todo.quiet]),
+    ]
+    return page.substitute(
+        title=f"To do for {day.isoformat()}",
+        heading=f"To do for {day:%A}, {day.day} {day:%B %Y}",
+        count=things_to_do(len(todo.picks) + len(todo.asks) + len(todo.due)),
+        parts="\n".join(part for part in parts if part),
+    )
+
+
+def things_to_do(count: int) -> str:
+    if not count:
+        return "Nothing to do today"
+    return "1 thing to do today" if count == 1 else f"{count} things to do today"
+
+
+def _part(title: str, items: list[str], hint: str = "") -> str:
+    """A heading and its list, or nothing when the list is empty."""
+    if not items:
+        return ""
+    hint = f'\n<p class="hint">{hint}</p>' if hint else ""
+    return f'<h2>{title}</h2>\n<ul class="items">\n' + "\n".join(items) + f"\n</ul>{hint}"
+
+
+def _job_html(job: Job) -> str:
+    """The job title linked to the job, then its company and id."""
+    return (f'<a class="job" href="{escape(web_link(job.url))}" target="_blank" rel="noopener noreferrer">'
+            f'{escape(job.title)}</a> at {escape(job.company)} <span class="facts">id {job.id}</span>')
+
+
+def _command_html(command: str) -> str:
+    """A command and a button that copies it."""
+    command = escape(command)
+    button = f'<button type="button" data-copy="{command}">Copy</button>'
+    return f'<span class="command"><code>{command}</code>{button}</span>'
+
+
+def _pick_html(number: int, match: Match) -> str:
+    return (f'<li><span class="number">#{number}</span>{_job_html(match.job)}\n'
+            f'<p class="actions">{_command_html(f"hirejutsu applied {match.job.id}")}</p></li>')
+
+
+def _ask_html(match: Match, person: Referrer) -> str:
+    name = escape(person.name)
+    if person.link:
+        name = (f'<a class="person" href="{escape(web_link(person.link))}" target="_blank" rel="noopener noreferrer">'
+                f"{name}</a>")
+    return f"<li>{name} for {_job_html(match.job)}</li>"
+
+
+def _due_html(due: Due) -> str:
+    steps = "\n".join(_step_html(item) for item in due.steps)
+    return f"""<li>
+<h3>{_job_html(due.job)}</h3>
+{steps}
+<p class="actions">{_command_html(f"hirejutsu followups done {due.job.id}")}</p>
+</li>"""
+
+
+def _step_html(item: Step) -> str:
+    """The note and, when there is one, the message with buttons to copy it or write the email."""
+    if not item.text:
+        return f'<div class="step"><p>{escape(item.note)}</p></div>'
+    text = escape(item.text)
+    email = ""
+    if item.to:
+        email = f'\n<a class="open" href="{escape(mailto(item.to, item.subject, item.text))}">Write email</a>'
+    return f"""<div class="step">
+<p>{escape(item.note)}</p>
+<pre class="draft">{text}</pre>
+<p class="actions"><button type="button" data-copy="{text}">Copy message</button>{email}</p>
+</div>"""
+
+
+def today_lines(todo: Todo) -> list[str]:
+    """Counts and the first few things in each part of the to-do list, for the daily report and message."""
+    lines = []
+    if todo.picks:
+        numbers = [f"#{number}" for number, _ in todo.picks]
+        lines.append(f"Apply to {count(len(numbers), 'pick')}: {first_few(numbers)}")
+    if todo.asks:
+        people = [f"{person.name} at {match.job.company}" for match, person in todo.asks]
+        lines.append(f"Ask {count(len(people), 'person', 'people')} for a referral: {first_few(people)}")
+    if todo.due:
+        jobs = [f"{due.job.title} at {due.job.company}" for due in todo.due]
+        lines.append(f"Follow up on {count(len(jobs), 'job')}: {first_few(jobs)}")
+    if todo.quiet:
+        jobs = [f"{job.title} at {job.company}" for job in todo.quiet]
+        lines.append(f"No reply to {count(len(jobs), 'application')}: {first_few(jobs)}")
+    if lines:
+        lines.append("Run hirejutsu followups for the full list.")
+    return lines
+
+
+def count(number: int, thing: str, things: str = "") -> str:
+    """Like "1 pick" or "3 picks"."""
+    return f"{number} {thing}" if number == 1 else f"{number} {things or thing + 's'}"
+
+
+def first_few(items: list[str]) -> str:
+    """Like "a, b and c", or "a, b, c and 2 more"."""
+    if len(items) > SHOWN:
+        return f"{', '.join(items[:SHOWN])} and {len(items) - SHOWN} more"
+    return and_list(items)
