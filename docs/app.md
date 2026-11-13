@@ -158,3 +158,46 @@ narrow window, and with the keyboard alone.
   fixture fails a test when the page logs an error, and no test opens a real browser window.
 - `tests/test_ui_static.py` checks the front end rules: every file it names exists, nothing comes
   from the internet, no browser dialogs and no long dashes.
+
+## Background tasks
+
+Work that takes longer than a request, like a run, is a background task. `src/hirejutsu/ui/tasks.py` runs
+one task at a time in a thread of its own, and the server keeps it in `server.tasks`, so a task goes on
+when you leave the screen that started it. The routes of the Run screen, in `api/run.py`, start theirs
+like this:
+
+```python
+@route("POST", "/api/run")
+def run_now(request: Request) -> dict:
+    """Start what hirejutsu run does."""
+    return {"task": request.server.tasks.start("Run now", run).view()}
+
+
+def run(app: App, task: Task) -> dict:
+    """hirejutsu run, with a line for each step and what it came to as data."""
+    task.say("Fetching from 14 sources")
+    ...
+    return {"summary": "Added 3 picks."}
+```
+
+- Starting a task is a POST, and it answers at once with the task. While one runs, starting another is
+  refused with "Run now is still running. Wait for it to finish."
+- The work gets the task and an `App` of its own, with a `Store` that is closed once the work is done.
+  `task.say(line)` adds a line to what it has done so far. The work returns what it came to as plain
+  data, with a `summary` that says it in a line.
+- An error ends a task the way it ends a request: a `HirejutsuError` with its message, anything else with
+  "Something went wrong" and its trace in the console or log.
+- `GET /api/task` answers the task that runs, or else the last one, with its lines and what it came to.
+  The last task is kept until the next one starts, and is gone when the app stops.
+- A test that starts a task waits for it to end, as `tests/test_ui_run.py` does, so no task outlives
+  the fakes of the test.
+
+In the front end, `tasks.js` does the rest:
+
+- `start(path, body)` posts to the route and follows the task until it ends.
+- `follow(listen)` calls `listen(task, ended)` now and each time the task changes. The app looks at a
+  running task every second. `ended` is true once, when a task seen running has finished. Return what
+  `follow` gives from `show`, so the screen stops listening when it is left.
+- While a task runs, the header says how it goes. When it ends, a toast says what it came to and the
+  window gets a `focus` event, so a screen that loads again when you come back to the window, like Today,
+  shows what the task changed.
