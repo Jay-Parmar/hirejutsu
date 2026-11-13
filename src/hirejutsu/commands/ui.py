@@ -3,6 +3,7 @@
 from rich.text import Text
 
 from ..ui.server import UI_DEFAULTS, start
+from ..ui.window import PROFILE_FOLDER, open_window
 
 
 def register(sub) -> None:
@@ -15,8 +16,13 @@ def register(sub) -> None:
 def ui(app, args) -> int:
     port = app.config.section("ui", UI_DEFAULTS)["port"] if args.port is None else args.port
     server = start(app.home, port)
-    app.console.print(Text(f"The app is at {server.start_url}"))
-    app.console.print("Press Ctrl+C to stop it.")
+    if args.no_window:
+        app.console.print(Text(f"The app is at {server.start_url}"))
+        app.console.print("Press Ctrl+C to stop it.")
+    elif open_window(server.start_url, app.home / PROFILE_FOLDER):
+        app.console.print("The app is open in a window of its own. Click Quit in it or press Ctrl+C to stop it.")
+    else:
+        app.console.print("The app is open in your browser. Click Quit in it or press Ctrl+C to stop it.")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

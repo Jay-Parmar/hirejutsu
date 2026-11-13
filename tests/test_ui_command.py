@@ -8,6 +8,7 @@ import time
 import pytest
 
 from hirejutsu.cli import main
+from hirejutsu.commands import ui
 from hirejutsu.ui.server import Server
 
 ADDRESS = re.compile(r"http://127\.0\.0\.1:(\d+)/\?token=(\S+)")
@@ -21,17 +22,40 @@ def served(monkeypatch):
     return servers
 
 
+@pytest.fixture
+def windows(monkeypatch):
+    """The windows the command opened, as (address, profile folder). Each opens in a browser that is its text."""
+    opened = []
+    monkeypatch.setattr(ui, "open_window", lambda url, profile: opened.append((url, profile)) or "the browser")
+    return opened
+
+
 def hj(home, *args) -> int:
     return main(["--home", str(home), "ui", *args])
 
 
-def test_no_window_only_serves_and_prints_the_address_with_the_token(tmp_path, served, capsys):
+def test_the_app_opens_in_its_window_with_a_profile_in_the_data_folder(tmp_path, served, windows, capsys):
+    assert hj(tmp_path, "--port", "0") == 0
+    assert windows == [(served[0].start_url, tmp_path / "app-browser")]
+    out = capsys.readouterr().out
+    assert "The app is open in a window of its own." in out
+    assert "token" not in out
+
+
+def test_the_command_says_when_the_app_opened_in_your_browser_instead(tmp_path, served, monkeypatch, capsys):
+    monkeypatch.setattr(ui, "open_window", lambda url, profile: None)
+    assert hj(tmp_path, "--port", "0") == 0
+    assert "The app is open in your browser." in capsys.readouterr().out
+
+
+def test_no_window_only_serves_and_prints_the_address_with_the_token(tmp_path, served, windows, capsys):
     assert hj(tmp_path, "--no-window", "--port", "0") == 0
     server, = served
     out = capsys.readouterr().out
     assert f"The app is at {server.start_url}" in out
     assert "Press Ctrl+C to stop it." in out
     assert server.home == tmp_path
+    assert windows == []
 
 
 def test_the_server_is_closed_when_the_command_ends(tmp_path, served, capsys):
