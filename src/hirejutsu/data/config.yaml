@@ -20,14 +20,15 @@ applicant: applicant.yaml
 #   # Most lines on the page. About 52 fit an A4 page.
 #   max_lines: 52
 
-# "hirejutsu workday <job link>" fills Workday application forms with your details.
-# Its settings, shown here with their defaults. Uncomment a line to change it.
+# "hirejutsu fill <job link>" fills Greenhouse, Lever, Ashby and Workday application forms with your
+# details, in a browser window of its own. The settings of that window are under workday, shown here
+# with their defaults. Uncomment a line to change it.
 # workday:
 #   # msedge for Microsoft Edge, chrome, or chromium after "playwright install chromium".
 #   browser: msedge
 #   # The browser's own profile, in this folder. It keeps you signed in to Workday sites.
 #   profile_folder: browser
-#   # Most skills from your resume to add to a form.
+#   # Most skills from your resume to add to a Workday form.
 #   max_skills: 10
 
 profile:
