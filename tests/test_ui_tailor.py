@@ -1,12 +1,15 @@
 """Tailor from the Job screen: a resume and cover note for one job from your bullet bank, as tailor writes them."""
 
+import queue
 from datetime import datetime, timezone
 
 import pytest
+from fakes import fixture
 
+from hirejutsu.bank import load_bank
 from hirejutsu.models import Job
 from hirejutsu.store import Store
-from hirejutsu.ui.api import files
+from hirejutsu.ui.api import files, tailor
 from uiclient import AppClient
 
 BANK = """
@@ -126,3 +129,49 @@ def test_tailoring_an_unknown_job_writes_nothing(client, home):
     assert client.send("GET", "/api/jobs/1/tailor").status == 405
     assert client.send("POST", "/api/jobs/1/tailor", {}, X_Hirejutsu_Token=None).status == 403
     assert not (home / "tailored").exists()
+
+
+def test_the_bank_starts_from_your_resume_as_tailor_init_does(client, home):
+    (home / "resume.yaml").unlink()
+    (home / "resume.txt").write_text(fixture("resume_sample.txt") + "AWARDS\nHackathon winner\n", encoding="utf-8")
+    assert client.post("/api/bank/start")["lines"] == [
+        f"Created {home / 'resume.yaml'} from your resume: 4 jobs, 6 bullets, 0 projects and 1 school.",
+        "It ends with 1 line from your resume that fit no section, as comments.",
+        "Where each line went is a guess, so check the file before you tailor a resume.",
+    ]
+    assert load_bank(home / "resume.yaml").work[1].company == "Globex Corp"
+    assert client.post("/api/jobs/1/tailor")["files"][0]["name"] == f"Asha_Rao_Resume_Acme_{today()}.docx"
+
+
+def test_starting_the_bank_never_writes_over_it(client, home):
+    response = client.send("POST", "/api/bank/start", {})
+    assert (response.status, response.json) == (
+        400, {"error": f"{home / 'resume.yaml'} is there already, so it was left as it is."})
+    assert (home / "resume.yaml").read_text(encoding="utf-8") == BANK
+
+
+def test_the_bank_needs_a_resume_to_start_from(client, home):
+    (home / "resume.yaml").unlink()
+    (home / "resume.txt").unlink()
+    response = client.send("POST", "/api/bank/start", {})
+    assert response.status == 400
+    assert response.json["error"].startswith("Resume not found at ")
+    assert not (home / "resume.yaml").exists()
+
+
+def test_open_the_bank_in_your_editor(client, home, monkeypatch):
+    opened = queue.Queue()
+    monkeypatch.setattr(tailor, "edit_file", opened.put)
+    assert client.post("/api/bank/open") == {}
+    assert opened.get(timeout=10) == home / "resume.yaml"
+
+
+def test_a_bank_that_is_not_there_is_not_opened(client, home, monkeypatch):
+    opened = queue.Queue()
+    monkeypatch.setattr(tailor, "edit_file", opened.put)
+    (home / "resume.yaml").unlink()
+    response = client.send("POST", "/api/bank/open", {})
+    assert (response.status, response.json) == (
+        400, {"error": f"No bullets at {home / 'resume.yaml'} yet. Start them from your resume first."})
+    assert client.send("GET", "/api/bank/open").status == 405
+    assert opened.empty()
