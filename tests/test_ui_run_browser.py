@@ -129,6 +129,24 @@ def test_the_header_says_how_a_task_goes_while_it_runs(page, client):
     expect(page.locator("#status")).to_have_text("No jobs fetched yet")
 
 
+def test_quit_says_when_a_task_would_stop_with_the_app(page, client):
+    work, ready, go = held("Fetching from 2 sources")
+    client.server.tasks.start("Run now", work)
+    ready.wait(10)
+    page.evaluate("window.dispatchEvent(new Event('focus'))")
+    expect(page.locator("#status")).to_have_text("Run now: Fetching from 2 sources")
+    page.get_by_role("button", name="Quit").click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog.locator("p")).to_have_text("Run now is still running. Quitting stops it before it ends.")
+    dialog.get_by_role("button", name="Cancel").click()
+    go.set()
+    expect(page.locator("#status")).to_have_text("No jobs fetched yet")
+    page.get_by_role("button", name="Quit").click()
+    expect(dialog.locator("p")).to_have_text("The app stops until you open it again.")
+    dialog.get_by_role("button", name="Cancel").click()
+    assert client.thread.is_alive()
+
+
 def test_once_a_task_ends_a_toast_says_what_it_came_to_and_today_shows_new_picks(page, client):
     expect(page.locator(".empty h2")).to_have_text("No picks for today yet")
     ready, go = threading.Event(), threading.Event()

@@ -23,6 +23,8 @@ const SCREENS = [
 
 const links = SCREENS.filter(([, , name]) => name).map(([path, , name]) => h("a", { href: `#${path}` }, name));
 document.getElementById("nav").prepend(...links);
+// The task as last seen, for Quit to name one that would stop with the app.
+let seen = null;
 
 for (const [path, screen] of SCREENS) route(path, screen.show);
 start(document.getElementById("content"), SCREENS[0][0], markCurrent);
@@ -60,6 +62,7 @@ function showFetched() {
 // While a task runs, the status area says how it goes. Once it ends, a toast says what it came to, and the
 // header and the screen show what it changed, as they do when you come back to the window.
 function showTask(task, ended) {
+  seen = task;
   if (task && task.running) status(`${task.name}: ${task.lines.at(-1) || "starting"}`);
   if (!ended) return;
   if (task.error) toast(`${task.name} failed: ${task.error}`, { error: true });
@@ -68,9 +71,13 @@ function showTask(task, ended) {
 }
 
 // Stop the app, once you are sure. What is left of the page is a note that it stopped, as nothing on it can
-// work without the app. A window that was only ever on its first screen closes by itself.
+// work without the app. A window that was only ever on its first screen closes by itself. A task runs inside
+// the app, so it stops with it.
 async function quit() {
-  const sure = await ask({ title: "Quit hirejutsu?", text: "The app stops until you open it again.", confirm: "Quit" });
+  const text = seen && seen.running
+    ? `${seen.name} is still running. Quitting stops it before it ends.`
+    : "The app stops until you open it again.";
+  const sure = await ask({ title: "Quit hirejutsu?", text, confirm: "Quit" });
   if (!sure) return;
   await post("/api/quit");
   stop();
