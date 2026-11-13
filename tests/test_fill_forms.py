@@ -269,6 +269,38 @@ def test_nothing_that_asks_you_to_agree_is_answered():
     assert [item.label for item in report.left] == ["Agreement to Arbitrate", "I agree to relocate if the role needs it"]
 
 
+DISABILITY = (
+    "Yes, I have a disability, or have had one in the past",
+    "No, I do not have a disability and have not had one in the past",
+    "I do not want to answer",
+)
+VOLUNTARY = {"gender": "Female", "ethnicity": "Asian", "disability": "No"}
+
+
+def test_self_identification_is_answered_only_from_your_answers():
+    page = FakePage([
+        Field(1, ("gender",), "Gender", "select", options=("Male", "Female", "Decline To Self Identify")),
+        Field(2, ("hispanic_ethnicity",), "Are you Hispanic/Latino?", "select", options=("Yes", "No")),
+        Field(3, ("race",), "Race", "select", options=("White", "Asian", "Decline To Self Identify")),
+        Field(4, ("veteran_status",), "Veteran Status", "select", options=("I am not a protected veteran",)),
+        Field(5, ("disability_status",), "Disability Status", "select", options=DISABILITY),
+    ])
+    fill_form(page, "greenhouse", replace(DETAILS, answers=VOLUNTARY))
+    assert [item.value for item in page.fields()] == ["Female", "", "Asian", "", DISABILITY[1]]
+
+
+def test_self_identification_on_lever_and_ashby():
+    races = ("White (Not Hispanic or Latino)", "Asian (Not Hispanic or Latino)")
+    for ids in (("eeo[gender]", "eeo[race]"), ("_systemfield_eeoc_gender", "_systemfield_eeoc_race")):
+        page = FakePage([
+            Field(1, (ids[0],), "Gender", "select", options=("Male", "Female")),
+            Field(2, (ids[1],), "Race", "radio", options=races),
+            Field(3, ("pronouns",), "Gender pronouns"),
+        ])
+        fill_form(page, "lever", replace(DETAILS, answers=VOLUNTARY))
+        assert [item.value for item in page.fields()] == ["Female", races[1], ""]
+
+
 def test_without_a_current_job_the_company_is_left():
     page = FakePage(current_job())
     fill_form(page, "lever", replace(DETAILS, work=[Position("Developer", "Globex", "Mumbai", "2018-07", "2021-03")]))

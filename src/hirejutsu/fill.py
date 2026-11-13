@@ -27,6 +27,15 @@ COVER_LETTER = r".*cover letter"
 ANYTHING_ELSE = r"additional information$"
 # How a question that wants a yes or a no starts.
 YES_OR_NO = r"(are|do|does|did|have|has|is|will|would|can|could)\b"
+# Voluntary self-identification: the ids Greenhouse, Lever and Ashby give each question, and how its label starts.
+SELF_ID = {
+    "gender": (("gender", "eeo[gender]", "_systemfield_eeoc_gender"), r"gender$"),
+    "ethnicity": (("race", "eeo[race]", "_systemfield_eeoc_race"), r"race|ethnicity"),
+    "veteran_status": (("veteran_status", "eeo[veteran]", "_systemfield_eeoc_veteran_status"), r"veteran"),
+    "disability": (("disability_status", "eeo[disability]", "_systemfield_eeoc_disability_status"), r"disability"),
+}
+# Fields that take one of a few answers.
+CHOICES = ("select", "radio", "checkboxes")
 
 
 def posting(link: str) -> tuple[str, str] | None:
@@ -83,6 +92,7 @@ def fill_form(
     fill_values(page, current_job(details), report)
     fill_values(page, links(details.links), report)
     fill_questions(page, details.answers, report)
+    fill_values(page, self_id(details.answers), report)
     # A check box left empty is an answer too, unless the form needs it ticked.
     report.left = [item for item in page.fields() if not item.value and (item.required or item.kind != "checkbox")]
     return report
@@ -151,6 +161,11 @@ def fill_questions(page, answers: dict, report: Report) -> None:
         answer = answers.get(key, "") if key else ""
         if answer and question.kind in ANSWERABLE and suits(answer, question):
             fill_values(page, [Want(answer, question.ids, re.escape(question.label) + "$")], report)
+
+
+def self_id(answers: dict) -> list[Want]:
+    """Where your answers to the voluntary self-identification go. Questions you left empty are left for you."""
+    return [Want(answers.get(key, ""), ids, label, kinds=CHOICES) for key, (ids, label) in SELF_ID.items()]
 
 
 def suits(answer: str, question: Field) -> bool:
