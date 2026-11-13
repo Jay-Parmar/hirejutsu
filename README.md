@@ -75,7 +75,7 @@ It opens in a window of its own, without tabs or an address bar: Microsoft Edge 
 with a browser profile of its own, kept in the `app-browser` folder of the data folder, so it never
 touches the profile you browse with. Without Edge or Chrome it opens in your default browser.
 
-So far it has six screens:
+So far it has these screens:
 
 - **Today**: the day's picks with their score and reasons, under a short list of what to do today.
   Open a pick on its site in your own browser, then mark it applied, skip it, with a reason if you
@@ -94,9 +94,20 @@ So far it has six screens:
 - **Schedule**: what `schedule status` shows for the daily run and for the watch, and the end of
   the newest log. Set up either one with the same choices the commands have, see first what it
   would add, or remove it.
+- **Settings**: the settings people change most, each with its hint from the starter config: what
+  you are looking for, ranking and filters, alerts, notifications, and recruiter emails and
+  referrals. Saving changes only their lines in `config.yaml`, so its comments and other settings
+  stay as they are. A setting that is wrong says why next to it. Passwords and tokens stay in
+  environment variables, and Settings only says whether each is set. **Open config.yaml** opens the
+  file in your editor.
+- **Your details**: `applicant.yaml`, for forms and emails: your name, email, phone, address,
+  links, answers to common questions, jobs and schools. New details can start from your resume.
 - **Health**: the checks `doctor` makes and what to fix, with a link to the screen that fixes it
   where there is one. Check again once you fixed something, or send a test message to your notify
   channels.
+- **Setup**: opens instead of Today while the data folder has no config or your resume can't be
+  read. Choose your resume, which is copied into the data folder, say what you are looking for and
+  check your details for forms and emails. It ends with how to get your first picks.
 
 Today shows the new picks as soon as a run from the app ends. Picks from `hirejutsu run`,
 `run-jobs.bat` or the schedule show when you come back to the app's window.
