@@ -72,7 +72,7 @@ class Evidence:
     part: str
     # Your bullets that show the skill, each with the job or project it is under.
     bullets: list[tuple[str, str]] = field(default_factory=list)
-    # The line of your resume that shows the skill, kept only when no bullet does.
+    # The line of your resume or bank that shows the skill, kept only when no bullet does.
     line: str = ""
 
 
@@ -102,17 +102,19 @@ def evidence(job: Job, asked: list[tuple[str, str]], fit: Fit, bank: Bank) -> li
     """Each skill the job asks for, with its part as fit.job_skills gives them, and your bullets that show it.
 
     The bullets that fit the job best come first, at most MAX_BULLETS. A skill that no bullet shows gets the
-    line of the resume in fit that shows it, if any.
+    line of the resume in fit that shows it, or else the skills or summary line of your bank that names it.
     """
     want = tailor.wanted(job, bank)
     # Of the bullets that fit as well, the one from the newer job comes first.
     ranked = sorted(_bullets(bank), key=lambda item: tailor.fit(item[0], want), reverse=True)
     lines = dict(fit.shown)
+    listed = _listed(bank)
     found = []
     for skill, part in asked:
         spelled = spellings(skill)
         bullets = [(bullet.text, where) for bullet, where in ranked if tailor.shows(_text(bullet), spelled)]
-        found.append(Evidence(skill, part, bullets[:MAX_BULLETS], "" if bullets else lines.get(skill, "")))
+        line = lines.get(skill) or next((text for text in listed if tailor.shows(text, spelled)), "")
+        found.append(Evidence(skill, part, bullets[:MAX_BULLETS], "" if bullets else line))
     return found
 
 
@@ -532,6 +534,12 @@ def _bullets(bank: Bank) -> list[tuple[Bullet, str]]:
 
 def _role(role: Role) -> str:
     return f"{role.title} at {role.company}" if role.company else role.title
+
+
+def _listed(bank: Bank) -> list[str]:
+    """The skill lines of your bank as a tailored resume writes them, then its summaries."""
+    groups = [f"{group}: {', '.join(skills)}" if group else ", ".join(skills) for group, skills in bank.skills.items()]
+    return groups + bank.summaries
 
 
 def _text(bullet: Bullet) -> str:

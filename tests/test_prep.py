@@ -71,6 +71,19 @@ def test_your_resume_works_without_a_bank():
     assert shown([("Python", "required")], Bank()) == [Evidence("Python", "required", line="Python developer")]
 
 
+def test_a_skill_only_the_skills_or_summaries_of_your_bank_name_comes_with_that_line():
+    bank = Bank(summaries=["Backend engineer who builds APIs in Python and Scala."],
+                skills={"Languages": ["Golang", "Rust"], "": ["Terraform"]})
+    asked = [("Rust", "required"), ("Scala", "other"), ("Terraform", "other"), ("Go", "other"), ("Kubernetes", "other")]
+    assert shown(asked, bank) == [
+        Evidence("Rust", "required", line="Languages: Golang, Rust"),
+        Evidence("Scala", "other", line="Backend engineer who builds APIs in Python and Scala."),
+        Evidence("Terraform", "other", line="Terraform"),
+        Evidence("Go", "other", line="Skills: Python, Go"),
+        Evidence("Kubernetes", "other"),
+    ]
+
+
 def test_what_neither_a_bullet_nor_your_resume_shows_is_a_gap():
     found = [Evidence("Python", "required", [("Built APIs in Python.", "Engineer")]),
              Evidence("Kubernetes", "required"), Evidence("Go", "other", line="Skills: Python, Go"),
