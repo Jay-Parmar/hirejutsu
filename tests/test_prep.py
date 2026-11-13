@@ -109,12 +109,25 @@ def test_skills_only_your_resume_shows_make_up_three_stories():
     assert stories([Evidence("Go", "required")]) == []
 
 
-def test_each_story_is_built_on_a_bullet_no_other_story_uses_when_it_can_be():
+def test_a_skill_takes_a_bullet_no_story_uses_yet_or_else_shares_a_story():
     payments = "Built payment APIs in Python and Django."
     found = [Evidence("Python", "required", bullets(payments, "Wrote Python jobs.")),
              Evidence("Django", "required", bullets(payments)),
              Evidence("REST", "other", bullets(payments, "Designed REST APIs."))]
-    assert stories(found) == [("Python", payments), ("Django", payments), ("REST", "Designed REST APIs.")]
+    assert stories(found) == [("Python, Django", payments), ("REST", "Designed REST APIs.")]
+
+
+def test_five_stories_can_show_more_than_five_skills():
+    found = [Evidence(f"Skill {number}", "other", bullets(f"Did {max(number, 1)}.")) for number in range(7)]
+    assert stories(found) == [("Skill 0, Skill 1", "Did 1."), ("Skill 2", "Did 2."), ("Skill 3", "Did 3."),
+                              ("Skill 4", "Did 4."), ("Skill 5", "Did 5.")]
+
+
+def test_skills_on_one_line_of_your_resume_share_a_story():
+    found = [Evidence("Go", "required", line="Languages: Python, Go, SQL"), Evidence("Docker", "other", line="Docker"),
+             Evidence("Linux", "other", line="Linux"), Evidence("Git", "other", line="Git"),
+             Evidence("SQL", "other", line="Languages: Python, Go, SQL")]
+    assert stories(found) == [("Go, SQL", "Languages: Python, Go, SQL"), ("Docker", "Docker"), ("Linux", "Linux")]
 
 
 def test_topics_to_revise_are_the_skills_the_job_names_in_plain_groups():

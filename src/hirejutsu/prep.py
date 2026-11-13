@@ -27,8 +27,8 @@ from .store import Store
 PREP_DEFAULTS = {"auto": True}
 # Most bullets shown for one skill, the ones that fit the job best.
 MAX_BULLETS = 3
-# A story to prepare for each skill your bullets show, at most MOST_STORIES, and for skills only your
-# resume shows when there are fewer than FEWEST_STORIES.
+# Stories to prepare: at most MOST_STORIES built on your bullets, and some built on lines of your resume
+# when there are fewer than FEWEST_STORIES.
 FEWEST_STORIES, MOST_STORIES = 3, 5
 # The plain groups of topics to revise, each with the headings of the built-in skill list whose skills go in
 # it. Skills under other headings, and your own skills that the list lacks, go in Other.
@@ -80,6 +80,7 @@ class Pack:
     # The job's statuses and your notes, from Store.history.
     history: list
     evidence: list[Evidence]
+    # The stories to prepare, each as the skills it shows and the bullet or resume line to build it on.
     stories: list[tuple[str, str]]
     topics: dict[str, list[str]]
     # The years the job asks against yours, like "Years: the job asks 5+, you have 6".
@@ -117,22 +118,24 @@ def gaps(found: list[Evidence]) -> list[Evidence]:
 
 
 def stories(found: list[Evidence]) -> list[tuple[str, str]]:
-    """The skills to prepare a short story for, each with the bullet or resume line to build it on.
+    """The short stories to prepare, each as the skills it shows and the bullet or resume line to build it on.
 
-    Skills your bullets show come first, required ones before the rest and then those with more bullets. Skills
-    only your resume shows fill up to FEWEST_STORIES. Each story is built on a bullet that no story before it
-    uses, when the skill has one.
+    Skills your bullets show come first, required ones before the rest and then those with more bullets. Each
+    takes a bullet that no story uses yet, or else shares the story of its best bullet. Skills only your
+    resume shows fill up to FEWEST_STORIES.
     """
     strong = sorted((item for item in found if item.bullets),
-                    key=lambda item: (PART_WEIGHTS[item.part], len(item.bullets)), reverse=True)[:MOST_STORIES]
-    weak = [item for item in found if item.line][:max(0, FEWEST_STORIES - len(strong))]
-    picked, used = [], set()
-    for item in strong + weak:
-        lines = [text for text, _ in item.bullets] or [item.line]
-        line = next((text for text in lines if text not in used), lines[0])
-        used.add(line)
-        picked.append((item.skill, line))
-    return picked
+                    key=lambda item: (PART_WEIGHTS[item.part], len(item.bullets)), reverse=True)
+    told: dict[str, list[str]] = {}
+    for item in strong:
+        lines = [text for text, _ in item.bullets]
+        line = next((text for text in lines if text not in told), lines[0])
+        if line in told or len(told) < MOST_STORIES:
+            told.setdefault(line, []).append(item.skill)
+    for item in found:
+        if item.line and (item.line in told or len(told) < FEWEST_STORIES):
+            told.setdefault(item.line, []).append(item.skill)
+    return [(", ".join(skills), line) for line, skills in told.items()]
 
 
 def topics(job: Job, asked: list[tuple[str, str]]) -> dict[str, list[str]]:
