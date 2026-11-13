@@ -11,11 +11,11 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from .applicant import Applicant
-from .companies import GREENHOUSE_HOSTS, _after, companies_for
+from .companies import GREENHOUSE_HOSTS, companies_for, segment_after
 from .config import Config
 from .forms import ANSWERABLE, PAUSE, UPLOADS, Field, Report, Want, answer_key, fill_values, find, settle, words
 from .models import Job
-from .tailor import FOLDER, _file_name
+from .tailor import FOLDER, file_name
 from .workday import job_page
 
 NAMES = {"greenhouse": "Greenhouse", "lever": "Lever", "ashby": "Ashby", "workday": "Workday"}
@@ -52,7 +52,7 @@ def posting(link: str) -> tuple[str, str] | None:
     query = parse_qs(url.query)
     if host in GREENHOUSE_HOSTS:
         # Job pages are /{board}/jobs/{id}, and embedded forms /embed/job_app?token={id}.
-        found = "greenhouse", query.get("token", [""])[0] if path[:1] == ["embed"] else _after(path, "jobs")
+        found = "greenhouse", query.get("token", [""])[0] if path[:1] == ["embed"] else segment_after(path, "jobs")
     elif "gh_jid" in query:
         # A company's own careers page with a Greenhouse form in it.
         found = "greenhouse", query["gh_jid"][0]
@@ -93,8 +93,8 @@ def tailored(config: Config, details: Applicant, company: str) -> tuple[Path | N
     """The newest resume hirejutsu tailor wrote for a company and the cover note written with it, or None."""
     # Tailor names them like Asha_Rao_Resume_Acme_2026-11-12_2, with a number for a second run on a day.
     today = date.today()
-    resume = _file_name(details, "Resume", company, today).removesuffix(today.isoformat())
-    note = _file_name(details, "Cover_Note", company, today).removesuffix(today.isoformat())
+    resume = file_name(details, "Resume", company, today).removesuffix(today.isoformat())
+    note = file_name(details, "Cover_Note", company, today).removesuffix(today.isoformat())
     written = re.compile(re.escape(resume) + r"(\d{4}-\d{2}-\d{2})(?:_(\d+))?")
     found = {}
     for path in (config.home / FOLDER).glob("*.docx"):
