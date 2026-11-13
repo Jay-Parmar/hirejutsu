@@ -10,6 +10,7 @@ from ..bank import Bank, load_bank
 from ..companies import load_companies
 from ..config import Config
 from ..direct import careers_board, careers_page
+from ..errors import HirejutsuError
 from ..fit import fits, job_skills, resume_texts
 from ..models import Job
 from ..resume import load_profile
@@ -32,6 +33,16 @@ def prepare(app, args) -> int:
     print_pack(app.console, pack)
     show_saved(app, prep.save_pages(pack, app.config, datetime.now().astimezone().date()), args.open)
     return 0
+
+
+def after_interview(app, job: Job) -> None:
+    """Write the pack for a job that just got an interview. A problem is only reported, as the status is set."""
+    try:
+        paths = prep.save_pages(build_pack(app, job), app.config, datetime.now().astimezone().date())
+    except HirejutsuError as exc:
+        app.console.print(Text(f"No prep pack for job {job.id}: {exc}"))
+        return
+    show_saved(app, paths, False)
 
 
 def build_pack(app, job: Job) -> prep.Pack:
