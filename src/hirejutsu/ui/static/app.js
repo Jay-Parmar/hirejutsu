@@ -51,10 +51,14 @@ function showFetched() {
   get("/api/status", { quiet: true }).then((data) => running() || status(data.fetched), () => {});
 }
 
-// While a task runs, the status area says how it goes, and once it ends, when jobs were last fetched.
+// While a task runs, the status area says how it goes. Once it ends, a toast says what it came to, and the
+// header and the screen show what it changed, as they do when you come back to the window.
 function showTask(task, ended) {
   if (task && task.running) status(`${task.name}: ${task.lines.at(-1) || "starting"}`);
-  if (ended) showFetched();
+  if (!ended) return;
+  if (task.error) toast(`${task.name} failed: ${task.error}`, { error: true });
+  else toast(`${task.name}: ${task.result.summary}`);
+  window.dispatchEvent(new Event("focus"));
 }
 
 // Stop the app, once you are sure. What is left of the page is a note that it stopped, as nothing on it can

@@ -2,11 +2,13 @@
 
 import threading
 import time
+from datetime import datetime, timezone
 
 import pytest
 
 from hirejutsu import sources
-from hirejutsu.models import Job
+from hirejutsu.errors import HirejutsuError
+from hirejutsu.models import Job, Match
 from hirejutsu.sources import Source
 from hirejutsu.ui import api
 from hirejutsu.ui.api import shell
@@ -123,3 +125,40 @@ def test_the_header_says_how_a_task_goes_while_it_runs(page, client):
     expect(page.locator("#status")).to_have_text("Run now: Fetching from 2 sources")
     go.set()
     expect(page.locator("#status")).to_have_text("No jobs fetched yet")
+
+
+def test_once_a_task_ends_a_toast_says_what_it_came_to_and_today_shows_new_picks(page, client):
+    expect(page.locator(".empty h2")).to_have_text("No picks for today yet")
+    ready, go = threading.Event(), threading.Event()
+
+    def work(app, task):
+        task.say("Picking today's best")
+        ready.set()
+        go.wait(10)
+        app.store.upsert_jobs([Job("demo", "1", "Python Engineer", "Acme", "https://x/1")], datetime.now(timezone.utc))
+        app.store.record_picks(datetime.now().astimezone().date(), [Match(app.store.get_job(1), 0.7, [])])
+        return {"summary": "Added 1 pick."}
+
+    client.server.tasks.start("Run now", work)
+    ready.wait(10)
+    page.evaluate("window.dispatchEvent(new Event('focus'))")
+    expect(page.locator("#status")).to_have_text("Run now: Picking today's best")
+    go.set()
+    expect(page.locator(".toast span")).to_have_text("Run now: Added 1 pick.")
+    expect(page.locator(".pick h2")).to_have_text("Python Engineer")
+
+
+def test_a_toast_says_why_a_task_failed(page, client):
+    ready, go = threading.Event(), threading.Event()
+
+    def work(app, task):
+        ready.set()
+        go.wait(10)
+        raise HirejutsuError("Resume not found at resume.txt")
+
+    client.server.tasks.start("Run now", work)
+    ready.wait(10)
+    page.evaluate("window.dispatchEvent(new Event('focus'))")
+    expect(page.locator("#status")).to_have_text("Run now: starting")
+    go.set()
+    expect(page.locator(".toast.error span")).to_have_text("Run now failed: Resume not found at resume.txt")
