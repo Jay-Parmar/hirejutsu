@@ -1,9 +1,19 @@
 """Setup: what a new user needs before the first picks, a config and a resume hirejutsu can read."""
 
-from ...config import CONFIG_NAME, Config
+import base64
+import re
+
+from ...config import CONFIG_NAME, Config, init_home, load_config
 from ...errors import HirejutsuError
 from ...resume import load_profile
-from ..routes import Request, route
+from ...yamlfile import update_file
+from ..routes import ApiError, Request, route
+
+# The kinds of resume hirejutsu reads.
+KINDS = (".pdf", ".docx", ".txt", ".md")
+# Names Windows keeps for devices. No file can have one, whatever its extension.
+DEVICES = {"CON", "PRN", "AUX", "NUL", *(f"COM{number}" for number in range(1, 10)),
+           *(f"LPT{number}" for number in range(1, 10))}
 
 
 @route("GET", "/api/setup")
@@ -13,6 +23,21 @@ def setup(request: Request) -> dict:
     resume = read_resume(app.config)
     return {"needed": not (app.home / CONFIG_NAME).exists() or not resume["read"], "folder": str(app.home),
             "resume": resume}
+
+
+@route("POST", "/api/setup/resume")
+def choose_resume(request: Request) -> dict:
+    """Keep the resume chosen in the setup in the data folder, and make it the one hirejutsu reads.
+
+    The file comes as base64 text in data, and name is its own name, of which only a clean version is used.
+    """
+    name = file_name(request.text("name"))
+    data = decoded(request.text("data"))
+    home = request.app.home
+    init_home(home)
+    (home / name).write_bytes(data)
+    update_file(home / CONFIG_NAME, {("resume",): name})
+    return read_resume(load_config(home))
 
 
 def read_resume(config: Config) -> dict:
@@ -26,3 +51,27 @@ def read_resume(config: Config) -> dict:
         return {"name": path.name, "read": False, "problem": str(exc)}
     return {"name": path.name, "read": True, "skills": profile.skills, "titles": profile.titles,
             "years": profile.years}
+
+
+def file_name(sent: str) -> str:
+    """The name to keep a resume under: its own name without any folders, in letters, digits, spaces, dots,
+    dashes and underscores, with an extension hirejutsu reads."""
+    stem, dot, extension = re.split(r"[\\/]", sent)[-1].rpartition(".")
+    extension = f".{extension.lower()}"
+    if not dot or extension not in KINDS:
+        raise ApiError("Choose a .pdf, .docx, .txt or .md file")
+    stem = re.sub(r"[^\w.-]+", " ", stem).strip(" .-")[:80].strip(" .-")
+    if stem.split(".")[0].upper() in DEVICES:
+        stem = f"resume {stem}"
+    return f"{stem or 'resume'}{extension}"
+
+
+def decoded(data: str) -> bytes:
+    """The file a request sent as base64 text."""
+    try:
+        found = base64.b64decode(data, validate=True)
+    except ValueError as exc:
+        raise ApiError("The file did not arrive whole. Choose it again.") from exc
+    if not found:
+        raise ApiError("That file is empty")
+    return found

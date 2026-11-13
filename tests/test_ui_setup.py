@@ -1,10 +1,12 @@
 """What the setup gets and sends: whether a new user needs it, and the resume chosen in it."""
 
+import base64
 import shutil
 from pathlib import Path
 
 import pytest
 
+from hirejutsu.config import template
 from uiclient import AppClient
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -60,3 +62,54 @@ def test_a_resume_that_can_not_be_read_needs_the_setup_and_says_why(tmp_path, cl
     assert data["needed"] is True
     assert data["resume"] == {"name": "cv.docx", "read": False,
                               "problem": f"Cannot read {tmp_path / 'cv.docx'}: it is not a valid .docx file."}
+
+
+def encoded(text: str) -> str:
+    return base64.b64encode(text.encode()).decode()
+
+
+def test_the_resume_chosen_is_kept_in_the_data_folder_and_used(tmp_path, client):
+    assert client.post("/api/setup/resume", {"name": "cv.txt", "data": encoded(RESUME)}) == READ
+    assert (tmp_path / "cv.txt").read_bytes() == RESUME.encode()
+    config = (tmp_path / "config.yaml").read_text(encoding="utf-8")
+    assert config == template().replace("resume: resume.pdf", "resume: cv.txt")
+    assert client.get("/api/setup")["needed"] is False
+
+
+def test_choosing_a_resume_changes_only_its_line_in_the_config(tmp_path, client):
+    config = "# Mine\nresume: old.pdf  # the one I send\nprofile:\n  years: 5\n"
+    (tmp_path / "config.yaml").write_text(config, encoding="utf-8")
+    client.post("/api/setup/resume", {"name": "cv.txt", "data": encoded(RESUME)})
+    assert (tmp_path / "config.yaml").read_text(encoding="utf-8") == config.replace("old.pdf", "cv.txt")
+
+
+@pytest.mark.parametrize("sent, kept", [
+    ("Asha Rao CV.txt", "Asha Rao CV.txt"),
+    ("C:\\Users\\asha\\Desktop\\cv.txt", "cv.txt"),
+    ("../../config.md", "config.md"),
+    ("My Resume (final).TXT", "My Resume final.txt"),
+    ("..txt", "resume.txt"),
+    ("  -rf .txt", "rf.txt"),
+    ("cv\x00\n.md", "cv.md"),
+    ("con.txt", "resume con.txt"),
+    ("LPT1.old.md", "resume LPT1.old.md"),
+    ("R\u00e9sum\u00e9.md", "R\u00e9sum\u00e9.md"),
+    ("a" * 100 + ".txt", "a" * 80 + ".txt"),
+])
+def test_a_resume_is_kept_under_a_clean_version_of_its_own_name(tmp_path, client, sent, kept):
+    assert client.post("/api/setup/resume", {"name": sent, "data": encoded(RESUME)})["name"] == kept
+    assert (tmp_path / kept).read_bytes() == RESUME.encode()
+
+
+def test_only_the_kinds_of_resume_hirejutsu_reads_are_taken(tmp_path, client):
+    for name in ("cv.exe", "cv.txt.exe", "cv", "cv.doc", ".bashrc", ""):
+        response = client.send("POST", "/api/setup/resume", {"name": name, "data": encoded(RESUME)})
+        assert (response.status, response.json) == (400, {"error": "Choose a .pdf, .docx, .txt or .md file"})
+    assert [path.name for path in tmp_path.iterdir()] == ["hirejutsu.db"]
+
+
+def test_an_empty_or_broken_file_is_refused(tmp_path, client):
+    for data, error in (("", "That file is empty"), ("not base64!", "The file did not arrive whole. Choose it again.")):
+        response = client.send("POST", "/api/setup/resume", {"name": "cv.txt", "data": data})
+        assert (response.status, response.json) == (400, {"error": error})
+    assert not (tmp_path / "cv.txt").exists()
