@@ -1,6 +1,6 @@
 // Today: the day's picks and what you do with each, by button or by key.
 import { get, post } from "../api.js";
-import { ask, badge, button, fill, h, keys, linkify, toast } from "../parts.js";
+import { ask, badge, button, card, fill, h, keys, linkify, toast } from "../parts.js";
 
 // The status each button gives a pick, the name of the button and what the toast then says about the pick.
 const MARKS = [
@@ -12,21 +12,27 @@ const MARKS = [
 const KEYS = [["j", "next"], ["k", "previous"], ["a", "applied"], ["s", "skip"], ["l", "later"], ["o", "open"]];
 
 export async function show(root) {
-  // The picks, the list item of each and the place of the one the keys act on.
-  const screen = { root, picks: [], items: [], selected: 0 };
+  // The picks, the list item of each, the place of the one the keys act on and the last thing asked for.
+  const screen = { root, picks: [], items: [], selected: 0, last: Promise.resolve() };
   await load(screen);
-  const act = (does) => () => screen.picks.length && does(screen.selected);
+  const on = (does) => () => queue(screen, () => does(screen.selected));
   return keys({
-    j: act((index) => select(screen, index + 1)),
-    k: act((index) => select(screen, index - 1)),
-    a: act((index) => mark(screen, index, "applied")),
-    s: act((index) => mark(screen, index, "skipped")),
-    l: act((index) => mark(screen, index, "saved")),
-    o: act((index) => open(screen.picks[index])),
+    j: on((index) => select(screen, index + 1)),
+    k: on((index) => select(screen, index - 1)),
+    a: on((index) => mark(screen, index, "applied")),
+    s: on((index) => mark(screen, index, "skipped")),
+    l: on((index) => mark(screen, index, "saved")),
+    o: on((index) => open(screen.picks[index])),
   });
 }
 
-// Get the day's picks and show them.
+// Do one thing at a time, in the order asked for. A key pressed while a pick is being marked then acts on
+// the picks as that left them, so two quick presses of a mark two picks and never one pick twice.
+function queue(screen, action) {
+  screen.last = screen.last.then(action, action);
+}
+
+// Get the day's picks and show them under what to do today.
 async function load(screen) {
   const data = await get("/api/today");
   screen.picks = data.picks;
@@ -35,6 +41,7 @@ async function load(screen) {
   fill(
     screen.root,
     h("div", { class: "head" }, h("h1", {}, "Today"), h("p", { class: "sub" }, h("span", {}, data.date), h("span", {}, count))),
+    data.todo.length && card("To do", h("ul", {}, data.todo.map((line) => h("li", {}, line)))),
     h("ol", { class: "picks" }, screen.items),
     h("p", { class: "keys" }, KEYS.map(([key, does]) => h("span", {}, h("kbd", {}, key), ` ${does}`))),
   );
@@ -77,8 +84,10 @@ function actions(screen, pick, index) {
     "div",
     { class: "actions" },
     // A job whose link is not a web link has "#" for it and nothing to open.
-    button("Open", () => open(pick), { kind: "primary", disabled: pick.url === "#" }),
-    MARKS.map(([status, name]) => button(name, () => mark(screen, index, status), { pressed: pick.status === status })),
+    button("Open", () => queue(screen, () => open(pick)), { kind: "primary", disabled: pick.url === "#" }),
+    MARKS.map(([status, name]) => {
+      return button(name, () => queue(screen, () => mark(screen, index, status)), { pressed: pick.status === status });
+    }),
   );
 }
 
@@ -91,7 +100,7 @@ function select(screen, index) {
 
 // Show the job on its site in your own browser, to read it and apply there.
 async function open(pick) {
-  if (pick.url === "#") return;
+  if (!pick || pick.url === "#") return;
   await post("/api/open", { url: pick.url });
   toast(`Opened #${pick.number} in your browser`);
 }
@@ -100,7 +109,7 @@ async function open(pick) {
 // which you may leave empty.
 async function mark(screen, index, status) {
   const pick = screen.picks[index];
-  if (pick.status === status) return;
+  if (!pick || pick.status === status) return;
   const change = { status };
   if (status === "skipped") {
     const title = `Skip #${pick.number}?`;
@@ -111,7 +120,7 @@ async function mark(screen, index, status) {
   screen.selected = index + 1;
   await load(screen);
   const [, , said] = MARKS.find(([name]) => name === status);
-  toast(`#${pick.number} ${said}`, { undo: () => restore(screen, pick) });
+  toast(`#${pick.number} ${said}`, { undo: () => queue(screen, () => restore(screen, pick)) });
 }
 
 // Give a pick back the status it had before it was marked, after a slip of the hand.

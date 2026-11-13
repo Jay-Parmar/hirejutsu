@@ -31,6 +31,11 @@ export function button(label, onClick, { kind = null, pressed = null, disabled =
   return h("button", { type: "button", class: kind, "aria-pressed": state, disabled, onClick }, label);
 }
 
+// A titled box for one part of a screen.
+export function card(title, ...children) {
+  return h("section", { class: "card" }, h("h2", {}, title), children);
+}
+
 // A small label for the status of a job.
 export function badge(status) {
   return h("span", { class: `badge ${status}` }, status);

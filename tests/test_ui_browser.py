@@ -113,6 +113,17 @@ def test_today_lists_the_picks_with_their_facts(page):
     assert texts(page, ".pick .score strong") == ["0.82", "0.74", "0.61"]
 
 
+def test_today_starts_with_what_to_do_and_keeps_it_up_to_date(page):
+    page.wait_for_selector(".pick")
+    assert texts(page, ".card h2") == ["To do"]
+    assert texts(page, ".card li") == ["Apply to 3 picks: #1, #2 and #3", "Run hirejutsu followups for the full list."]
+    page.keyboard.press("a")
+    expect(page.locator(".card li").first).to_have_text("Apply to 2 picks: #2 and #3")
+    page.keyboard.press("l")
+    page.keyboard.press("a")
+    expect(page.locator(".card")).to_have_count(0)
+
+
 def test_each_pick_has_its_reasons_with_the_links_in_them(page):
     page.wait_for_selector(".pick")
     assert texts(page, ".pick:first-child .reasons li") == ["Skills: python, django", "Title close to Backend Engineer"]
@@ -234,6 +245,16 @@ def test_a_s_and_l_mark_the_selected_pick_and_go_on_to_the_next(page, home):
     expect(page.locator(".pick:last-child .badge")).to_have_text("saved")
     assert statuses(home) == {1: "applied", 2: "skipped", 3: "saved"}
     assert notes(home, 2) == ["Skipped: too far"]
+
+
+def test_two_quick_presses_mark_two_picks_and_none_twice(page, home):
+    page.wait_for_selector(".pick")
+    page.keyboard.press("a")
+    page.keyboard.press("a")
+    expect(page.locator(".pick .badge")).to_have_count(2)
+    assert statuses(home) == {1: "applied", 2: "applied", 3: "new"}
+    with Store(home / "hirejutsu.db") as store:
+        assert (len(store.history(1)), len(store.history(2))) == (1, 1)
 
 
 def test_o_opens_the_selected_pick(page, opened):
