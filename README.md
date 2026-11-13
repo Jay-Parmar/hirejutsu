@@ -44,7 +44,8 @@ setup.bat
 ```
 
 `setup.bat` creates a `.venv` folder, installs hirejutsu into it and creates the data folder
-`C:\Users\<you>\.hirejutsu`. Copy your resume there, then:
+`C:\Users\<you>\.hirejutsu`. The app can do the rest of the setup with you: double-click
+`run-ui.bat`. Or copy your resume into the data folder, then:
 
 ```
 .venv\Scripts\activate
