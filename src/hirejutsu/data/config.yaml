@@ -216,6 +216,11 @@ direct:
   # companies directly.
   add_companies: true
 
+# The app, opened with "hirejutsu ui": your picks and jobs in a window of their own.
+ui:
+  # The port the app listens on, on this computer only. When it is taken, the next free one is used.
+  port: 8765
+
 # Send the daily picks to you. Nothing is sent until you set enabled: true on a channel.
 # Passwords, tokens and webhook URLs are read from the environment variables named by *_env.
 notify:

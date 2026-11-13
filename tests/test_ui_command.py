@@ -2,15 +2,18 @@
 
 import http.client
 import re
+import socket
 import threading
 import time
 from types import SimpleNamespace
 
 import pytest
+import yaml
 
 from hirejutsu.cli import main
 from hirejutsu.commands import ui
-from hirejutsu.ui.server import Server
+from hirejutsu.config import template
+from hirejutsu.ui.server import UI_DEFAULTS, Server
 
 ADDRESS = re.compile(r"http://127\.0\.0\.1:(\d+)/\?token=(\S+)")
 
@@ -89,6 +92,45 @@ def test_no_window_only_serves_and_prints_the_address_with_the_token(tmp_path, s
     assert "Press Ctrl+C to stop it." in out
     assert server.home == tmp_path
     assert windows == []
+
+
+def free_port() -> int:
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
+
+
+def test_the_port_comes_from_the_config(tmp_path, served):
+    port = free_port()
+    (tmp_path / "config.yaml").write_text(f"ui:\n  port: {port}\n", encoding="utf-8")
+    assert hj(tmp_path, "--no-window") == 0
+    assert served[0].port == port
+
+
+def test_the_port_option_wins_over_the_config(tmp_path, served):
+    port = free_port()
+    (tmp_path / "config.yaml").write_text("ui:\n  port: 1\n", encoding="utf-8")
+    assert hj(tmp_path, "--no-window", "--port", str(port)) == 0
+    assert served[0].port == port
+
+
+def test_the_template_shows_the_port_with_its_default():
+    assert yaml.safe_load(template())["ui"] == UI_DEFAULTS == {"port": 8765}
+
+
+def test_a_port_in_the_config_that_is_no_port_is_an_error(tmp_path, served, capsys):
+    for port in ("abc", "0", "70000", "true", "80.5"):
+        (tmp_path / "config.yaml").write_text(f"ui:\n  port: {port}\n", encoding="utf-8")
+        assert hj(tmp_path, "--no-window") == 2
+        assert "ui.port must be a number from 1 to 65535" in capsys.readouterr().out
+    assert served == []
+
+
+def test_a_port_option_that_is_no_port_is_an_error(tmp_path, served, capsys):
+    for port in ("70000", "-1"):
+        assert hj(tmp_path, "--no-window", "--port", port) == 2
+        assert "The port must be a number from 1 to 65535" in capsys.readouterr().out
+    assert served == []
 
 
 def test_the_server_is_closed_when_the_command_ends(tmp_path, served, capsys):

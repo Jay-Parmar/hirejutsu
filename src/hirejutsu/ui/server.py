@@ -15,7 +15,8 @@ from string import Template
 from urllib.parse import parse_qsl, urlsplit
 
 from ..app import App
-from ..errors import HirejutsuError
+from ..config import Config
+from ..errors import ConfigError, HirejutsuError
 from . import api
 from .routes import ApiError, NotAllowed, NotFound, Request, Routes
 
@@ -214,8 +215,20 @@ class Handler(BaseHTTPRequestHandler):
         log.debug(format, *args)
 
 
+def load_settings(config: Config) -> dict:
+    """The ui section of the config, with a port a program can listen on."""
+    settings = config.section("ui", UI_DEFAULTS)
+    port = settings["port"]
+    # In YAML true is a number too.
+    if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:
+        raise ConfigError("ui.port must be a number from 1 to 65535")
+    return settings
+
+
 def start(home: Path, port: int) -> Server:
     """The app's server on the port, or on the next free one when it is taken."""
+    if not 0 <= port <= 65535:
+        raise HirejutsuError("The port must be a number from 1 to 65535")
     last = min(port + PORTS_TO_TRY, 65536)
     for candidate in range(port, last):
         try:

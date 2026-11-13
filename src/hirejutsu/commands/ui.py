@@ -5,7 +5,7 @@ import time
 
 from rich.text import Text
 
-from ..ui.server import UI_DEFAULTS, start
+from ..ui.server import load_settings, start
 from ..ui.window import PROFILE_FOLDER, open_window
 
 # A browser that ends within this many seconds only handed the window to one that was open already, which
@@ -21,7 +21,7 @@ def register(sub) -> None:
 
 
 def ui(app, args) -> int:
-    port = app.config.section("ui", UI_DEFAULTS)["port"] if args.port is None else args.port
+    port = load_settings(app.config)["port"] if args.port is None else args.port
     server = start(app.home, port)
     if args.no_window:
         app.console.print(Text(f"The app is at {server.start_url}"))
