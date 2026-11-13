@@ -3,6 +3,7 @@
 import json
 import logging
 import secrets
+from http import HTTPStatus
 from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -53,6 +54,10 @@ class Server(ThreadingHTTPServer):
         # Cookies are shared by every port of a host, so the name keeps one server's cookie from another's.
         return f"hirejutsu_{self.port}"
 
+    def handle_error(self, request, client_address) -> None:
+        """A request that broke off, like one from a window closed while it loaded, is only worth a debug line."""
+        log.debug("A request from %s broke off", client_address, exc_info=True)
+
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
@@ -79,6 +84,15 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(exc.status, {"error": str(exc)})
         except HirejutsuError as exc:
             self.send_json(400, {"error": str(exc)})
+        except Exception:
+            # The trace is for you, in the console or log, and never goes to the page.
+            log.exception("The app failed on %s %s", method, urlsplit(self.path).path)
+            self.send_json(500, {"error": "Something went wrong. See the console or log."})
+
+    def send_error(self, code: int, message: str | None = None, explain: str | None = None) -> None:
+        """The errors the base class sends, like for a method the app doesn't use, as short JSON too."""
+        self.close_connection = True
+        self.send_json(code, {"error": message or HTTPStatus(code).phrase})
 
     def check_host(self) -> None:
         """Refuse requests for any other host, which a site could send through DNS rebinding."""

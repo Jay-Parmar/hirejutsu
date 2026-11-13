@@ -1,3 +1,5 @@
+import json
+
 import pytest
 
 from hirejutsu.errors import HirejutsuError
@@ -26,6 +28,10 @@ def client(tmp_path, calls):
     @routes.route("GET", "/api/mistake")
     def mistake(request):
         raise HirejutsuError("No job with id 9")
+
+    @routes.route("GET", "/api/crash")
+    def crash(request):
+        raise RuntimeError("secret detail")
 
     with AppClient(tmp_path, routes) as client:
         yield client
@@ -78,3 +84,40 @@ def test_a_known_route_with_another_method_is_a_json_error(client):
 def test_a_mistake_the_user_can_fix_is_a_json_error(client):
     response = client.send("GET", "/api/mistake")
     assert (response.status, response.json) == (400, {"error": "No job with id 9"})
+
+
+def test_a_crash_is_a_short_json_error_and_its_trace_goes_to_the_log(client, caplog):
+    response = client.send("GET", "/api/crash")
+    assert (response.status, response.json) == (500, {"error": "Something went wrong. See the console or log."})
+    assert b"secret" not in response.body and b"Traceback" not in response.body
+    assert "RuntimeError: secret detail" in caplog.text
+
+
+def test_other_methods_get_a_json_error_and_no_cors_headers(client):
+    for method in ("OPTIONS", "PUT", "DELETE", "PATCH"):
+        response = client.send(method, "/api/hello", Origin="http://evil.example", Access_Control_Request_Method="POST")
+        assert response.status == 501
+        assert response.headers["Content-Type"] == "application/json; charset=utf-8"
+        assert response.json == {"error": f"Unsupported method ('{method}')"}
+        assert not [name for name in response.headers if name.lower().startswith("access-control")]
+
+
+def test_a_broken_request_gets_a_json_error(client):
+    answer = client.raw(b"GET /api/hello HTTP/9.9\r\n\r\n")
+    assert b"<" not in answer
+    assert json.loads(answer[answer.index(b"{"):])["error"]
+
+
+def test_a_request_that_breaks_off_prints_no_trace(client, capsys):
+    try:
+        raise ConnectionResetError("the window closed")
+    except ConnectionResetError:
+        client.server.handle_error(None, ("127.0.0.1", 50000))
+    assert capsys.readouterr().err == ""
+
+
+def test_no_answer_has_cors_headers(client):
+    for response in (client.send("GET", "/api/hello", Origin="http://evil.example"),
+                     client.send("POST", "/api/notes/1", {}, Origin="http://evil.example"),
+                     client.send("GET", "/api/nothing")):
+        assert not [name for name in response.headers if name.lower().startswith("access-control")]
