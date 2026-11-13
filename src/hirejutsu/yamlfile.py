@@ -11,9 +11,28 @@ from .errors import ConfigError, HirejutsuError
 
 # A key at the start of a line, after its indentation: a plain name, or any name in quotes.
 KEY = re.compile(r"""( *)(?:([A-Za-z_][\w-]*)|"([^"\\]*)"|'([^']*)') *:(?=\s|$)""")
+# What value_at gives for a key path that leads nowhere.
 MISSING = object()
 # One change to a file at a time, as each request to the app runs in a thread of its own.
 LOCK = threading.Lock()
+
+
+def comments(text: str) -> dict[str, str]:
+    """The comment just above each key, by the key's path with dots, like {"ranking.top": "How many jobs to pick
+    each day."}. A comment over several lines is joined into one text."""
+    found, path, above = {}, [], []
+    for line in text.split("\n"):
+        if line.strip().startswith("#"):
+            above.append(line.strip().lstrip("#").strip())
+            continue
+        key = KEY.match(line)
+        if key:
+            indent = len(key.group(1))
+            path = [(spaces, part) for spaces, part in path if spaces < indent] + [(indent, key_name(key))]
+            if above:
+                found[".".join(part for _, part in path)] = " ".join(above)
+        above = []
+    return found
 
 
 def update_file(path: Path, changes: dict) -> bool:
@@ -123,7 +142,7 @@ def find(lines: list[str], start: int, end: int, key: str) -> int | None:
         spaces = indentation(lines[number])
         indent = spaces if indent is None else indent
         found = KEY.match(lines[number])
-        if found and spaces == indent and name(found) == key:
+        if found and spaces == indent and key_name(found) == key:
             return number
     return None
 
@@ -181,7 +200,7 @@ def written(head: str, value, note: str = "") -> list[str]:
         indent = " " * (indentation(head) + 2)
         lines = [head + note]
         for entry in value:
-            pairs = [f"{inline(key)}: {inline(item)}".rstrip() for key, item in entry.items()] or ["{}"]
+            pairs = [f"{inline(key)}: {inline(part)}".rstrip() for key, part in entry.items()] or ["{}"]
             lines += [f"{indent}- {pairs[0]}", *(f"{indent}  {pair}" for pair in pairs[1:])]
         return lines
     text = inline(value)
@@ -220,7 +239,7 @@ def comment(rest: str) -> str:
     return ""
 
 
-def name(found: re.Match) -> str:
+def key_name(found: re.Match) -> str:
     """The key a KEY match found, without its quotes."""
     return next(part for part in found.groups()[1:] if part is not None)
 
@@ -253,9 +272,9 @@ def inline(value, flow: bool = False) -> str:
     if isinstance(value, (int, float)):
         return repr(value)
     if isinstance(value, list):
-        return "[" + ", ".join(inline(item, flow=True) for item in value) + "]"
+        return "[" + ", ".join(inline(part, flow=True) for part in value) + "]"
     if isinstance(value, dict):
-        pairs = (f"{inline(key, flow=True)}: {inline(item, flow=True)}".rstrip() for key, item in value.items())
+        pairs = (f"{inline(key, flow=True)}: {inline(part, flow=True)}".rstrip() for key, part in value.items())
         return "{" + ", ".join(pairs) + "}"
     text = str(value)
     if text and text.isprintable() and reads_back(text, flow):

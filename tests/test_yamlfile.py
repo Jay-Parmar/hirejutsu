@@ -1,8 +1,9 @@
 import pytest
 import yaml
 
+from hirejutsu.config import template
 from hirejutsu.errors import ConfigError, HirejutsuError
-from hirejutsu.yamlfile import inline, update, update_file
+from hirejutsu.yamlfile import comments, inline, update, update_file
 
 CONFIG = """\
 # hirejutsu config
@@ -218,3 +219,23 @@ def test_a_file_that_can_not_be_changed_is_left_alone(tmp_path):
     with pytest.raises(HirejutsuError, match="Can't change top in config.yaml here"):
         update_file(path, {("top",): 3})
     assert path.read_bytes() == b"top: 1\ntop: 2\n"
+
+
+def test_the_comment_above_a_key_is_found_by_its_path():
+    found = comments(CONFIG)
+    assert found["resume"] == "Your resume."
+    assert found["profile.titles"] == "Roles you want."
+    # A comment after a blank line, or at the end of the line, is not about the key.
+    assert "profile" not in found and "ranking.top" not in found
+
+
+def test_a_comment_over_several_lines_is_one_text():
+    text = "ranking:\n  # Skip jobs older than this,\n  # counting from the post date.\n  max_age_days:\n  top: 10\n"
+    assert comments(text) == {"ranking.max_age_days": "Skip jobs older than this, counting from the post date."}
+
+
+def test_the_starter_config_says_what_its_settings_do():
+    found = comments(template())
+    assert found["ranking.top"] == "How many jobs to pick each day."
+    assert found["notify.email.security"] == "starttls with port 587, ssl with port 465, or none."
+    assert found["alerts.max_per_run"] == "Most alerts from one watch, best first."
