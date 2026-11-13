@@ -204,7 +204,7 @@ function showCompanies(screen) {
     ["ATS", (company) => names.get(company.ats), "short"],
     // A board opens its careers page in your own browser, to see for yourself what it lists.
     ["Board", (company) => (company.page === "#" ? company.board : outside(company.page, company.board))],
-    ["", (company) => starButton(screen, company), "short"],
+    ["", (company) => [starButton(screen, company), company.own && removeButton(screen, company)], "short"],
   ];
   const shown = matching(screen.data.companies, screen.filter);
   screen.shown = shown;
@@ -237,6 +237,20 @@ function starButton(screen, company) {
   control.setAttribute("aria-label", `Star ${company.name}`);
   screen.stars.set(company.key, control);
   return control;
+}
+
+// A button that stops fetching a company you added, as companies remove does.
+function removeButton(screen, company) {
+  const control = button("Remove", () => remove(screen, company));
+  control.setAttribute("aria-label", `Remove ${company.name}`);
+  return control;
+}
+
+async function remove(screen, company) {
+  const text = "hirejutsu stops reading its career page. A run or Find companies won't add it back.";
+  if (!(await ask({ title: `Remove ${company.name}?`, text, confirm: "Remove" }))) return;
+  toast((await post("/api/companies/remove", { keys: [company.key] })).message);
+  await reload(screen);
 }
 
 async function toggle(screen, company) {

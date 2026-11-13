@@ -1400,11 +1400,15 @@ button.file:hover {
   margin-bottom: 16px;
 }
 
-/* The Star button of each company, small enough for a long list. */
+/* The Star and Remove buttons of each company, small enough for a long list. */
 .companies td button {
   min-height: 24px;
   padding: 0 8px;
   font-size: var(--text-xs);
+}
+
+.companies td button + button {
+  margin-left: 4px;
 }
 
 .card .starred {

@@ -318,6 +318,32 @@ def test_check_asks_first_for_many_pages_and_only_checks_the_ones_shown(page, ho
     ]
 
 
+def test_remove_a_company_you_added(page, home):
+    rows = show_companies(page)
+    page.get_by_role("button", name="Remove Zoox").click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog.locator("h2")).to_have_text("Remove Zoox?")
+    dialog.get_by_role("button", name="Cancel").click()
+    expect(rows).to_have_count(3)
+    page.get_by_role("button", name="Remove Zoox").click()
+    dialog.get_by_role("button", name="Remove").click()
+    expect(page.locator(".toast span")).to_have_text(
+        "Removed Zoox (lever:zoox). It is listed under removed in companies.yaml.")
+    expect(rows).to_have_count(2)
+    assert "zoox" not in texts(page, ".companies td")
+    assert "removed:\n- lever:zoox" in (home / "companies.yaml").read_text(encoding="utf-8")
+
+
+def test_only_the_companies_you_added_can_be_removed_here(page, home):
+    (home / "config.yaml").write_text("", encoding="utf-8")
+    rows = show_companies(page)
+    page.get_by_label("Search", exact=True).fill("1password")
+    expect(rows).to_have_count(1)
+    assert texts(rows, "button") == ["Star"]
+    page.get_by_label("Search", exact=True).fill("zoox")
+    expect(rows.locator("button")).to_have_text(["Star", "Remove"])
+
+
 def test_the_add_button_waits_while_a_task_runs(page, client):
     ready, go = threading.Event(), threading.Event()
 
