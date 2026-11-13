@@ -1504,3 +1504,51 @@ button.file:hover {
 .few {
   color: var(--muted);
 }
+
+.tabs {
+  display: flex;
+  gap: 4px;
+  margin: -4px 0 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.tabs a {
+  margin-bottom: -1px;
+  padding: 6px 12px;
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  text-decoration: none;
+}
+
+.tabs a:hover {
+  color: var(--ink);
+}
+
+.tabs a[aria-current="page"] {
+  border-bottom-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+/* The skills read from your resume. */
+.card .skills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.skills li {
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--soft);
+  font-size: var(--text-xs);
+  line-height: 1.6;
+}
+
+.versions li {
+  overflow-wrap: anywhere;
+}

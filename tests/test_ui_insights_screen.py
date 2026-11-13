@@ -170,3 +170,68 @@ def test_skip_reasons_come_with_a_setting_to_try(page, home):
     assert texts(skips, "tbody td") == ["too senior", "3", "try ranking.max_years_over: 2"]
     skips.get_by_role("link", name="Settings").click()
     expect(page.locator("h1")).to_have_text("Settings")
+
+
+def show_resume(page):
+    show_insights(page)
+    page.get_by_role("link", name="Your resume").click()
+    expect(card(page, "What hirejutsu read")).to_have_count(1)
+
+
+def test_the_tabs_lead_to_your_resume_and_back(page):
+    show_insights(page)
+    assert texts(page, ".tabs a") == ["What works", "Your resume"]
+    assert page.locator('.tabs a[aria-current="page"]').inner_text() == "What works"
+    page.get_by_role("link", name="Your resume").click()
+    expect(page.locator('.tabs a[aria-current="page"]')).to_have_text("Your resume")
+    assert page.url.endswith("#/insights?part=resume")
+    assert page.locator('#nav a[aria-current="page"]').inner_text() == "Insights"
+    page.go_back()
+    expect(card(page, "Applications")).to_have_count(1)
+
+
+def test_your_resume_shows_what_hirejutsu_read_from_it(page, home):
+    show_resume(page)
+    read = card(page, "What hirejutsu read")
+    assert texts(read, "dt") == ["Resume", "Skills (6)", "Titles", "Years of experience", "Places"]
+    assert texts(read, "dd")[0] == f"{home / 'resume.txt'} ({len(RESUME)} characters)"
+    assert texts(read, ".skills li") == ["SQL", "Python", "Tableau", "Excel", "Power BI", "Business Intelligence"]
+    assert texts(read, "dd")[2:] == ["Senior Data Analyst", "5", "remote"]
+    assert texts(page, ".head .sub") == ["resume.txt"]
+    expect(read.get_by_text("Few skills were found")).to_have_count(0)
+
+
+def test_few_skills_lead_to_settings(page, home):
+    (home / "resume.txt").write_text("Python developer", encoding="utf-8")
+    show_resume(page)
+    read = card(page, "What hirejutsu read")
+    assert texts(read, "dd")[1:3] == ["Python", "none found"]
+    expect(read.locator(".more").first).to_have_text("Few skills were found. Add yours as Extra skills in Settings.")
+    read.get_by_role("link", name="Settings").first.click()
+    expect(page.locator("h1")).to_have_text("Settings")
+
+
+def test_a_resume_that_cannot_be_read_leads_to_the_setup(page, home):
+    (home / "resume.txt").unlink()
+    show_resume(page)
+    read = card(page, "What hirejutsu read")
+    problem = f"Resume not found at {home / 'resume.txt'}. Set 'resume' in the config."
+    expect(read.locator(".none")).to_have_text(problem)
+    expect(read.get_by_role("link", name="setup")).to_have_attribute("href", "#/setup")
+    assert loose_text(page.locator(".head .sub")) == []
+
+
+def test_your_resume_lists_the_other_versions_with_their_skills(page, home):
+    (home / "backend.md").write_text("Go and Kubernetes", encoding="utf-8")
+    (home / "config.yaml").write_text("resume: resume.txt\nresumes: [backend.md, data.pdf]\n", encoding="utf-8")
+    show_resume(page)
+    assert texts(card(page, "Other versions"), "li") == [
+        "backend.md: 2 skills: Go, Kubernetes",
+        f"data.pdf: Resume version not found at {home / 'data.pdf'}. Fix 'resumes' in the config.",
+    ]
+
+
+def test_without_other_versions_it_says_how_to_add_them(page):
+    show_resume(page)
+    expect(card(page, "Other versions").locator(".none")).to_have_text(
+        "None. List them under resumes in config.yaml, like [backend.pdf, data.pdf].")

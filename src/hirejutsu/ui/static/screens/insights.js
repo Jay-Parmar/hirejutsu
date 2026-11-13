@@ -1,7 +1,13 @@
-// Insights: what works, as hirejutsu stats shows it.
+// Insights: what works, as hirejutsu stats shows it, and what hirejutsu read from your resume, as hirejutsu resume
+// shows it, each on a tab of its own.
 import { get } from "../api.js";
 import { badge, card, fill, h, head, table } from "../parts.js";
 
+// The tabs: the part of Insights each shows, which the address keeps, and its name.
+const TABS = [
+  ["", "What works"],
+  ["resume", "Your resume"],
+];
 const ANSWERS = [
   ["Applied", (group) => group.label],
   ["Jobs", (group) => group.jobs, "number"],
@@ -18,11 +24,27 @@ const SKIPS = [
   ["Setting to try", (row) => row.tip],
 ];
 
-export async function show(root) {
+export async function show(root, { query }) {
+  if (query.get("part") === "resume") await showResume(root);
+  else await showWorks(root);
+}
+
+// The tabs, with the one that shows marked.
+function tabs(current) {
+  const links = TABS.map(([part, name]) => {
+    const address = part ? `#/insights?part=${part}` : "#/insights";
+    return h("a", { href: address, "aria-current": part === current && "page" }, name);
+  });
+  return h("nav", { class: "tabs", "aria-label": "Insights" }, links);
+}
+
+// What works: how your applications went, by status, by week and by what gets answers, and why you skip jobs.
+async function showWorks(root) {
   const data = await get("/api/stats");
   fill(
     root,
     head("Insights", data.applied === 1 ? "1 application" : `${data.applied} applications`),
+    tabs(""),
     h(
       "div",
       { class: "columns" },
@@ -101,4 +123,61 @@ function skips(data) {
     table(SKIPS, data.skips),
     h("p", { class: "more" }, "Change them in ", h("a", { href: "#/settings" }, "Settings"), "."),
   );
+}
+
+// Your resume: the skills, titles, years and places hirejutsu has from it, and the other versions of it.
+async function showResume(root) {
+  const data = await get("/api/resume");
+  fill(
+    root,
+    head("Insights", data.read.file),
+    tabs("resume"),
+    h("div", { class: "columns" }, read(data.read), versions(data.versions)),
+  );
+}
+
+// What hirejutsu read from your resume, as hirejutsu resume shows it, or why it can't read it.
+function read(found) {
+  if (found.problem) {
+    const fix = h("p", { class: "more" }, "Choose your resume in the ", h("a", { href: "#/setup" }, "setup"), ".");
+    return h("div", { class: "wide" }, card("What hirejutsu read", h("p", { class: "none" }, found.problem), fix));
+  }
+  const skills = found.skills.map((skill) => h("li", {}, skill));
+  const facts = [
+    ["Resume", `${found.path} (${found.characters} characters)`],
+    [`Skills (${found.skills.length})`, skills.length > 0 ? h("ul", { class: "skills" }, skills) : "none found"],
+    ["Titles", found.titles.join(", ") || "none found"],
+    ["Years of experience", found.years],
+    ["Places", found.places.join(", ") || "none"],
+  ];
+  const few = h("p", { class: "more" }, "Few skills were found. Add yours as Extra skills in ", settings(), ".");
+  return h(
+    "div",
+    { class: "wide" },
+    card(
+      "What hirejutsu read",
+      h("dl", { class: "details" }, facts.flatMap(([label, value]) => [h("dt", {}, label), h("dd", {}, value)])),
+      found.few && few,
+      h("p", { class: "about more" }, "What you set in ", settings(), " counts first: target titles, extra skills, "
+        + "years and places."),
+    ),
+  );
+}
+
+function settings() {
+  return h("a", { href: "#/settings" }, "Settings");
+}
+
+// The other versions of your resume under resumes in the config, each with the skills it shows.
+function versions(found) {
+  const about = "Each pick names the version that fits it best, and Fill application uploads that one.";
+  const none = "None. List them under resumes in config.yaml, like [backend.pdf, data.pdf].";
+  const items = found.files.map((file) => {
+    const skills = file.skills.length === 1 ? "1 skill" : `${file.skills.length} skills`;
+    const shows = file.skills.length > 0 ? `${skills}: ${file.skills.join(", ")}` : "no skills found";
+    return h("li", {}, h("strong", {}, file.name), `: ${file.problem || shows}`);
+  });
+  const list = items.length > 0 ? h("ul", { class: "versions" }, items) : h("p", { class: "none" }, none);
+  const shown = found.problem ? h("p", { class: "none" }, found.problem) : list;
+  return card("Other versions", h("p", { class: "about" }, about), shown);
 }
