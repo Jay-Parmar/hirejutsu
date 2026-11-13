@@ -1,4 +1,4 @@
-"""The browser window that Workday forms are filled in, driven by Playwright.
+"""The browser window that application forms are filled in, driven by Playwright.
 
 Playwright comes with the optional workday extra, so it is imported only when a window opens.
 """
@@ -31,8 +31,8 @@ def playwright():
 
 
 @contextmanager
-def open_window(settings: dict, headless: bool = False):
-    """A browser window with a profile of its own, as a WorkdayPage. The window closes after."""
+def open_window(settings: dict, headless: bool = False, form: bool = False):
+    """A browser window with a profile of its own, as a WorkdayPage or with form as a FormPage. It closes after."""
     api = playwright()
     with api.sync_playwright() as driver:
         try:
@@ -47,7 +47,7 @@ def open_window(settings: dict, headless: bool = False):
             raise HirejutsuError(launch_error(settings["browser"], exc)) from exc
         context.set_default_timeout(TIMEOUT)
         try:
-            yield WorkdayPage(context, api.Error)
+            yield (FormPage if form else WorkdayPage)(context, api.Error)
         finally:
             try:
                 context.close()
@@ -68,13 +68,16 @@ def first_line(exc: Exception) -> str:
 
 
 @cache
-def script() -> str:
-    """data/workday.js, which reads the page from the inside."""
-    return resources.files("hirejutsu").joinpath("data", "workday.js").read_text(encoding="utf-8")
+def script(name: str) -> str:
+    """A script in the data folder, like workday.js, which reads the page from the inside."""
+    return resources.files("hirejutsu").joinpath("data", name).read_text(encoding="utf-8")
 
 
-class WorkdayPage:
-    """The open Workday tab, as the page object workday.py fills."""
+class Tab:
+    """The open tab of the window, and what every page object does with it."""
+
+    # The script in the data folder that reads the page.
+    reader = ""
 
     def __init__(self, context, error: type):
         self.context = context
@@ -101,6 +104,35 @@ class WorkdayPage:
 
     def wait(self, seconds: float) -> None:
         self.call(lambda tab: tab.wait_for_timeout(seconds * 1000))
+
+    def until(self, check, seconds: float):
+        """The first true result of check, looking every quarter of a second for at most seconds."""
+        for _ in range(int(seconds * 4)):
+            result = check()
+            if result:
+                return result
+            self.tab.wait_for_timeout(250)
+        return check()
+
+    def run(self, action: str, argument=None):
+        """One action of the reader. None while the page is changing, as when the next step loads."""
+        return self.call(lambda tab: tab.evaluate(script(self.reader), [action, argument]))
+
+    def call(self, do):
+        """do(tab), or None when Playwright fails. Raises WindowClosed once the window is gone."""
+        tab = self.tab
+        try:
+            return do(tab)
+        except self.error:
+            if tab.is_closed():
+                raise WindowClosed from None
+            return None
+
+
+class WorkdayPage(Tab):
+    """The open Workday tab, as the page object workday.py fills."""
+
+    reader = "workday.js"
 
     def step(self) -> str:
         return self.run("step") or ""
@@ -202,25 +234,29 @@ class WorkdayPage:
         self.tab.locator(f'[data-hirejutsu-choice="{index}"]').click()
         return True
 
-    def until(self, check, seconds: float):
-        """The first true result of check, looking every quarter of a second for at most seconds."""
-        for _ in range(int(seconds * 4)):
-            result = check()
-            if result:
-                return result
-            self.tab.wait_for_timeout(250)
-        return check()
 
-    def run(self, action: str, argument=None):
-        """One action of workday.js. None while the page is changing, as when the next step loads."""
-        return self.call(lambda tab: tab.evaluate(script(), [action, argument]))
+class FormPage(Tab):
+    """The open tab of a Greenhouse, Lever or Ashby form, as the page object fill.py fills.
 
-    def call(self, do):
-        """do(tab), or None when Playwright fails. Raises WindowClosed once the window is gone."""
-        tab = self.tab
-        try:
-            return do(tab)
-        except self.error:
-            if tab.is_closed():
-                raise WindowClosed from None
-            return None
+    The form can be in a frame, as on a company's careers page that shows a Greenhouse form.
+    """
+
+    reader = "forms.js"
+
+    def __init__(self, context, error: type):
+        super().__init__(context, error)
+        # The frame the form was last found in.
+        self.frame = None
+
+    def fields(self) -> list[Field]:
+        rows = self.call(self.find_form) or []
+        return [Field(**{**row, "ids": tuple(row["ids"]), "options": tuple(row["options"])}) for row in rows]
+
+    def find_form(self, tab) -> list[dict]:
+        """The fields of the first frame with a form, the page itself first, and keep that frame."""
+        for frame in tab.frames:
+            rows = frame.evaluate(script(self.reader), ["fields", None])
+            if rows:
+                self.frame = frame
+                return rows
+        return []
