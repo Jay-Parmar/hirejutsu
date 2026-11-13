@@ -355,8 +355,9 @@ LinkedIn, Indeed and the other big sites have limits of their own, `max_searches
 
 hirejutsu reads jobs straight from company career pages on Greenhouse, Lever, Ashby,
 SmartRecruiters, Recruitee, Workable, Workday, Personio, Breezy HR, BambooHR, Teamtailor,
-Darwinbox, Keka and Zoho Recruit. Each of these is a source of its own, and 595 companies come
-built in, among them Indian product companies and the India tech centres of many global firms.
+Darwinbox, Keka, Zoho Recruit and Oracle Recruiting Cloud. Each of these is a source of its own,
+and 629 companies come built in, among them Indian product companies and the India tech centres
+of many global firms.
 
 ```
 hirejutsu companies                                 # companies per ATS, and the list
@@ -375,6 +376,11 @@ in the config to read only your own companies.
 
 Zoho Recruit boards are read from the careers page's RSS feed. Some companies turn it off, and it
 can leave out some of the jobs the page shows.
+
+Oracle Recruiting Cloud boards are named by the host and site of their careers page, like
+`oracle:jpmc.fa.oraclecloud.com/CX_1001` for
+https://jpmc.fa.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1001. They give no company
+name, so pass `--name` when you add one.
 
 To keep the daily fetch to a few minutes, these sources keep only jobs posted within
 `search.max_age_days` and, when you have keywords or target titles, jobs whose title shares a
