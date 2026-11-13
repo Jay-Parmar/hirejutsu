@@ -8,6 +8,7 @@ import * as job from "./screens/job.js";
 import * as jobs from "./screens/jobs.js";
 import * as run from "./screens/run.js";
 import * as schedule from "./screens/schedule.js";
+import * as settings from "./screens/settings.js";
 import * as today from "./screens/today.js";
 import { check, follow, running } from "./tasks.js";
 
@@ -18,6 +19,7 @@ const SCREENS = [
   ["/jobs/:id", job],
   ["/run", run, "Run"],
   ["/schedule", schedule, "Schedule"],
+  ["/settings", settings, "Settings"],
   ["/health", health, "Health"],
 ];
 

@@ -151,3 +151,64 @@ export function keys(handlers) {
 export function status(text) {
   document.getElementById("status").textContent = text;
 }
+
+// How many boxes fields have made, so each gets an id its label and notes can point to.
+let boxes = 0;
+
+// A field of a form for a setting or a detail the server describes: { key, label, kind, value, hint, choices }.
+// kind is text, list, number, whole, long for text over lines, choice or toggle. The box remembers the value it
+// started with, for changes(), and under it is a line for what is wrong with it, for mistakes().
+export function field(item) {
+  const box = input(item);
+  const id = `box-${++boxes}`;
+  Object.assign(box, { id, name: item.key });
+  box.dataset.start = valueOf(box);
+  box.setAttribute("aria-describedby", `${id}-hint ${id}-wrong`);
+  const label = h("label", { for: id }, item.label);
+  const notes = [h("p", { class: "hint", id: `${id}-hint` }, item.hint), h("p", { class: "wrong", id: `${id}-wrong` })];
+  if (item.kind === "toggle") return h("div", { class: "field toggle" }, box, label, notes);
+  return h("div", { class: item.kind === "long" ? "field long" : "field" }, label, box, notes);
+}
+
+// The box of a field: a check box for a toggle, a list to choose from for a choice, else a box to type in.
+function input(item) {
+  if (item.kind === "toggle") return h("input", { type: "checkbox", checked: item.value });
+  if (item.kind === "choice") {
+    const options = item.choices.map(([value, name]) => h("option", { value, selected: value === item.value }, name));
+    return h("select", {}, options);
+  }
+  const box = item.kind === "long" ? h("textarea", { rows: "3" }) : h("input", { type: "text", autocomplete: "off" });
+  if (item.kind === "number") box.inputMode = "decimal";
+  if (item.kind === "whole") box.inputMode = "numeric";
+  box.value = item.value || "";
+  return box;
+}
+
+// What a box holds, as the server takes it: true or false for a check box, else its text.
+function valueOf(box) {
+  return box.type === "checkbox" ? box.checked : box.value;
+}
+
+// The values of the boxes in an element that you changed since they were shown, by key.
+export function changes(element) {
+  const changed = {};
+  for (const box of element.querySelectorAll("[data-start]")) {
+    if (String(valueOf(box)) !== box.dataset.start) changed[box.name] = valueOf(box);
+  }
+  return changed;
+}
+
+// Shows what the server found wrong with the boxes in an element next to each, by key, and moves to the first.
+// It gives true when something was wrong.
+export function mistakes(element, errors) {
+  let first = null;
+  for (const box of element.querySelectorAll("[data-start]")) {
+    const wrong = errors[box.name] || "";
+    document.getElementById(`${box.id}-wrong`).textContent = wrong;
+    if (wrong) box.setAttribute("aria-invalid", "true");
+    else box.removeAttribute("aria-invalid");
+    if (wrong && !first) first = box;
+  }
+  if (first) first.focus();
+  return first !== null;
+}
