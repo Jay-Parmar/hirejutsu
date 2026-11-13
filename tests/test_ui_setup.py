@@ -113,3 +113,17 @@ def test_an_empty_or_broken_file_is_refused(tmp_path, client):
         response = client.send("POST", "/api/setup/resume", {"name": "cv.txt", "data": data})
         assert (response.status, response.json) == (400, {"error": error})
     assert not (tmp_path / "cv.txt").exists()
+
+
+def test_a_different_file_of_the_same_name_is_only_replaced_when_you_say_so(tmp_path, client):
+    (tmp_path / "cv.txt").write_bytes(b"Old resume\n")
+    assert client.post("/api/setup/resume", {"name": "cv.txt", "data": encoded(RESUME)}) == {"exists": "cv.txt"}
+    assert (tmp_path / "cv.txt").read_bytes() == b"Old resume\n"
+    assert not (tmp_path / "config.yaml").exists()
+    assert client.post("/api/setup/resume", {"name": "cv.txt", "data": encoded(RESUME), "replace": True}) == READ
+    assert (tmp_path / "cv.txt").read_bytes() == RESUME.encode()
+
+
+def test_the_same_file_again_needs_no_asking(tmp_path, client):
+    (tmp_path / "cv.txt").write_bytes(RESUME.encode())
+    assert client.post("/api/setup/resume", {"name": "cv.txt", "data": encoded(RESUME)}) == READ

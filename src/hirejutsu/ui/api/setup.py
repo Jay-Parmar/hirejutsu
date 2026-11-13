@@ -29,11 +29,14 @@ def setup(request: Request) -> dict:
 def choose_resume(request: Request) -> dict:
     """Keep the resume chosen in the setup in the data folder, and make it the one hirejutsu reads.
 
-    The file comes as base64 text in data, and name is its own name, of which only a clean version is used.
+    The file comes as base64 text in data, and name is its own name, of which only a clean version is used. A
+    different file of that name is only written over with replace true. Until then the answer names it.
     """
     name = file_name(request.text("name"))
     data = decoded(request.text("data"))
     home = request.app.home
+    if (home / name).exists() and (home / name).read_bytes() != data and request.body.get("replace") is not True:
+        return {"exists": name}
     init_home(home)
     (home / name).write_bytes(data)
     update_file(home / CONFIG_NAME, {("resume",): name})
