@@ -4,6 +4,7 @@ import re
 from dataclasses import dataclass
 from typing import Callable
 
+from ..app import App
 from ..errors import HirejutsuError
 
 # A value in a path, like <key>, or <int:id> for a number.
@@ -24,6 +25,18 @@ class NotFound(ApiError):
 
 class NotAllowed(ApiError):
     status = 405
+
+
+@dataclass
+class Request:
+    """What a handler gets: the App for this request, the values in its path and query, and the JSON it sent."""
+
+    app: App
+    params: dict
+    query: dict
+    body: dict
+    # The server, for the routes that stop it.
+    server: object = None
 
 
 @dataclass

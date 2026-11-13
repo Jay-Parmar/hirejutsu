@@ -1,0 +1,80 @@
+import pytest
+
+from hirejutsu.errors import HirejutsuError
+from hirejutsu.ui.routes import Routes
+from uiclient import AppClient
+
+
+@pytest.fixture
+def calls():
+    return []
+
+
+@pytest.fixture
+def client(tmp_path, calls):
+    routes = Routes()
+
+    @routes.route("GET", "/api/hello")
+    def hello(request):
+        return {"hello": request.query.get("name", "you")}
+
+    @routes.route("POST", "/api/notes/<int:id>")
+    def note(request):
+        calls.append(request)
+        return {"id": request.params["id"], "body": request.body}
+
+    @routes.route("GET", "/api/mistake")
+    def mistake(request):
+        raise HirejutsuError("No job with id 9")
+
+    with AppClient(tmp_path, routes) as client:
+        yield client
+
+
+def test_the_server_listens_on_this_computer_only(client):
+    assert client.server.server_address[0] == "127.0.0.1"
+
+
+def test_a_route_answers_with_json(client):
+    response = client.send("GET", "/api/hello?name=Asha")
+    assert response.status == 200
+    assert response.headers["Content-Type"] == "application/json; charset=utf-8"
+    assert response.json == {"hello": "Asha"}
+
+
+def test_a_post_gets_its_json_body_and_the_values_in_its_path(client):
+    assert client.post("/api/notes/7", {"text": "called back"}) == {"id": 7, "body": {"text": "called back"}}
+
+
+def test_a_post_without_a_body_gets_an_empty_one(client):
+    response = client.send("POST", "/api/notes/7", b"")
+    assert response.json == {"id": 7, "body": {}}
+
+
+def test_a_body_that_is_not_a_json_object_is_refused(client, calls):
+    for body in (b"{not json", b"[1, 2]", b"\xff"):
+        response = client.send("POST", "/api/notes/7", body)
+        assert response.status == 400
+        assert response.json == {"error": "Send a JSON object"}
+    assert calls == []
+
+
+def test_a_body_that_is_too_big_is_refused(client, calls):
+    response = client.send("POST", "/api/notes/7", None, Content_Length="2000000")
+    assert (response.status, response.json) == (413, {"error": "Too much data"})
+    assert calls == []
+
+
+def test_an_unknown_route_is_a_json_error(client):
+    response = client.send("GET", "/api/nothing")
+    assert (response.status, response.json) == (404, {"error": "Nothing at /api/nothing"})
+
+
+def test_a_known_route_with_another_method_is_a_json_error(client):
+    response = client.send("GET", "/api/notes/7")
+    assert (response.status, response.json) == (405, {"error": "GET is not allowed here"})
+
+
+def test_a_mistake_the_user_can_fix_is_a_json_error(client):
+    response = client.send("GET", "/api/mistake")
+    assert (response.status, response.json) == (400, {"error": "No job with id 9"})
