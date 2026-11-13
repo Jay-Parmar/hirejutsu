@@ -90,7 +90,8 @@ So far it has these screens:
   resume, for you to check. **Write prep pack** writes the job's interview prep pack, as `prep`
   does, and opens it in your browser. For a job on Greenhouse, Lever, Ashby or Workday, **Fill
   application** fills its form in a browser window of its own, as `fill` does, and shows each step
-  here and in the header until you close that window.
+  here and in the header until you close that window. A run from the app waits until then, as the
+  app does one of these at a time.
 - **Jobs**: the jobs you marked, with a status filter and a search box.
 - **Run**: does what `hirejutsu run` does at the press of a button, and sends the new picks to your
   notify channels unless you untick that. It shows each source as it is fetched, then what each one
