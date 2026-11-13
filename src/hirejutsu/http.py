@@ -2,7 +2,7 @@
 
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from urllib.parse import urlsplit
 
@@ -20,6 +20,10 @@ RETRY_WAIT = 2
 # The longest wait a site may ask for before a request is tried again. Rate limits can ask for a day,
 # and one board must not hold up the whole fetch for that long.
 MAX_RETRY_AFTER = 60
+# Seconds a site is left alone once it keeps refusing, when it asks for less or names no wait.
+PAUSE = 15 * 60
+# No site is left alone for longer than this, whatever it asks.
+LONGEST_PAUSE = 2 * 24 * 3600
 
 
 def asked_wait(response: requests.Response, now: datetime | None = None) -> float | None:
@@ -58,6 +62,38 @@ class Throttle:
             self.sleep(turn - now)
 
 
+class SitePaused(requests.RequestException):
+    """A site asked hirejutsu to slow down, so nothing is sent to it until its pause is over."""
+
+    def __init__(self, site: str, until: datetime):
+        when = f"{until.astimezone():%d %b %H:%M}"
+        super().__init__(f"{site} asked hirejutsu to slow down, so it is left alone until {when}")
+        self.site = site
+        self.until = until
+
+
+class Pauses:
+    """The sites that asked hirejutsu to slow down, and until when each one is left alone."""
+
+    def __init__(self, now=None):
+        self.now = now or (lambda: datetime.now(timezone.utc))
+        self.until: dict[str, datetime] = {}
+        self.lock = threading.Lock()
+
+    def add(self, site: str, seconds: float | None) -> datetime:
+        """Leave the site alone for as long as it asked, within PAUSE and LONGEST_PAUSE. Returns until when."""
+        until = self.now() + timedelta(seconds=min(max(seconds or 0, PAUSE), LONGEST_PAUSE))
+        with self.lock:
+            self.until[site] = until
+        return until
+
+    def check(self, site: str) -> None:
+        """Raise SitePaused while the site is being left alone."""
+        until = self.until.get(site)
+        if until and until > self.now():
+            raise SitePaused(site, until)
+
+
 class Client:
     """Small wrapper around requests with retries and one session per thread."""
 
@@ -66,6 +102,7 @@ class Client:
         self.retries = retries
         self.user_agent = user_agent or f"hirejutsu/{__version__}"
         self.throttle = Throttle(per_second)
+        self.pauses = Pauses()
         self.sleep = time.sleep
         self._local = threading.local()
 
@@ -97,15 +134,17 @@ class Client:
     def _send(self, method: str, url: str, **kwargs) -> requests.Response:
         site = urlsplit(url).netloc.lower()
         for attempt in range(self.retries + 1):
+            self.pauses.check(site)
             self.throttle.wait(site)
+            # Another thread may have been refused while this one waited its turn.
+            self.pauses.check(site)
             response = self.session.request(method, url, timeout=self.timeout, **kwargs)
             if response.status_code != TOO_MANY_REQUESTS:
                 break
             wait = asked_wait(response)
-            wait = RETRY_WAIT if wait is None else wait
-            if attempt == self.retries or wait > MAX_RETRY_AFTER:
-                break
-            self.sleep(wait)
+            if attempt == self.retries or (wait or 0) > MAX_RETRY_AFTER:
+                raise SitePaused(site, self.pauses.add(site, wait))
+            self.sleep(RETRY_WAIT if wait is None else wait)
         response.raise_for_status()
         return response
 

@@ -1,10 +1,10 @@
 import threading
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 import requests
 
-from hirejutsu.http import DEFAULTS, Client, Throttle, asked_wait
+from hirejutsu.http import DEFAULTS, Client, Pauses, SitePaused, Throttle, asked_wait
 
 
 class Clock:
@@ -141,20 +141,34 @@ def test_a_refused_request_waits_two_seconds_when_the_site_names_no_wait():
     assert clock.slept == [2]
 
 
-def test_a_request_refused_every_time_is_given_up():
+def test_a_site_that_keeps_refusing_is_left_alone():
     clock, site = Clock(), Site(refused(1), refused(1), refused(1))
-    with pytest.raises(requests.HTTPError):
-        quiet_client(site, clock).get_json("https://example.com/jobs")
+    client = quiet_client(site, clock)
+    with pytest.raises(SitePaused, match="example.com asked hirejutsu to slow down"):
+        client.get_json("https://example.com/jobs")
     assert clock.slept == [1, 1]
+    with pytest.raises(SitePaused):
+        client.get_json("https://example.com/other")
     assert len(site.sent) == 3
 
 
-def test_a_wait_of_hours_is_not_waited_for():
+def test_a_site_asking_for_a_wait_of_hours_is_left_alone_at_once():
     clock, site = Clock(), Site(refused(82600))
-    with pytest.raises(requests.HTTPError):
-        quiet_client(site, clock).get_json("https://example.com/jobs")
+    client = quiet_client(site, clock)
+    with pytest.raises(SitePaused):
+        client.get_json("https://example.com/jobs")
+    with pytest.raises(SitePaused):
+        client.get_json("https://example.com/jobs")
     assert clock.slept == []
     assert len(site.sent) == 1
+
+
+def test_other_sites_are_still_asked_while_one_is_left_alone():
+    clock, site = Clock(), Site(refused(82600))
+    client = quiet_client(site, clock)
+    with pytest.raises(SitePaused):
+        client.get_json("https://example.com/jobs")
+    assert client.get_json("https://other.example/jobs") == {}
 
 
 def test_each_new_try_waits_its_turn_too():
@@ -181,3 +195,27 @@ def test_the_wait_a_site_asks_for_is_read_in_seconds_or_as_a_date():
 def test_no_wait_is_read_from_a_missing_or_broken_header():
     assert asked_wait(answer()) is None
     assert asked_wait(answer(**{"Retry-After": "soon"})) is None
+
+
+NOON = datetime(2026, 11, 13, 12, 0, tzinfo=timezone.utc)
+
+
+def test_a_pause_lasts_as_long_as_the_site_asks_and_a_quarter_of_an_hour_at_least():
+    pauses = Pauses(now=lambda: NOON)
+    assert pauses.add("a.example", None) == NOON + timedelta(minutes=15)
+    assert pauses.add("b.example", 5) == NOON + timedelta(minutes=15)
+    assert pauses.add("c.example", 82600) == NOON + timedelta(seconds=82600)
+
+
+def test_no_pause_lasts_longer_than_two_days():
+    assert Pauses(now=lambda: NOON).add("example.com", 10 ** 9) == NOON + timedelta(days=2)
+
+
+def test_a_site_is_asked_again_once_its_pause_is_over():
+    moment = [NOON]
+    pauses = Pauses(now=lambda: moment[0])
+    pauses.add("example.com", None)
+    with pytest.raises(SitePaused):
+        pauses.check("example.com")
+    moment[0] += timedelta(minutes=16)
+    pauses.check("example.com")
