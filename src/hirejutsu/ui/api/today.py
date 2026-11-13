@@ -47,8 +47,13 @@ def pick(number: int, match: Match, day: date) -> dict:
 
 def todo(app: App, picks: list[Match], now: datetime) -> list[str]:
     """What to apply to, who to ask and what to follow up on today, as the daily report says it."""
+    return followups.today_lines(todo_list(app, picks, now))
+
+
+def todo_list(app: App, picks: list[Match], now: datetime) -> followups.Todo:
+    """The day's to-do list, as hirejutsu followups makes it, without changing anything."""
     # make_todo also notes no reply on applications that waited too long, but showing a screen must change
     # nothing. hirejutsu run and followups note them.
     settings = {**app.config.section("followups", followups.FOLLOWUPS_DEFAULTS), "no_reply_days": NEVER}
     network = referrals.load_network(app.config, strict=False)
-    return followups.today_lines(followups.make_todo(app.store, picks, network, settings, now))
+    return followups.make_todo(app.store, picks, network, settings, now)
