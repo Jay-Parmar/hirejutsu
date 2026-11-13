@@ -603,6 +603,27 @@ kbd {
   font: var(--text-xs) var(--mono);
 }
 
+/* Jobs */
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.toolbar select,
+.toolbar input {
+  min-height: 30px;
+  font-size: var(--text-sm);
+}
+
+.toolbar input {
+  flex: 1;
+  min-width: 12rem;
+  max-width: 24rem;
+}
+
 /* Job */
 
 .back {

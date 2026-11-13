@@ -115,7 +115,7 @@ def test_the_window_opens_signed_in_on_today_without_the_token_in_its_address(pa
     assert page.url == f"http://127.0.0.1:{client.server.port}/#/today"
     assert page.title() == "hirejutsu"
     assert texts(page, ".top .name") == ["hirejutsu"]
-    assert texts(page, "#nav a") == ["Today"]
+    assert texts(page, "#nav a") == ["Today", "Jobs"]
     assert page.locator('#nav a[aria-current="page"]').inner_text() == "Today"
 
 
@@ -497,6 +497,75 @@ def test_a_note_is_added_on_the_job_screen(page, home):
     expect(page.locator(".toast span")).to_have_text("Note added")
     expect(page.get_by_label("Note")).to_have_value("")
     assert (notes(home, 3), statuses(home)[3]) == (["Call the recruiter on Tuesday"], "new")
+
+
+@pytest.fixture
+def marked(home):
+    """The first job applied to two days ago, the second skipped yesterday and the third saved just now."""
+    now = datetime.now(timezone.utc)
+    with Store(home / "hirejutsu.db") as store:
+        store.set_status(1, "applied", note="via referral", at=now - timedelta(days=2))
+        store.set_status(2, "skipped", at=now - timedelta(days=1))
+        store.set_status(3, "saved", at=now)
+
+
+def show_jobs(page):
+    page.get_by_role("link", name="Jobs", exact=True).click()
+    expect(page.locator("h1")).to_have_text("Jobs")
+    return page.locator("tbody tr")
+
+
+def test_jobs_lists_the_jobs_you_marked_latest_change_first(marked, page):
+    rows = show_jobs(page)
+    expect(rows).to_have_count(3)
+    assert texts(page, "th") == ["ID", "Status", "Since", "Job", "Company", "Location", "Note"]
+    assert texts(page, "tbody td:nth-child(4)") == ["Data Engineer", "Platform Engineer", "Backend Engineer"]
+    since = (datetime.now() - timedelta(days=2)).strftime("%Y-%m-%d")
+    assert texts(rows.last, "td") == ["1", "applied", since, "Backend Engineer", "Acme", "Pune", "via referral"]
+    assert texts(page, ".head .sub") == ["3 jobs"]
+    assert page.locator('#nav a[aria-current="page"]').inner_text() == "Jobs"
+
+
+def test_jobs_are_filtered_by_status_and_searched(marked, page):
+    rows = show_jobs(page)
+    page.get_by_label("Status").select_option("applied")
+    expect(rows).to_have_count(1)
+    assert page.url.endswith("#/jobs?status=applied")
+    page.get_by_label("Status").select_option("")
+    page.get_by_label("Search").fill("engineer pune")
+    expect(rows).to_have_count(1)
+    assert page.url.endswith("#/jobs?q=engineer+pune")
+    expect(page.locator(".head .sub")).to_have_text("1 job")
+    page.get_by_label("Search").fill("nothing like it")
+    expect(page.locator(".empty h2")).to_have_text("No jobs match")
+    expect(page.locator(".head .sub")).to_have_text("0 jobs")
+
+
+def test_a_job_in_the_list_leads_to_its_screen_and_back_keeps_the_list(marked, page):
+    rows = show_jobs(page)
+    page.get_by_label("Status").select_option("skipped")
+    expect(rows).to_have_count(1)
+    page.get_by_role("link", name="Platform Engineer").click()
+    expect(page.locator("h1")).to_have_text("Platform Engineer")
+    assert page.locator('#nav a[aria-current="page"]').inner_text() == "Jobs"
+    page.get_by_role("link", name="Back").click()
+    expect(page.locator("h1")).to_have_text("Jobs")
+    expect(page.get_by_label("Status")).to_have_value("skipped")
+    expect(rows).to_have_count(1)
+
+
+def test_slash_goes_to_the_search_box(marked, page):
+    show_jobs(page)
+    page.keyboard.press("/")
+    expect(page.get_by_label("Search")).to_be_focused()
+    page.keyboard.type("a/b")
+    expect(page.get_by_label("Search")).to_have_value("a/b")
+
+
+def test_jobs_says_when_you_marked_none(page):
+    show_jobs(page)
+    expect(page.locator(".empty h2")).to_have_text("No jobs marked yet")
+    expect(page.locator("table")).to_have_count(0)
 
 
 def test_a_job_that_is_not_there_says_so(page, problems):
