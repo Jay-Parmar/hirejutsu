@@ -99,6 +99,17 @@ def set_status(request: Request) -> dict:
     return {"id": job.id, "status": status}
 
 
+@route("POST", "/api/jobs/<int:id>/notes")
+def add_note(request: Request) -> dict:
+    """Note something about a job without changing its status."""
+    job = find(request)
+    text = request.text("text").strip()
+    if not text:
+        raise ApiError("Write the note first")
+    request.app.store.add_note(job.id, text)
+    return {"id": job.id}
+
+
 def find(request: Request) -> Job:
     """The job whose id is in the path."""
     job = request.app.store.get_job(request.params["id"])

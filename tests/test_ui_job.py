@@ -171,6 +171,22 @@ def test_a_status_change_needs_the_app(home, client):
     assert history(home, 2) == []
 
 
+def test_a_note_is_added_without_changing_the_status(home, client):
+    assert client.post("/api/jobs/2/notes", {"text": " call on Tuesday \n"}) == {"id": 2}
+    assert history(home, 2) == [(None, "call on Tuesday")]
+    with Store(home / "hirejutsu.db") as store:
+        assert (store.get_job(2).status, store.get_job(2).note) == ("new", "call on Tuesday")
+
+
+def test_a_note_needs_some_text(home, client):
+    for body, error in (({"text": "  "}, "Write the note first"), ({}, "Write the note first"),
+                        ({"text": 5}, "text must be text")):
+        response = client.send("POST", "/api/jobs/2/notes", body)
+        assert (response.status, response.json) == (400, {"error": error})
+    assert client.send("POST", "/api/jobs/99/notes", {"text": "hello"}).status == 404
+    assert history(home, 2) == []
+
+
 def test_a_job_is_not_scored_without_a_resume(client):
     response = client.send("GET", "/api/jobs/1/match")
     assert response.status == 400
