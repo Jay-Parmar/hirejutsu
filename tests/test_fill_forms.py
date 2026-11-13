@@ -111,3 +111,27 @@ def test_a_place_is_only_the_parts_you_gave():
     page = FakePage([Field(1, ("location",), "Current location", "select")])
     fill_form(page, "lever", replace(DETAILS, address={"city": "Pune", "country": "India"}))
     assert page.value(1) == "Pune, India"
+
+
+def current_job():
+    return [
+        Field(1, ("org",), "Current company"),
+        Field(2, ("c80d5e7d",), "Current Company"),
+        Field(3, ("a1b2c3d4",), "Current Title"),
+        Field(4, ("e5f6",), "Current company size", "select"),
+    ]
+
+
+def test_your_current_job_gives_the_company_and_title():
+    page = FakePage(current_job())
+    fill_form(page, "lever", DETAILS)
+    assert [item.value for item in page.fields()] == ["Acme", "", "Backend Engineer", ""]
+    page = FakePage(current_job()[1:])
+    fill_form(page, "ashby", DETAILS)
+    assert [item.value for item in page.fields()] == ["Acme", "Backend Engineer", ""]
+
+
+def test_without_a_current_job_the_company_is_left():
+    page = FakePage(current_job())
+    fill_form(page, "lever", replace(DETAILS, work=[Position("Developer", "Globex", "Mumbai", "2018-07", "2021-03")]))
+    assert [item.value for item in page.fields()] == ["", "", "", ""]

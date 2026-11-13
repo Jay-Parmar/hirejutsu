@@ -62,6 +62,7 @@ def fill_form(page, system: str, details: Applicant) -> Report:
     """Fill the empty fields hirejutsu knows on a Greenhouse, Lever or Ashby form."""
     report = Report(f"{NAMES[system]} form")
     fill_values(page, contact(details, page.fields()), report)
+    fill_values(page, current_job(details), report)
     # A check box left empty is an answer too, unless the form needs it ticked.
     report.left = [item for item in page.fields() if not item.value and (item.required or item.kind != "checkbox")]
     return report
@@ -84,4 +85,15 @@ def contact(details: Applicant, fields: list[Field]) -> list[Want]:
         Want(country if split else "", ("country",)),
         Want(phone, ("phone",), r"phone|mobile"),
         Want(place, ("candidate-location", "location"), r"(current )?location( \(city\))?$"),
+    ]
+
+
+def current_job(details: Applicant) -> list[Want]:
+    """Where the company and title of your current job go. It is the first job without an end date."""
+    current = next((position for position in details.work if not position.end), None)
+    if current is None:
+        return []
+    return [
+        Want(current.company, ("org",), r"current (company|employer)( name)?$"),
+        Want(current.title, (), r"current (job )?title$|current (role|position)$"),
     ]
