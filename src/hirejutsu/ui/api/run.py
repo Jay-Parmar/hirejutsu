@@ -32,16 +32,17 @@ def run(app: App, task: Task) -> dict:
     profile = load_profile(app.config)
     # Like run, a mistake in the report formats stops it before anything is fetched.
     report_settings(app.config)
-    fetch(app, task, load_sources(app.config, app.client))
+    found = fetched(fetch(app, task, load_sources(app.config, app.client)))
     task.say("Picking today's best")
     added = pick_today(app.store, app.config, profile, now)
     matches = app.store.picks(now.date())
     if not matches:
-        return {"summary": "No matching jobs today. Add sources or skills and try again.", "picks": []}
+        return {**found, "summary": "No matching jobs today. Add sources or skills and try again.", "picks": []}
     kept = len(matches) - len(added)
     task.say("Writing the reports")
     write_reports(matches, app.config, now.date(), today_part(app, now))
     return {
+        **found,
         "summary": picked(kept, len(added)),
         "picks": [pick(number, match, now.date()) for number, match in enumerate(matches[kept:], start=kept + 1)],
     }
@@ -62,6 +63,16 @@ def fetch(app: App, task: Task, sources: list) -> list[FetchResult]:
     found = sum(result.found for result in results)
     task.say(f"Found {count(found, 'job')}, {sum(result.added for result in results)} new")
     return results
+
+
+def fetched(results: list[FetchResult]) -> dict:
+    """What a fetch found: how each source did, as hirejutsu fetch lists them."""
+    rows = [
+        {"source": source_label(result.source), "found": result.found, "new": result.added,
+         "seconds": f"{result.seconds:.1f}", "problem": result.error or result.warning}
+        for result in sorted(results, key=lambda result: result.source)
+    ]
+    return {"sources": rows}
 
 
 def told(task: Task, sources: list) -> list:

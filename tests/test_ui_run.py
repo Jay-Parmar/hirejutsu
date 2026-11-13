@@ -1,5 +1,6 @@
 """What the Run screen gets: hirejutsu run and watch from the app, in the background, and how they went."""
 
+import re
 import time
 from datetime import date
 
@@ -79,13 +80,15 @@ def run(client, body=None) -> dict:
 
 def test_a_second_run_keeps_the_earlier_picks(client):
     run(client)
-    assert run(client) == {"summary": "Kept 3 picks from earlier today, added 0.", "picks": []}
+    result = run(client)
+    assert (result["summary"], result["picks"]) == ("Kept 3 picks from earlier today, added 0.", [])
 
 
 def test_a_run_without_matches_says_how_to_get_some(client, monkeypatch):
     monkeypatch.setattr(sources, "SOURCES", {})
     result = run(client)
-    assert result == {"summary": "No matching jobs today. Add sources or skills and try again.", "picks": []}
+    assert result["summary"] == "No matching jobs today. Add sources or skills and try again."
+    assert (result["picks"], result["sources"]) == ([], [])
 
 
 class Broken(Source):
@@ -105,6 +108,16 @@ def test_a_run_says_each_source_as_it_is_fetched(client, monkeypatch):
     assert [count for _, _, count in done] == ["1 of 2", "2 of 2"]
     assert sorted(what for what, _, _ in done) == ["Could not fetch broken", "Fetched demo"]
     assert lines[3:] == ["Found 3 jobs, 3 new", "Picking today's best", "Writing the reports"]
+
+
+def test_a_run_says_what_each_source_found(client, monkeypatch):
+    monkeypatch.setattr(sources, "SOURCES", {"demo": Demo, "broken": Broken})
+    rows = run(client)["sources"]
+    assert [(row["source"], row["found"], row["new"], row["problem"]) for row in rows] == [
+        ("broken", 0, 0, "RuntimeError: the board is down"),
+        ("demo", 3, 3, ""),
+    ]
+    assert all(re.fullmatch(r"\d+\.\d", row["seconds"]) for row in rows)
 
 
 def test_a_run_without_a_resume_fails_before_fetching(client, home):
