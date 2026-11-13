@@ -1,0 +1,95 @@
+"""What the Run screen gets: hirejutsu run and watch from the app, in the background, and how they went."""
+
+import time
+from datetime import date
+
+import pytest
+
+from hirejutsu import sources
+from hirejutsu.models import Job
+from hirejutsu.sources import Source
+from hirejutsu.ui import api
+from uiclient import AppClient
+
+# The app's routes, found before the fake sources leave pkgutil nothing to find.
+ROUTES = api.routes()
+
+
+class Demo(Source):
+    name = "demo"
+
+    def fetch(self):
+        return [
+            Job("demo", str(n), f"Python Engineer {n}", f"Company {n}", f"https://x/{n}", description="python")
+            for n in range(3)
+        ]
+
+
+@pytest.fixture(autouse=True)
+def registry(monkeypatch):
+    monkeypatch.setattr(sources, "SOURCES", {"demo": Demo})
+    monkeypatch.setattr(sources.pkgutil, "iter_modules", lambda path: [])
+
+
+@pytest.fixture
+def home(tmp_path):
+    (tmp_path / "resume.txt").write_text("Python developer", encoding="utf-8")
+    (tmp_path / "config.yaml").write_text("resume: resume.txt\nprofile:\n  skills: [python]\n", encoding="utf-8")
+    return tmp_path
+
+
+@pytest.fixture
+def client(home):
+    with AppClient(home, ROUTES) as client:
+        yield client
+        # No task may outlive the fake sources.
+        finish(client)
+
+
+def finish(client) -> dict:
+    """The last task as the app sees it, once it has finished."""
+    deadline = time.monotonic() + 10
+    while True:
+        task = client.get("/api/task")["task"]
+        if not task or not task["running"]:
+            return task
+        assert time.monotonic() < deadline, f"{task['name']} did not finish"
+        time.sleep(0.02)
+
+
+def test_run_now_fetches_picks_and_writes_the_reports_in_the_background(client, home):
+    started = client.post("/api/run")["task"]
+    assert (started["id"], started["name"]) == (1, "Run now")
+    task = finish(client)
+    assert (task["error"], task["result"]["summary"]) == ("", "Added 3 picks.")
+    picks = task["result"]["picks"]
+    assert [pick["number"] for pick in picks] == [1, 2, 3]
+    assert sorted(pick["title"] for pick in picks) == ["Python Engineer 0", "Python Engineer 1", "Python Engineer 2"]
+    assert picks[0]["source"] == "demo" and picks[0]["status"] == "new"
+    assert (home / "reports" / f"{date.today().isoformat()}.md").exists()
+
+
+def run(client, body=None) -> dict:
+    """What a run started from the app came to."""
+    client.post("/api/run", body)
+    task = finish(client)
+    assert task["error"] == ""
+    return task["result"]
+
+
+def test_a_second_run_keeps_the_earlier_picks(client):
+    run(client)
+    assert run(client) == {"summary": "Kept 3 picks from earlier today, added 0.", "picks": []}
+
+
+def test_a_run_without_matches_says_how_to_get_some(client, monkeypatch):
+    monkeypatch.setattr(sources, "SOURCES", {})
+    result = run(client)
+    assert result == {"summary": "No matching jobs today. Add sources or skills and try again.", "picks": []}
+
+
+def test_a_run_without_a_resume_fails_before_fetching(client, home):
+    (home / "resume.txt").unlink()
+    client.post("/api/run")
+    assert finish(client)["error"].startswith("Resume not found")
+    assert client.get("/api/status") == {"fetched": "No jobs fetched yet"}
