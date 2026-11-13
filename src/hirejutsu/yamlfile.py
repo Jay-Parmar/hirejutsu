@@ -2,6 +2,8 @@
 
 import json
 import re
+import threading
+from pathlib import Path
 
 import yaml
 
@@ -10,6 +12,25 @@ from .errors import ConfigError, HirejutsuError
 # A key at the start of a line, after its indentation: a plain name, or any name in quotes.
 KEY = re.compile(r"""( *)(?:([A-Za-z_][\w-]*)|"([^"\\]*)"|'([^']*)') *:(?=\s|$)""")
 MISSING = object()
+# One change to a file at a time, as each request to the app runs in a thread of its own.
+LOCK = threading.Lock()
+
+
+def update_file(path: Path, changes: dict) -> bool:
+    """Make the changes to a YAML file, keeping its comments, its order and its line endings.
+
+    Gives False when there was nothing to change, and the file is then not written.
+    """
+    with LOCK:
+        text = path.read_bytes().decode("utf-8")
+        mark = "\N{BYTE ORDER MARK}" if text.startswith("\N{BYTE ORDER MARK}") else ""
+        newline = "\r\n" if "\r\n" in text else "\n"
+        old = text[len(mark):].replace("\r\n", "\n")
+        new = update(old, changes, path.name)
+        if new == old:
+            return False
+        path.write_bytes((mark + new.replace("\n", newline)).encode("utf-8"))
+        return True
 
 
 def update(text: str, changes: dict, name: str = "the file") -> str:

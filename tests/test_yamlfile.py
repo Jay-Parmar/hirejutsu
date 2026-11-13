@@ -2,7 +2,7 @@ import pytest
 import yaml
 
 from hirejutsu.errors import ConfigError, HirejutsuError
-from hirejutsu.yamlfile import inline, update
+from hirejutsu.yamlfile import inline, update, update_file
 
 CONFIG = """\
 # hirejutsu config
@@ -189,3 +189,32 @@ def test_a_list_of_mappings_is_written_under_its_key():
 def test_a_missing_list_of_mappings_is_added_under_its_key():
     changed = update("first_name: Asha\n", {("education",): [{"school": "Pune University", "end": 2018}]})
     assert changed == "first_name: Asha\n\neducation:\n  - school: Pune University\n    end: 2018\n"
+
+
+def test_a_file_keeps_its_line_endings_and_byte_order_mark(tmp_path):
+    path = tmp_path / "config.yaml"
+    path.write_bytes(b"\xef\xbb\xbf# config\r\nranking:\r\n  top: 10\r\n")
+    assert update_file(path, {("ranking", "top"): 12, ("ranking", "per_company"): 3})
+    assert path.read_bytes() == b"\xef\xbb\xbf# config\r\nranking:\r\n  top: 12\r\n  per_company: 3\r\n"
+    path.write_bytes(b"ranking:\n  top: 10\n")
+    assert update_file(path, {("ranking", "top"): 12})
+    assert path.read_bytes() == b"ranking:\n  top: 12\n"
+
+
+def test_a_file_with_nothing_to_change_is_left_alone(tmp_path):
+    path = tmp_path / "config.yaml"
+    path.write_bytes(b"ranking:\n  top: 10\n")
+    path.chmod(0o444)
+    try:
+        assert not update_file(path, {("ranking", "top"): 10})
+    finally:
+        path.chmod(0o644)
+    assert path.read_bytes() == b"ranking:\n  top: 10\n"
+
+
+def test_a_file_that_can_not_be_changed_is_left_alone(tmp_path):
+    path = tmp_path / "config.yaml"
+    path.write_bytes(b"top: 1\ntop: 2\n")
+    with pytest.raises(HirejutsuError, match="Can't change top in config.yaml here"):
+        update_file(path, {("top",): 3})
+    assert path.read_bytes() == b"top: 1\ntop: 2\n"
