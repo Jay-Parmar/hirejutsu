@@ -38,13 +38,14 @@ def prepare(app, args) -> int:
 def after_interview(app, job: Job) -> None:
     """Write the pack for a job that just got an interview, unless prep.auto is off.
 
-    A problem is only reported, as the status is set already.
+    A problem, like a resume that can't be read or a file that can't be saved, is only reported, as the status
+    is set already.
     """
     try:
         if app.config.section("prep", prep.PREP_DEFAULTS)["auto"]:
             day = datetime.now().astimezone().date()
             show_saved(app, prep.save_pages(build_pack(app, job), app.config, day), False)
-    except HirejutsuError as exc:
+    except (HirejutsuError, OSError) as exc:
         app.console.print(Text(f"No prep pack for job {job.id}: {exc}"))
 
 

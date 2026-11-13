@@ -70,3 +70,10 @@ def test_the_interview_is_marked_even_when_the_pack_cannot_be_written(home, caps
     assert hj(home, "status", "1", "interview") == 0
     assert "No prep pack for job 1: Resume not found at" in capsys.readouterr().out
     assert status(home) == "interview"
+
+
+def test_a_pack_that_cannot_be_saved_is_reported_too(home, capsys):
+    (home / "reports").write_text("a file where the folder should be", encoding="utf-8")
+    assert hj(home, "status", "1", "interview") == 0
+    assert "No prep pack for job 1: " in capsys.readouterr().out
+    assert status(home) == "interview"
