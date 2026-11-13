@@ -2,7 +2,9 @@
 
 from ...commands.track import TRACKED, changed_at, local, place, tracked_jobs
 from ...models import Job
-from ..routes import ApiError, Request, route
+from ...report import salary, source_label, web_link
+from ...store import STATUSES
+from ..routes import ApiError, NotFound, Request, route
 
 
 @route("GET", "/api/jobs")
@@ -33,3 +35,52 @@ def row(job: Job) -> dict:
         "since": local(changed_at(job)),
         "note": job.note,
     }
+
+
+@route("GET", "/api/jobs/<int:id>")
+def details(request: Request) -> dict:
+    """Everything saved about a job, as hirejutsu show prints it."""
+    job = find(request)
+    return {
+        "id": job.id,
+        "title": job.title,
+        "company": job.company,
+        "url": web_link(job.url),
+        "status": job.status,
+        "since": local(job.status_at),
+        "facts": facts(job),
+        "description": job.description,
+        "history": [{"at": local(at, "%Y-%m-%d %H:%M"), "status": status or "", "note": note}
+                    for status, at, note in request.app.store.history(job.id)],
+        "statuses": list(STATUSES),
+    }
+
+
+def find(request: Request) -> Job:
+    """The job whose id is in the path."""
+    job = request.app.store.get_job(request.params["id"])
+    if job is None:
+        raise NotFound(f"No job with id {request.params['id']}")
+    return job
+
+
+def facts(job: Job) -> list[list[str]]:
+    """The facts hirejutsu show lists about a job, as label and value, leaving out the ones not known."""
+    current = f"{job.status} since {local(job.status_at)}" if job.status_at else job.status
+    remote = "" if job.remote is None else "yes" if job.remote else "no"
+    pairs = [
+        ("ID", str(job.id)),
+        ("Status", current),
+        ("Location", job.location),
+        ("Remote", remote),
+        ("Salary", salary(job)),
+        ("Type", job.employment_type),
+        ("Department", job.department),
+        ("Posted", local(job.posted_at)),
+        ("First seen", local(job.first_seen)),
+        ("Last seen", local(job.last_seen)),
+        ("Closed", local(job.closed_at)),
+        ("Source", source_label(job.source)),
+        ("Link", job.url),
+    ]
+    return [[label, value] for label, value in pairs if value]
