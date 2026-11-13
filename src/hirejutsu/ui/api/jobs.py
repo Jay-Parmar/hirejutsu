@@ -1,8 +1,15 @@
 """The Jobs and Job screens: the jobs you marked, one job in full, and what you do with it."""
 
+from datetime import datetime
+
+from ...commands.fit import resume_line, title_line, years_line
 from ...commands.track import TRACKED, changed_at, local, place, tracked_jobs
+from ...daily import candidates, ranking_settings
+from ...fit import OTHER, fits, resume_texts
 from ...models import Job
+from ...ranking import breakdown
 from ...report import salary, source_label, web_link
+from ...resume import load_profile
 from ...store import STATUSES
 from ..routes import ApiError, NotFound, Request, route
 
@@ -53,6 +60,31 @@ def details(request: Request) -> dict:
         "history": [{"at": local(at, "%Y-%m-%d %H:%M"), "status": status or "", "note": note}
                     for status, at, note in request.app.store.history(job.id)],
         "statuses": list(STATUSES),
+    }
+
+
+@route("GET", "/api/jobs/<int:id>/match")
+def match(request: Request) -> dict:
+    """How the job scores and which filters it passes, as explain shows, and how your resume fits it, as fit shows."""
+    job = find(request)
+    app = request.app
+    now = datetime.now().astimezone()
+    profile = load_profile(app.config)
+    result = breakdown(job, candidates(app.store, now), profile, ranking_settings(app.config), now)
+    ranked = fits(job, resume_texts(app.config, profile), profile.skills)
+    best = ranked[0]
+    return {
+        "score": result.score,
+        "parts": [{"name": name, "score": value, "weight": result.weights[name]}
+                  for name, value in result.parts.items()],
+        "checks": [{"name": name, "problem": problem} for name, problem in result.checks],
+        "reasons": result.reasons,
+        "resume": resume_line(ranked),
+        "shown": [{"skill": skill, "line": line} for skill, line in best.shown],
+        # Like fit, a skill from no part of the post in particular gets no label.
+        "missing": [{"skill": skill, "part": "" if part == OTHER else part} for skill, part in best.missing],
+        "years": years_line(job, profile.years),
+        "title": title_line(result.parts["title"], profile.titles),
     }
 
 

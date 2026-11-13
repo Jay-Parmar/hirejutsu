@@ -9,15 +9,25 @@ from hirejutsu.store import Store
 from uiclient import AppClient
 
 NOW = datetime.now(timezone.utc)
+DESCRIPTION = """We build payments on AWS.
+
+Requirements:
+- 4+ years with Python and Django
+- Kubernetes
+
+Nice to have:
+- Go
+
+Apply at https://acme.example/careers."""
+CONFIG = "resume: resume.txt\nprofile:\n  titles: [Backend Engineer]\n  years: 5\n  locations: [remote]\n"
 
 
 @pytest.fixture
 def home(tmp_path):
     jobs = [
         Job("lever", "1", "Backend Engineer", "Acme", "https://jobs.lever.co/acme/1", location="Pune", remote=True,
-            description="We use Python and Django.\nApply at https://acme.example/careers.",
-            posted_at=NOW - timedelta(days=3), salary_min=1800000, salary_max=2500000, salary_currency="INR",
-            salary_period="year", employment_type="Full-time", department="Payments"),
+            description=DESCRIPTION, posted_at=NOW - timedelta(days=3), salary_min=1800000, salary_max=2500000,
+            salary_currency="INR", salary_period="year", employment_type="Full-time", department="Payments"),
         Job("remoteok", "2", "Data Engineer", "Globex", "javascript:alert(1)"),
     ]
     with Store(tmp_path / "hirejutsu.db") as store:
@@ -57,7 +67,7 @@ def test_a_job_has_what_show_prints(client):
         ["Source", "Lever career pages"],
         ["Link", "https://jobs.lever.co/acme/1"],
     ]
-    assert data["description"] == "We use Python and Django.\nApply at https://acme.example/careers."
+    assert data["description"] == DESCRIPTION
     assert data["statuses"] == ["new", "saved", "applied", "interview", "offer", "rejected", "skipped"]
 
 
@@ -75,5 +85,57 @@ def test_a_job_leaves_out_what_is_not_known(client):
 
 
 def test_an_unknown_job_is_not_found(client):
-    response = client.send("GET", "/api/jobs/99")
-    assert (response.status, response.json) == (404, {"error": "No job with id 99"})
+    for path in ("/api/jobs/99", "/api/jobs/99/match"):
+        response = client.send("GET", path)
+        assert (response.status, response.json) == (404, {"error": "No job with id 99"})
+
+
+@pytest.fixture
+def scored(home):
+    (home / "resume.txt").write_text("Asha Rao\nBackend Engineer\n- Built Django services in Python\n",
+                                     encoding="utf-8")
+    (home / "config.yaml").write_text(CONFIG, encoding="utf-8")
+    with AppClient(home) as client:
+        yield client
+
+
+def test_a_job_has_how_it_scores_as_explain_shows_it(scored):
+    data = scored.get("/api/jobs/1/match")
+    assert 0 < data["score"] <= 1
+    assert [(part["name"], part["weight"]) for part in data["parts"]] == [
+        ("skills", 0.35), ("text", 0.2), ("title", 0.2), ("seniority", 0.1), ("freshness", 0.1), ("location", 0.05),
+    ]
+    assert data["parts"][0]["score"] == pytest.approx(1.0)
+    assert {"name": "years_asked", "problem": ""} in data["checks"]
+    assert data["checks"][-1] == {"name": "shortlist", "problem": ""}
+    assert "Title close to Backend Engineer" in data["reasons"]
+
+
+def test_a_job_says_which_filters_it_fails(home):
+    (home / "resume.txt").write_text("Python developer", encoding="utf-8")
+    (home / "config.yaml").write_text(CONFIG + "ranking:\n  exclude_title_words: [backend]\n", encoding="utf-8")
+    with AppClient(home) as client:
+        checks = client.get("/api/jobs/1/match")["checks"]
+    assert {"name": "exclude_title_words", "problem": "title has backend"} in checks
+
+
+def test_a_job_has_how_your_resume_fits_it_as_fit_shows_it(scored):
+    data = scored.get("/api/jobs/1/match")
+    assert data["resume"].startswith("Resume: resume.txt, fit 0.")
+    assert data["shown"][:2] == [
+        {"skill": "Python", "line": "Built Django services in Python"},
+        {"skill": "Django", "line": "Built Django services in Python"},
+    ]
+    assert data["missing"] == [
+        {"skill": "Kubernetes", "part": "required"},
+        {"skill": "AWS", "part": ""},
+        {"skill": "Go", "part": "nice to have"},
+    ]
+    assert data["years"] == "Years: the job asks 4+, you have 5"
+    assert data["title"] == "Title: close to your target titles (Backend Engineer)"
+
+
+def test_a_job_is_not_scored_without_a_resume(client):
+    response = client.send("GET", "/api/jobs/1/match")
+    assert response.status == 400
+    assert response.json["error"].startswith("Resume not found at ")
