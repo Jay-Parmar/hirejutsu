@@ -68,7 +68,8 @@ def file_name(sent: str) -> str:
     if not dot or extension not in KINDS:
         raise ApiError("Choose a .pdf, .docx, .txt or .md file")
     stem = re.sub(r"[^\w.-]+", " ", stem).strip(" .-")[:80].strip(" .-")
-    if stem.split(".")[0].upper() in DEVICES:
+    # Windows takes "con .old.pdf" for the device too, so spaces before the first dot don't count.
+    if stem.split(".")[0].strip().upper() in DEVICES:
         stem = f"resume {stem}"
     return f"{stem or 'resume'}{extension}"
 

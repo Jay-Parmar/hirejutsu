@@ -95,6 +95,7 @@ def test_choosing_a_resume_changes_only_its_line_in_the_config(tmp_path, client)
     ("  -rf .txt", "rf.txt"),
     ("cv\x00\n.md", "cv.md"),
     ("con.txt", "resume con.txt"),
+    ("con .old.md", "resume con .old.md"),
     ("LPT1.old.md", "resume LPT1.old.md"),
     ("R\u00e9sum\u00e9.md", "R\u00e9sum\u00e9.md"),
     ("a" * 100 + ".txt", "a" * 80 + ".txt"),
