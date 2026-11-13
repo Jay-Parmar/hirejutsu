@@ -554,6 +554,19 @@ def test_a_job_in_the_list_leads_to_its_screen_and_back_keeps_the_list(marked, p
     expect(rows).to_have_count(1)
 
 
+def test_in_a_narrow_window_the_jobs_keep_their_columns_and_scroll_sideways(marked, home, page):
+    with Store(home / "hirejutsu.db") as store:
+        store.add_note(3, "A long note about the call with the hiring manager on Tuesday afternoon at four")
+    page.set_viewport_size({"width": 430, "height": 800})
+    rows = show_jobs(page)
+    expect(rows).to_have_count(3)
+    lines = "cell => { const all = document.createRange(); all.selectNodeContents(cell); " \
+            "return all.getClientRects().length; }"
+    assert rows.first.locator("td").nth(2).evaluate(lines) == 1, "the date is on one line"
+    frame = page.locator(".table").bounding_box()
+    assert frame["width"] <= 430 and page.locator("table").bounding_box()["width"] > frame["width"]
+
+
 def test_slash_goes_to_the_search_box(marked, page):
     show_jobs(page)
     page.keyboard.press("/")

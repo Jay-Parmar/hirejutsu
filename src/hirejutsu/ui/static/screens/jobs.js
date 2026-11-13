@@ -4,8 +4,8 @@ import { badge, empty, fill, h, head, keys, table } from "../parts.js";
 
 const COLUMNS = [
   ["ID", (job) => job.id, "number"],
-  ["Status", (job) => badge(job.status)],
-  ["Since", (job) => job.since],
+  ["Status", (job) => badge(job.status), "short"],
+  ["Since", (job) => job.since, "short"],
   ["Job", (job) => h("a", { href: `#/jobs/${job.id}` }, job.title)],
   ["Company", (job) => job.company],
   ["Location", (job) => job.place],

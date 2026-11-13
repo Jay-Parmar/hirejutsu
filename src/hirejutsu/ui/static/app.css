@@ -273,8 +273,10 @@ button:disabled {
   background: var(--panel);
 }
 
+/* A table keeps a width its columns can be read at. In a narrow window it scrolls sideways in its frame. */
 table {
   width: 100%;
+  min-width: 44rem;
   border-collapse: collapse;
   font-size: var(--text-sm);
 }
@@ -307,10 +309,19 @@ td.number {
   text-align: right;
 }
 
-/* A table in a card has the card for its frame. */
+td.number,
+td.short {
+  white-space: nowrap;
+}
+
+/* A table in a card has the card for its frame, and is as narrow as the card. */
 .card .table {
   border: 0;
   border-radius: 0;
+}
+
+.card table {
+  min-width: 0;
 }
 
 .card th,
