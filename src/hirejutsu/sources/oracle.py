@@ -4,9 +4,11 @@ from ..companies import Company
 from ..models import Job
 from ..text import clean, parse_date
 from . import register
-from .ats import AtsSource
+from .ats import AtsSource, remote_from
 
 PAGE = 200  # jobs asked for at once
+# Each company words the workplace type its own way, like Field for remote, but the codes are the same.
+REMOTE = {"ORA_REMOTE": True, "ORA_HYBRID": False, "ORA_ON_SITE": False}
 
 
 def parts(board: Company) -> tuple[str, str]:
@@ -27,6 +29,12 @@ def locations(item: dict) -> str:
     return "; ".join(clean(place) for place in places if clean(place))
 
 
+def remote(item: dict, location: str) -> bool | None:
+    """From the job's workplace type, or else from a location like "Remote, United States"."""
+    code = item.get("WorkplaceTypeCode")
+    return REMOTE[code] if code in REMOTE else remote_from(location)
+
+
 @register
 class Oracle(AtsSource):
     name = "oracle"
@@ -45,6 +53,7 @@ class Oracle(AtsSource):
 
     def to_job(self, board: Company, item: dict) -> Job:
         host, _ = parts(board)
+        location = locations(item)
         return Job(
             source=self.name,
             # Job ids are only unique within one company's site.
@@ -52,6 +61,7 @@ class Oracle(AtsSource):
             title=clean(item.get("Title")),
             company=board.name,
             url=f"{careers_page(board)}/job/{item['Id']}",
-            location=locations(item),
+            location=location,
+            remote=remote(item, location),
             posted_at=parse_date(item.get("PostedDate")),
         )

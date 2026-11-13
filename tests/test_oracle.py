@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
 
+import pytest
 from fakes import FakeClient, fixture
 
 from hirejutsu.companies import Company
@@ -46,3 +47,21 @@ def test_the_newest_jobs_are_asked_for(tmp_path):
 def test_other_locations_follow_the_main_one(tmp_path):
     job = board_jobs(tmp_path, fixture("oracle.json"))[2]
     assert job.location == "Chicago, IL, United States; New York, NY, United States; Jersey City, NJ, United States"
+
+
+@pytest.mark.parametrize("code, words, remote", [
+    ("ORA_REMOTE", "Field", True),
+    ("ORA_HYBRID", "Hybrid/Club", False),
+    ("ORA_ON_SITE", "On-site with Flexibility", False),
+    (None, "", None),
+])
+def test_remote_jobs_by_their_workplace_type(tmp_path, code, words, remote):
+    data = fixture("oracle.json")
+    data["items"][0]["requisitionList"][0].update(WorkplaceTypeCode=code, WorkplaceType=words)
+    assert board_jobs(tmp_path, data)[0].remote is remote
+
+
+def test_remote_jobs_by_their_location_when_the_type_is_missing(tmp_path):
+    data = fixture("oracle.json")
+    data["items"][0]["requisitionList"][0].update(PrimaryLocation="Remote, United States")
+    assert board_jobs(tmp_path, data)[0].remote is True
