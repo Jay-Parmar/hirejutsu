@@ -70,6 +70,8 @@ class Handler(BaseHTTPRequestHandler):
             if method == "GET" and url.path == "/" and "token" in query:
                 return self.sign_in(query["token"])
             self.check_cookie()
+            if method == "POST":
+                self.check_change()
             handler, values = self.server.routes.find(method, url.path)
             data = json_object(body) if method == "POST" else {}
             self.send_json(200, handler(Request(App(self.server.home), values, query, data, self.server)))
@@ -103,6 +105,15 @@ class Handler(BaseHTTPRequestHandler):
         sent = cookies.get(self.server.cookie)
         if sent is None or not same(sent.value, self.server.token):
             raise Forbidden(SIGN_IN)
+
+    def check_change(self) -> None:
+        """Refuse a change unless it has the token in a header and comes from the app's own page.
+
+        A page of another site can't set the header without asking first, which the server never allows.
+        """
+        token = self.headers.get("X-Hirejutsu-Token", "")
+        if not same(token, self.server.token) or self.headers.get("Origin") != f"http://{self.headers['Host']}":
+            raise Forbidden("Changes must come from the app")
 
     def read_body(self) -> bytes:
         """The whole body, read before answering so the connection closes cleanly whatever the answer is."""

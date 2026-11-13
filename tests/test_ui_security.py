@@ -80,6 +80,32 @@ def test_every_request_needs_the_session_cookie(client, calls):
     assert calls == []
 
 
+def test_a_post_needs_the_token_in_its_header(client, calls):
+    for token in (None, "", "wrong", client.server.token[:-1]):
+        response = client.send("POST", "/api/change", {}, X_Hirejutsu_Token=token)
+        assert (response.status, response.json) == (403, {"error": "Changes must come from the app"})
+    assert calls == []
+
+
+def test_a_post_needs_the_app_as_its_origin(client, calls):
+    port = client.server.port
+    for origin in (None, "null", "http://evil.example", f"http://127.0.0.1:{port + 1}", f"https://127.0.0.1:{port}",
+                   f"http://localhost:{port}", f"http://127.0.0.1:{port}/"):
+        response = client.send("POST", "/api/change", {}, Origin=origin)
+        assert (response.status, response.json) == (403, {"error": "Changes must come from the app"})
+    assert calls == []
+
+
+def test_a_post_from_the_app_on_localhost_is_taken(client, calls):
+    host = f"localhost:{client.server.port}"
+    assert client.send("POST", "/api/change", {"a": 1}, Host=host, Origin=f"http://{host}").status == 200
+    assert calls == [{"a": 1}]
+
+
+def test_a_get_needs_no_token_header_or_origin(client):
+    assert client.send("GET", "/api/hello", X_Hirejutsu_Token=None, Origin=None).status == 200
+
+
 def test_the_cookie_may_come_with_others(client):
     cookie = f"theme=dark; {client.server.cookie}={client.server.token}; other=1"
     assert client.send("GET", "/api/hello", Cookie=cookie).status == 200

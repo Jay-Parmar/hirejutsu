@@ -44,10 +44,11 @@ class AppClient:
         return f"127.0.0.1:{self.server.port}"
 
     def headers(self, method: str) -> dict:
-        """The headers the app window sends, with its session cookie."""
+        """The headers the app window sends: its cookie, and with a POST the token and the app's origin."""
         found = {"Host": self.host, "Cookie": f"{self.server.cookie}={self.server.token}"}
         if method == "POST":
-            found["Content-Type"] = "application/json"
+            found.update({"X-Hirejutsu-Token": self.server.token, "Origin": f"http://{self.host}",
+                          "Content-Type": "application/json"})
         return found
 
     def send(self, method: str, path: str, body=None, **changes) -> Response:
