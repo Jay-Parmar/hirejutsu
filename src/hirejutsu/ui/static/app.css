@@ -1099,3 +1099,28 @@ kbd {
   background: var(--bg);
   box-shadow: 0 48px 0 var(--bg);
 }
+
+/* Your details */
+
+.entries {
+  margin-top: 12px;
+}
+
+.entry {
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+
+.entry:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.entry .fields {
+  margin-top: 0;
+}
+
+.entry .actions,
+.card > .actions {
+  margin-top: 12px;
+}
