@@ -31,7 +31,26 @@ LONGEST_PAUSE = 2 * 24 * 3600
 # The file in the data folder that lists the sites being left alone.
 PAUSES_NAME = "paused-sites.json"
 
+# Labels such as the co in acme.co.uk, below which companies register their names.
+SECOND_LEVEL = {"ac", "co", "com", "edu", "gov", "net", "org"}
+
 log = logging.getLogger(__name__)
+
+
+def registered_domain(host: str) -> str:
+    """The name a company registers, like acme.co.uk for careers.acme.co.uk."""
+    labels = [label for label in host.lower().split(".") if label]
+    size = 3 if len(labels) > 2 and labels[-2] in SECOND_LEVEL and len(labels[-1]) == 2 else 2
+    return ".".join(labels[-size:]) if len(labels) >= size else ""
+
+
+def site_of(url: str) -> str:
+    """The site a URL is on, by its registered name, so all the boards on myworkdayjobs.com count as one site."""
+    host = (urlsplit(url).hostname or "").lower()
+    # An IP address or a bare name like localhost has no registered name.
+    if host.rpartition(".")[2].isdigit():
+        return host
+    return registered_domain(host) or host
 
 
 def asked_wait(response: requests.Response, now: datetime | None = None) -> float | None:
@@ -180,18 +199,19 @@ class Client:
         return session
 
     def _send(self, method: str, url: str, **kwargs) -> requests.Response:
-        site = urlsplit(url).netloc.lower()
+        # A refusal stops the requests to that host. The pace is shared by every host of the site.
+        host = urlsplit(url).netloc.lower()
         for attempt in range(self.retries + 1):
-            self.pauses.check(site)
-            self.throttle.wait(site)
+            self.pauses.check(host)
+            self.throttle.wait(site_of(url))
             # Another thread may have been refused while this one waited its turn.
-            self.pauses.check(site)
+            self.pauses.check(host)
             response = self.session.request(method, url, timeout=self.timeout, **kwargs)
             if response.status_code != TOO_MANY_REQUESTS:
                 break
             wait = asked_wait(response)
             if attempt == self.retries or (wait or 0) > MAX_RETRY_AFTER:
-                raise SitePaused(site, self.pauses.add(site, wait))
+                raise SitePaused(host, self.pauses.add(host, wait))
             self.sleep(RETRY_WAIT if wait is None else wait)
         response.raise_for_status()
         return response

@@ -9,7 +9,7 @@ import yaml
 from hirejutsu.app import App
 from hirejutsu.config import template
 from hirejutsu.errors import HirejutsuError
-from hirejutsu.http import DEFAULTS, PAUSES_NAME, Client, Pauses, SitePaused, Throttle, asked_wait
+from hirejutsu.http import DEFAULTS, PAUSES_NAME, Client, Pauses, SitePaused, Throttle, asked_wait, site_of
 
 
 class Clock:
@@ -126,6 +126,27 @@ def test_the_starter_config_shows_the_pace():
     assert yaml.safe_load(template())["http"] == {"per_second": DEFAULTS["per_second"]}
 
 
+@pytest.mark.parametrize("url, site", [
+    ("https://boards-api.greenhouse.io/v1/boards/acme/jobs", "greenhouse.io"),
+    ("https://acme.wd5.myworkdayjobs.com/wday/cxs/acme/jobs", "myworkdayjobs.com"),
+    ("https://careers.acme.co.uk/jobs", "acme.co.uk"),
+    ("http://127.0.0.1:8765/api", "127.0.0.1"),
+    ("http://localhost:11434/v1", "localhost"),
+])
+def test_a_site_goes_by_the_name_it_is_registered_under(url, site):
+    assert site_of(url) == site
+
+
+def test_the_boards_on_one_service_share_its_pace():
+    clock = Clock()
+    client = Client()
+    client.throttle = Throttle(2, clock.time, clock.sleep)
+    client.session.mount("https://", Site())
+    client.get_json("https://acme.wd5.myworkdayjobs.com/jobs")
+    client.get_json("https://globex.wd1.myworkdayjobs.com/jobs")
+    assert clock.slept == [0.5]
+
+
 def test_an_empty_per_second_means_no_limit():
     assert Client.from_settings({**DEFAULTS, "per_second": None}).throttle.gap == 0
 
@@ -179,6 +200,14 @@ def test_a_site_asking_for_a_wait_of_hours_is_left_alone_at_once():
         client.get_json("https://example.com/jobs")
     assert clock.slept == []
     assert len(site.sent) == 1
+
+
+def test_only_the_board_that_refused_is_left_alone():
+    clock, site = Clock(), Site(refused(82600))
+    client = quiet_client(site, clock)
+    with pytest.raises(SitePaused, match="acme.wd5.myworkdayjobs.com asked hirejutsu to slow down"):
+        client.get_json("https://acme.wd5.myworkdayjobs.com/jobs")
+    assert client.get_json("https://globex.wd1.myworkdayjobs.com/jobs") == {}
 
 
 def test_other_sites_are_still_asked_while_one_is_left_alone():
