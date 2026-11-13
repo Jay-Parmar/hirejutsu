@@ -1,7 +1,11 @@
 """The Settings screen in a real browser, on a test data folder. Skipped without Playwright or Microsoft Edge."""
 
+import queue
+import re
+
 import pytest
 
+from hirejutsu.ui.api import settings
 from uiclient import AppClient
 
 sync_api = pytest.importorskip("playwright.sync_api")
@@ -143,3 +147,50 @@ def test_in_a_narrow_window_the_settings_fit_its_width(page):
     assert width == 0
     box = page.get_by_label("Target titles").bounding_box()
     assert box["x"] >= 0 and box["x"] + box["width"] <= 430
+
+
+def test_a_secret_says_whether_it_is_set_and_never_shows_it(page, monkeypatch):
+    monkeypatch.setenv("HIREJUTSU_SMTP_PASSWORD", "my app password")
+    monkeypatch.delenv("HIREJUTSU_TELEGRAM_TOKEN", raising=False)
+    page.reload()
+    password = page.get_by_label("Password variable")
+    expect(password).to_have_value("HIREJUTSU_SMTP_PASSWORD")
+    expect(password).to_have_accessible_description(re.compile(r"^Set on this computer\. For Gmail"))
+    expect(page.get_by_label("Bot token variable")).to_have_accessible_description(
+        re.compile(r"^Not set on this computer\. "))
+    assert "my app password" not in page.content()
+
+
+def test_open_config_yaml_opens_it_in_your_editor(page, home, monkeypatch):
+    opened = queue.Queue()
+    monkeypatch.setattr(settings, "edit_file", opened.put)
+    page.get_by_role("button", name="Open config.yaml").click()
+    expect(page.locator(".toast span")).to_have_text("Opened config.yaml in your editor")
+    assert opened.get(timeout=10) == home / "config.yaml"
+
+
+def test_changes_made_in_your_editor_show_when_you_come_back(page, home):
+    (home / "config.yaml").write_text(CONFIG.replace("top: 12", "top: 20"), encoding="utf-8")
+    page.evaluate("window.dispatchEvent(new Event('focus'))")
+    expect(page.get_by_label("Picks a day")).to_have_value("20")
+
+
+def test_what_you_typed_stays_when_you_come_back(page, home):
+    page.get_by_label("Picks a day").fill("15")
+    (home / "config.yaml").write_text(CONFIG.replace("top: 12", "top: 20"), encoding="utf-8")
+    page.evaluate("window.dispatchEvent(new Event('focus'))")
+    page.wait_for_timeout(500)
+    expect(page.get_by_label("Picks a day")).to_have_value("15")
+
+
+def test_a_config_that_can_not_be_read_can_be_opened_to_mend_it(page, home, monkeypatch, problems):
+    opened = queue.Queue()
+    monkeypatch.setattr(settings, "edit_file", opened.put)
+    (home / "config.yaml").write_text("ranking: [top\n", encoding="utf-8")
+    page.reload()
+    expect(page.locator(".empty h2")).to_have_text("The settings did not load")
+    expect(page.locator(".empty p").first).to_contain_text("Cannot read")
+    page.get_by_role("button", name="Open config.yaml").click()
+    assert opened.get(timeout=10) == home / "config.yaml"
+    # The browser notes the answer 400 itself.
+    problems.clear()
