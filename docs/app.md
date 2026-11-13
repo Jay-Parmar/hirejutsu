@@ -144,7 +144,7 @@ What to know when writing one:
 - A link to another site is made with `outside` or `linkify`. It opens in the user's own browser,
   where they are signed in to job sites, not in the app window.
 - Keep what the screen needs to come back to in the address, as `jobs.js` keeps its filter and
-  search, so Back shows the same thing.
+  search, so Back shows the same thing. Insights keeps its tab there too, as `#/insights?part=resume`.
 - Text is short and plain, like the README.
 
 ## The look
@@ -218,6 +218,9 @@ In the front end, `tasks.js` does the rest:
 - While a task runs, the header says how it goes. When it ends, a toast says what it came to and the
   window gets a `focus` event, so a screen that loads again when you come back to the window, like Today,
   shows what the task changed.
+- A screen with tasks of its own, like Companies, shows the task with `progress` from `run.js` while it
+  is one of its own, by its name, and turns off the buttons that start one while any task runs. When one
+  of its own ends, the screen loads what it changed. Run shows any task and what it came to.
 
 ## Files the app writes
 
