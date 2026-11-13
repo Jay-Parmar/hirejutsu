@@ -588,6 +588,16 @@ def test_a_request_that_fails_says_why_in_a_toast(page, client, monkeypatch, pro
     problems.clear()
 
 
+def test_a_mistake_in_a_screen_says_so_and_reaches_the_console(page, problems):
+    # An answer that Today can't show stands in for a mistake in a screen's own code.
+    page.route("**/api/today", lambda route: route.fulfill(body="{}", content_type="application/json"))
+    page.reload()
+    expect(page.locator(".empty h2")).to_have_text("This screen did not load")
+    expect(page.locator(".toast")).to_have_count(0)
+    assert problems and all("undefined" in problem for problem in problems)
+    problems.clear()
+
+
 def test_an_address_without_a_screen_says_so(page):
     page.goto(page.url.replace("#/today", "#/nowhere"))
     page.wait_for_selector(".empty")

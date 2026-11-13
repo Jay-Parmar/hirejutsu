@@ -58,8 +58,9 @@ async function showScreen(content, home, onShow) {
     if (visit === visits) leave = done || null;
     else if (done) done();
   } catch (error) {
-    // The request that failed has said why in a toast.
     if (visit === visits) fill(root, empty("This screen did not load", error.message));
+    // A request that failed has said why in a toast. Anything else is a mistake in the screen, for the console.
+    if (!error.shown) throw error;
   }
 }
 
