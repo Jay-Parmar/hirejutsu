@@ -66,6 +66,35 @@ export function empty(title, ...lines) {
   );
 }
 
+// Asks before something is done, in a dialog of the app's own. It gives true, or false when you cancel.
+// With field, the label of a box to type in, it gives the text typed, or null when you cancel.
+export function ask({ title, text = "", confirm = "OK", field = "" }) {
+  const box = field && h("input", { type: "text", autocomplete: "off" });
+  const buttons = h(
+    "div",
+    { class: "buttons" },
+    button("Cancel", () => dialog.close("")),
+    h("button", { type: "submit", class: "primary" }, confirm),
+  );
+  const form = h("form", {}, h("h2", {}, title), text && h("p", {}, text), box && h("label", {}, field, box), buttons);
+  const dialog = h("dialog", { "aria-label": title }, form);
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    dialog.close("yes");
+  });
+  document.body.append(dialog);
+  dialog.showModal();
+  return new Promise((resolve) => {
+    // Escape closes the dialog too, with nothing chosen.
+    dialog.addEventListener("close", () => {
+      const yes = dialog.returnValue === "yes";
+      dialog.remove();
+      if (box) resolve(yes ? box.value.trim() : null);
+      else resolve(yes);
+    });
+  });
+}
+
 // A short message at the bottom of the window that goes away by itself.
 export function toast(message, { error = false } = {}) {
   const item = h("div", { class: error ? "toast error" : "toast", role: error ? "alert" : null }, message);

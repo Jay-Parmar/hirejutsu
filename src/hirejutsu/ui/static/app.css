@@ -244,6 +244,56 @@ button:disabled {
   color: var(--accent);
 }
 
+input,
+select,
+textarea {
+  padding: 5px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+}
+
+dialog {
+  width: min(26rem, calc(100vw - 32px));
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  box-shadow: 0 8px 32px rgb(0 0 0 / 0.24);
+  color: var(--ink);
+}
+
+dialog::backdrop {
+  background: rgb(0 0 0 / 0.4);
+}
+
+dialog h2 {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: 650;
+}
+
+dialog p {
+  margin: 4px 0 0;
+  color: var(--muted);
+}
+
+dialog label {
+  display: grid;
+  gap: 4px;
+  margin-top: 12px;
+  font-size: var(--text-sm);
+}
+
+dialog .buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 20px;
+}
+
 .empty {
   padding: 40px 24px;
   border: 1px solid var(--line);

@@ -1,10 +1,11 @@
 // Today: the day's picks and what you do with each.
 import { get, post } from "../api.js";
-import { badge, button, fill, h, linkify, toast } from "../parts.js";
+import { ask, badge, button, fill, h, linkify, toast } from "../parts.js";
 
 // The status each button gives a pick, the name of the button and what the toast then says about the pick.
 const MARKS = [
   ["applied", "Applied", "marked as applied"],
+  ["skipped", "Skip", "skipped"],
   ["saved", "Later", "saved for later"],
 ];
 
@@ -70,10 +71,16 @@ async function open(pick) {
   toast(`Opened #${pick.number} in your browser`);
 }
 
-// Give a pick a status, then show the picks as they are now.
+// Give a pick a status, then show the picks as they are now. A skip first asks why, which you may leave empty.
 async function mark(root, pick, status) {
   if (pick.status === status) return;
-  await post(`/api/jobs/${pick.id}/status`, { status });
+  const change = { status };
+  if (status === "skipped") {
+    const title = `Skip #${pick.number}?`;
+    change.reason = await ask({ title, text: `${pick.title} at ${pick.company}`, field: "Reason (optional)", confirm: "Skip" });
+    if (change.reason === null) return;
+  }
+  await post(`/api/jobs/${pick.id}/status`, change);
   await load(root);
   const [, , said] = MARKS.find(([name]) => name === status);
   toast(`#${pick.number} ${said}`);

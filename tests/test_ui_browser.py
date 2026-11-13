@@ -159,6 +159,44 @@ def test_applied_and_later_mark_a_pick(page, home):
     assert statuses(home) == {1: "applied", 2: "saved", 3: "new"}
 
 
+def notes(home, job_id: int) -> list[str]:
+    with Store(home / "hirejutsu.db") as store:
+        return [note for _, _, note in store.history(job_id) if note]
+
+
+def test_skip_asks_for_a_reason_and_keeps_it_as_a_note(page, home):
+    first = page.locator(".pick:first-child")
+    first.get_by_role("button", name="Skip").click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog.locator("h2")).to_have_text("Skip #1?")
+    expect(dialog.locator("p")).to_have_text("Backend Engineer at Acme")
+    dialog.get_by_label("Reason (optional)").fill("too senior")
+    dialog.get_by_role("button", name="Skip").click()
+    expect(first.locator(".badge")).to_have_text("skipped")
+    expect(page.locator(".toast")).to_have_text("#1 skipped")
+    expect(dialog).to_have_count(0)
+    assert (statuses(home)[1], notes(home, 1)) == ("skipped", ["Skipped: too senior"])
+
+
+def test_skip_needs_no_reason(page, home):
+    page.locator(".pick:nth-child(2)").get_by_role("button", name="Skip").click()
+    expect(page.get_by_label("Reason (optional)")).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(page.locator(".pick:nth-child(2) .badge")).to_have_text("skipped")
+    assert (statuses(home)[2], notes(home, 2)) == ("skipped", [])
+
+
+def test_a_skip_that_is_cancelled_changes_nothing(page, home):
+    skip = page.locator(".pick:first-child").get_by_role("button", name="Skip")
+    skip.click()
+    page.keyboard.press("Escape")
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    skip.click()
+    page.get_by_role("dialog").get_by_role("button", name="Cancel").click()
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    assert statuses(home)[1] == "new"
+
+
 def test_a_request_that_fails_says_why_in_a_toast(page, client, monkeypatch, problems):
     def broken(url):
         raise HirejutsuError("No browser to open it with")
