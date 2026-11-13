@@ -254,11 +254,16 @@ def checklist(job: Job, resume: str, links: list[str]) -> list[str]:
     ]
 
 
+def skill_label(item: Evidence) -> str:
+    """The skill and the part of the post it is in, like "Python (required)". Skills in no part go without."""
+    return item.skill if item.part == OTHER else f"{item.skill} ({item.part})"
+
+
 def gap_line(item: Evidence) -> str:
     """What to prepare for a skill your resume doesn't show: an honest answer, never a claim."""
     if item.part == REQUIRED:
-        return f"{_skill(item)}: expect a question on it. Say what you know of it and how you would learn it."
-    return f"{_skill(item)}: say what you know of it, or how you would learn it."
+        return f"{skill_label(item)}: expect a question on it. Say what you know of it and how you would learn it."
+    return f"{skill_label(item)}: say what you know of it, or how you would learn it."
 
 
 def markdown(pack: Pack, day: date) -> str:
@@ -290,7 +295,7 @@ def _evidence_lines(pack: Pack) -> list[str]:
     """Each skill the job asks for with what shows you have it, then the stories to prepare."""
     lines = ["## What they ask, and your evidence", ""]
     for item in pack.evidence:
-        lines.append(f"- {_skill(item)}")
+        lines.append(f"- {skill_label(item)}")
         lines += [f"  - {text} ({where})" for text, where in item.bullets]
         if item.line:
             lines.append(f"  - From your resume: {item.line}")
@@ -484,11 +489,6 @@ def _history(history: list) -> list[str]:
 def _event(status: str | None, note: str) -> str:
     """A status, a note or both, like "interview: call on Tuesday"."""
     return ": ".join(part for part in (status, note) if part)
-
-
-def _skill(item: Evidence) -> str:
-    """The skill and the part of the post it is in, like "Python (required)". Skills in no part go without."""
-    return item.skill if item.part == OTHER else f"{item.skill} ({item.part})"
 
 
 def _person(person: Referrer) -> str:

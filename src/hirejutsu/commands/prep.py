@@ -2,6 +2,8 @@
 
 from datetime import datetime
 
+from rich.text import Text
+
 from .. import prep, referrals
 from ..applicant import load_applicant
 from ..bank import Bank, load_bank
@@ -27,6 +29,7 @@ def register(sub) -> None:
 def prepare(app, args) -> int:
     job = find_job(app.store, args.ids[0], todays_picks(app.store) if args.today else None)
     pack = build_pack(app, job)
+    print_pack(app.console, pack)
     show_saved(app, prep.save_pages(pack, app.config, datetime.now().astimezone().date()), args.open)
     return 0
 
@@ -50,6 +53,25 @@ def build_pack(app, job: Job) -> prep.Pack:
         careers(config, job), prep.questions(job),
         prep.checklist(job, resume, list(load_applicant(config).links.values())),
     )
+
+
+def print_pack(console, pack: prep.Pack) -> None:
+    """The pack in short: how much of the job your resume shows, the stories, the gaps and who you know there."""
+    job = pack.job
+    missing = prep.gaps(pack.evidence)
+    console.print(Text(f"Interview prep for {job.title} at {job.company} (id {job.id})", style="bold"))
+    if pack.evidence:
+        shown = len(pack.evidence) - len(missing)
+        console.print(f"Your resume shows {shown} of the {len(pack.evidence)} skills they ask for")
+    else:
+        console.print("No skills found in the job.")
+    if pack.stories:
+        console.print(Text("Stories to prepare: " + ", ".join(skill for skill, _ in pack.stories)))
+    if missing:
+        console.print(Text("Gaps: " + ", ".join(prep.skill_label(item) for item in missing)))
+    console.print(Text(pack.years))
+    if pack.people:
+        console.print(Text(referrals.known_reason([person for person, _ in pack.people])))
 
 
 def careers(config: Config, job: Job) -> str:

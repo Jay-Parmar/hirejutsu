@@ -95,6 +95,29 @@ def test_prep_writes_the_pack_for_a_saved_job(home, capsys):
     assert "<h1>Interview prep: Backend Engineer at Acme</h1>" in saved(home, "html")
 
 
+def test_prep_sums_up_the_pack(home, capsys):
+    assert prep(home, "1") == 0
+    assert capsys.readouterr().out.splitlines()[:6] == [
+        "Interview prep for Backend Engineer at Acme (id 1)",
+        "Your resume shows 3 of the 5 skills they ask for",
+        "Stories to prepare: Python, PostgreSQL, Backend Development",
+        "Gaps: Kubernetes (required), Rust (nice to have)",
+        "Years: the job asks 5+, you have 6",
+        "You know Priya Sharma (SDE 2) here",
+    ]
+
+
+def test_the_summary_says_when_the_job_names_no_skills(home, capsys):
+    with Store(home / "hirejutsu.db") as store:
+        store.upsert_jobs([Job("lever", "3", "Office Manager", "Initech", "https://jobs.lever.co/initech/3")],
+                          days_ago(1))
+    assert prep(home, "3") == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[:3] == ["Interview prep for Office Manager at Initech (id 3)", "No skills found in the job.",
+                         "Years: the job doesn't say, you have 6"]
+    assert lines[3].startswith("Saved ")
+
+
 def test_without_a_bank_the_evidence_comes_from_your_resume(home):
     (home / "resume.yaml").unlink()
     assert prep(home, "1") == 0
