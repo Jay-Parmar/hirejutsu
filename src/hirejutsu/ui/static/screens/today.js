@@ -1,6 +1,6 @@
 // Today: the day's picks.
 import { get } from "../api.js";
-import { fill, h } from "../parts.js";
+import { fill, h, linkify } from "../parts.js";
 
 export async function show(root) {
   const data = await get("/api/today");
@@ -17,9 +17,15 @@ function pickItem(pick) {
     "li",
     { class: "pick" },
     h("span", { class: "number" }, pick.number),
-    h("div", {}, h("h2", {}, pick.title), facts(pick)),
+    h("div", {}, h("h2", {}, pick.title), facts(pick), reasons(pick)),
     score(pick.score),
   );
+}
+
+// Why the job was picked. Links in a reason, like the company's careers page, can be clicked.
+function reasons(pick) {
+  if (!pick.reasons.length) return null;
+  return h("ul", { class: "reasons" }, pick.reasons.map((reason) => h("li", {}, linkify(reason))));
 }
 
 // The company, then where, what it pays, when it was posted and the site it came from, leaving out what is not known.

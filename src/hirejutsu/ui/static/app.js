@@ -1,5 +1,6 @@
-// The page shell: the navigation on the left and the screen it leads to.
-import { h } from "./parts.js";
+// The page shell: the navigation on the left, the screen it leads to and links to other sites.
+import { post } from "./api.js";
+import { h, toast } from "./parts.js";
 import { route, start } from "./router.js";
 import * as today from "./screens/today.js";
 
@@ -12,6 +13,10 @@ document.getElementById("nav").prepend(...links);
 for (const [path, screen] of SCREENS) route(path, screen.show);
 start(document.getElementById("content"), SCREENS[0][0], markCurrent);
 
+document.addEventListener("click", openOutside);
+// A click with the middle button, which would open a tab in the app window's own browser.
+document.addEventListener("auxclick", openOutside);
+
 // Mark the link of the screen that shows, or of the screen it belongs to: Jobs for one job.
 function markCurrent(path) {
   for (const link of links) {
@@ -19,4 +24,13 @@ function markCurrent(path) {
     if (path === screen || path.startsWith(`${screen}/`)) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   }
+}
+
+// Open a link to another site in your own browser, where you are signed in to the job sites.
+function openOutside(event) {
+  const link = event.target.closest("a[data-outside]");
+  if (!link) return;
+  event.preventDefault();
+  // A failure shows in a toast of its own.
+  post("/api/open", { url: link.href }).then(() => toast("Opened in your browser"), () => {});
 }

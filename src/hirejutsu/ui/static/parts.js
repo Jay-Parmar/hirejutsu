@@ -24,6 +24,26 @@ function shown(children) {
   return children.flat().filter((child) => child !== null && child !== undefined && child !== false && child !== "");
 }
 
+// A link to another site. A click opens it in your own browser, not in the app window, as app.js arranges.
+export function outside(address, label) {
+  return h("a", { href: address, "data-outside": true }, label);
+}
+
+const ADDRESS = /https?:\/\/[^\s"'<>()[\]]+/gi;
+
+// Text as a list of its parts, with each web address in it as a link, like the reasons in the HTML report.
+export function linkify(text) {
+  const parts = [];
+  let end = 0;
+  for (const found of text.matchAll(ADDRESS)) {
+    // A full stop or comma right after an address ends the sentence, not the address.
+    const address = found[0].replace(/[.,;:!?]+$/, "");
+    parts.push(text.slice(end, found.index), outside(address, address));
+    end = found.index + address.length;
+  }
+  return [...parts, text.slice(end)];
+}
+
 // What a screen shows when it has nothing to list: a title and lines under it. A line can be an element.
 export function empty(title, ...lines) {
   return h(

@@ -6,12 +6,15 @@ import pytest
 
 from hirejutsu.models import Job, Match
 from hirejutsu.store import Store
+from hirejutsu.ui.api import shell
 from uiclient import AppClient
 
 sync_api = pytest.importorskip("playwright.sync_api")
+expect = sync_api.expect
 
 # Milliseconds a page may take to show something, with room for a busy PC.
 TIMEOUT = 20000
+expect.set_options(timeout=TIMEOUT)
 
 
 @pytest.fixture(scope="module")
@@ -50,6 +53,14 @@ def home(tmp_path):
 def client(home):
     with AppClient(home) as client:
         yield client
+
+
+@pytest.fixture(autouse=True)
+def opened(monkeypatch):
+    """The links the app opened in your own browser. No test opens one for real."""
+    found = []
+    monkeypatch.setattr(shell, "open_url", found.append)
+    return found
 
 
 @pytest.fixture
@@ -99,6 +110,27 @@ def test_today_lists_the_picks_with_their_facts(page):
     ]
     assert texts(page, ".pick:last-child .facts span") == ["Initech", "Remote", "via Lever career pages"]
     assert texts(page, ".pick .score strong") == ["0.82", "0.74", "0.61"]
+
+
+def test_each_pick_has_its_reasons_with_the_links_in_them(page):
+    page.wait_for_selector(".pick")
+    assert texts(page, ".pick:first-child .reasons li") == ["Skills: python, django", "Title close to Backend Engineer"]
+    assert texts(page, ".pick:nth-child(2) .reasons li") == [
+        "Apply on Globex's careers page: https://boards.greenhouse.io/globex.",
+    ]
+    assert texts(page, ".pick:nth-child(2) .reasons a") == ["https://boards.greenhouse.io/globex"]
+    assert page.locator(".pick:last-child .reasons").count() == 0
+
+
+def test_a_link_opens_in_your_own_browser_and_not_in_the_window(page, opened):
+    link = page.locator(".pick:nth-child(2) .reasons a")
+    link.click()
+    page.wait_for_selector(".toast")
+    assert texts(page, ".toast") == ["Opened in your browser"]
+    link.click(button="middle")
+    expect(page.locator(".toast")).to_have_count(2)
+    assert opened == ["https://boards.greenhouse.io/globex"] * 2
+    assert page.url.endswith("#/today") and len(page.context.pages) == 1
 
 
 def test_an_address_without_a_screen_says_so(page):

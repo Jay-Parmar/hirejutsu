@@ -292,6 +292,13 @@ a {
   color: var(--ink);
 }
 
+.reasons {
+  margin: 8px 0 0;
+  padding-left: 1.1rem;
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
 .score {
   font-size: var(--text-lg);
   font-variant-numeric: tabular-nums;
