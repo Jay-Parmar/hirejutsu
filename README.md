@@ -601,6 +601,52 @@ you applied, and `after_days` working days after its follow-up was done or due, 
 The list is saved in `reports/todo-YYYY-MM-DD.md` and `.html` in the data folder. The daily report
 and notification start with a short Today part: the counts and the first few of each.
 
+## Interview prep
+
+When an application turns into an interview, `prep` puts what hirejutsu knows about the job and you
+into one pack to prepare from. It uses no AI and sends nothing anywhere.
+
+```
+hirejutsu prep 42           # the pack for job 42
+hirejutsu prep -t 3         # or for today's pick #3
+hirejutsu prep 42 --open    # open the page when it is done
+```
+
+The pack has, in this order:
+
+- The job: where it is, its link, when you applied, and its history with your notes.
+- What they ask, and your evidence: the skills the job names, required ones first and nice to have
+  ones last. Each comes with up to 3 of your bullets in `resume.yaml` that show it, the ones that
+  fit the job best, or else the line of your resume that shows it. Then come 3 to 5 skills to
+  prepare a short story for: the situation, what you did and the result. They are the skills your
+  bullets show best, required ones first.
+- Gaps: what they ask that your resume doesn't show, each to prepare an honest answer for: what you
+  know of it, or how you would learn it.
+- Topics to revise: the skills the job names, as languages, frameworks and tools, data stores,
+  cloud and infrastructure, and practices. System design is one of them when the job talks about
+  scale, architecture or distributed systems. The years the job asks come with yours.
+- The company: your other applications there and how they went, the people you know there and
+  whether you asked them for a referral, the recruiters you emailed and the careers page.
+- Questions to ask them: the team's work, how success is measured in the first months, releases
+  and on-call for engineering roles, and the next steps.
+- A checklist: the resume you sent, the links to have ready, and the time and place to confirm.
+
+The resume you sent is taken to be the newest one `tailor` wrote for the company by the day you
+applied, or else the version of your resume that fits the job best. Without `resume.yaml` the
+evidence comes from your resume alone.
+
+The pack is saved in `reports/prep-Acme-2026-11-13.md` and `.html` in the data folder, named for
+the company and the day. Writing it again the same day replaces it. A pack for another job at the
+same company that day gets `_2`, so neither is written over.
+
+Setting a job's status to interview writes its pack too and prints where it is:
+
+```
+hirejutsu status 42 interview --note "call on Tuesday"
+```
+
+Set `auto: false` under `prep` in the config to write packs only with `hirejutsu prep`.
+
 ## Recruiter emails
 
 Applying through a job site often gets no answer. `outreach` finds who to write to at the
