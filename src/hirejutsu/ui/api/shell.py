@@ -7,6 +7,10 @@ from ...desktop import open_url
 from ...report import web_link
 from ..routes import ApiError, Request, route
 
+# What no web address has as it is: spaces, quotes and control characters. The program a link is handed to
+# could read them as the end of the address and the start of something else.
+NOT_IN_LINKS = re.compile(r'[\s"\x00-\x1f\x7f]')
+
 
 @route("GET", "/api/status")
 def status(request: Request) -> dict:
@@ -20,7 +24,7 @@ def open_link(request: Request) -> dict:
     """Open a web link in your own browser, where you are signed in to job sites, not in the app window."""
     url = request.text("url")
     # Only web links, as the system would also run a program or open a file given its path.
-    if web_link(url) == "#" or re.search(r"\s", url):
+    if web_link(url) == "#" or NOT_IN_LINKS.search(url):
         raise ApiError("Only web links can be opened")
     open_url(url)
     return {}

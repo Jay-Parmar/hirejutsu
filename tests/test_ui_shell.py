@@ -40,7 +40,8 @@ def test_only_web_links_are_opened(client, monkeypatch):
     opened = []
     monkeypatch.setattr(shell, "open_url", opened.append)
     for url in ("file:///C:/Windows/System32/calc.exe", "C:\\Windows\\System32\\calc.exe", "javascript:alert(1)",
-                "ms-settings:", "", "https://acme.example/ --flag", "https://acme.example/\n"):
+                "ms-settings:", "", "https://acme.example/ --flag", "https://acme.example/\n",
+                'https://acme.example/" --flag', "https://acme.example/\x00", "https://acme.example/\x7f"):
         response = client.send("POST", "/api/open", {"url": url})
         assert (response.status, response.json) == (400, {"error": "Only web links can be opened"})
     response = client.send("POST", "/api/open", {"url": ["https://acme.example"]})
