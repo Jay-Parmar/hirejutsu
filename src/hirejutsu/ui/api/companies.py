@@ -1,10 +1,12 @@
 """Companies: the career pages hirejutsu reads, as hirejutsu companies lists, adds, checks and stars them."""
 
 from ...alerts import is_starred
-from ...companies import ATSES, Company, load_companies, read_starred, read_user, star_company, unstar_company
+from ...companies import (
+    ATSES, Company, drop_companies, load_companies, read_starred, read_user, star_company, unstar_company,
+)
 from ...direct import careers_page
 from ...report import source_label, web_link
-from ..routes import ApiError, Request, route
+from ..routes import ApiError, NotFound, Request, route
 
 
 @route("GET", "/api/companies")
@@ -69,3 +71,20 @@ def stars(request: Request) -> dict:
     starred = read_starred(request.app.home)
     found = load_companies(request.app.config)
     return {"starred": starred, "keys": [company.key for company in found if is_starred(company.name, starred)]}
+
+
+@route("POST", "/api/companies/remove")
+def remove(request: Request) -> dict:
+    """Stop fetching companies by their keys, built-in ones too, as companies remove and check --prune do."""
+    keys = request.body.get("keys")
+    if not isinstance(keys, list) or not keys or not all(isinstance(key, str) for key in keys):
+        raise ApiError("keys must be a list of companies, like lever:acme")
+    listed = {company.key: company for company in load_companies(request.app.config)}
+    missing = [key for key in keys if key not in listed]
+    if missing:
+        raise NotFound(f"{missing[0]} is not in the list")
+    found = [listed[key] for key in dict.fromkeys(keys)]
+    path = drop_companies(request.app.home, found)
+    if len(found) == 1:
+        return {"message": f"Removed {found[0].name} ({found[0].key}). It is listed under removed in {path.name}."}
+    return {"message": f"Stopped fetching {len(found)} boards. They are listed under removed in {path.name}."}

@@ -1,6 +1,7 @@
 """What the Companies screen gets: the career pages hirejutsu reads, and adding, checking and starring them."""
 
 import pytest
+import yaml
 
 from hirejutsu.companies import read_starred
 from uiclient import AppClient
@@ -15,6 +16,14 @@ def client(tmp_path):
 def own_companies_only(home, text):
     (home / "config.yaml").write_text("companies:\n  builtin: false\n", encoding="utf-8")
     (home / "companies.yaml").write_text(text, encoding="utf-8")
+
+
+def user_file(home):
+    return yaml.safe_load((home / "companies.yaml").read_text(encoding="utf-8"))
+
+
+def listed(client) -> list[str]:
+    return [company["key"] for company in client.get("/api/companies")["companies"]]
 
 
 def test_companies_lists_the_built_in_ones_by_name(client):
@@ -49,7 +58,7 @@ def test_only_your_own_companies_when_the_built_in_ones_are_off(client, tmp_path
 
 def test_a_removed_company_is_not_listed(client, tmp_path):
     (tmp_path / "companies.yaml").write_text("removed:\n  - greenhouse:stripe\n", encoding="utf-8")
-    keys = [company["key"] for company in client.get("/api/companies")["companies"]]
+    keys = listed(client)
     assert len(keys) == 628 and "greenhouse:stripe" not in keys
 
 
@@ -99,4 +108,28 @@ def test_a_star_needs_a_company_name(client):
 def test_a_company_that_is_not_starred_cannot_be_unstarred(client, tmp_path):
     response = client.send("POST", "/api/companies/unstar", {"name": "Acme"})
     assert (response.status, response.json) == (400, {"error": "Acme is not starred"})
+    assert not (tmp_path / "companies.yaml").exists()
+
+
+def test_remove_a_company_you_added(client, tmp_path):
+    (tmp_path / "companies.yaml").write_text("lever:\n  zoox: Zoox\nstarred:\n  - Zoox\n", encoding="utf-8")
+    data = client.post("/api/companies/remove", {"keys": ["lever:zoox"]})
+    assert data == {"message": "Removed Zoox (lever:zoox). It is listed under removed in companies.yaml."}
+    assert user_file(tmp_path) == {"removed": ["lever:zoox"], "starred": ["Zoox"]}
+    assert "lever:zoox" not in listed(client)
+
+
+def test_stop_fetching_built_in_companies(client, tmp_path):
+    data = client.post("/api/companies/remove", {"keys": ["lever:cred", "greenhouse:stripe", "lever:cred"]})
+    assert data == {"message": "Stopped fetching 2 boards. They are listed under removed in companies.yaml."}
+    assert user_file(tmp_path) == {"removed": ["greenhouse:stripe", "lever:cred"]}
+    assert len(listed(client)) == 627
+
+
+def test_only_companies_in_the_list_can_be_removed(client, tmp_path):
+    response = client.send("POST", "/api/companies/remove", {"keys": ["greenhouse:stripe", "lever:nobody"]})
+    assert (response.status, response.json) == (404, {"error": "lever:nobody is not in the list"})
+    for keys in (None, [], "greenhouse:stripe", [1]):
+        response = client.send("POST", "/api/companies/remove", {"keys": keys})
+        assert (response.status, response.json) == (400, {"error": "keys must be a list of companies, like lever:acme"})
     assert not (tmp_path / "companies.yaml").exists()
