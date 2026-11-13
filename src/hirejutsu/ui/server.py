@@ -3,6 +3,7 @@
 import json
 import logging
 import secrets
+from contextlib import contextmanager
 from http import HTTPStatus
 from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -79,7 +80,9 @@ class Handler(BaseHTTPRequestHandler):
                 self.check_change()
             handler, values = self.server.routes.find(method, url.path)
             data = json_object(body) if method == "POST" else {}
-            self.send_json(200, handler(Request(App(self.server.home), values, query, data, self.server)))
+            with request_app(self.server.home) as app:
+                result = handler(Request(app, values, query, data, self.server))
+            self.send_json(200, result)
         except ApiError as exc:
             self.send_json(exc.status, {"error": str(exc)})
         except HirejutsuError as exc:
@@ -152,6 +155,17 @@ class Handler(BaseHTTPRequestHandler):
 
     def log_message(self, format: str, *args) -> None:
         log.debug(format, *args)
+
+
+@contextmanager
+def request_app(home: Path):
+    """An App for one request. Each request runs in a thread of its own, and SQLite connections can't be shared."""
+    app = App(home)
+    try:
+        yield app
+    finally:
+        if "store" in vars(app):
+            app.store.close()
 
 
 def same(sent: str, token: str) -> bool:

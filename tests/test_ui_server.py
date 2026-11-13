@@ -3,6 +3,7 @@ import json
 import pytest
 
 from hirejutsu.errors import HirejutsuError
+from hirejutsu.store import Store
 from hirejutsu.ui.routes import Routes
 from uiclient import AppClient
 
@@ -13,12 +14,23 @@ def calls():
 
 
 @pytest.fixture
-def client(tmp_path, calls):
+def apps():
+    return []
+
+
+@pytest.fixture
+def client(tmp_path, calls, apps):
     routes = Routes()
 
     @routes.route("GET", "/api/hello")
     def hello(request):
+        apps.append(request.app)
         return {"hello": request.query.get("name", "you")}
+
+    @routes.route("GET", "/api/jobs")
+    def jobs(request):
+        apps.append(request.app)
+        return {"jobs": len(request.app.store.find_jobs())}
 
     @routes.route("POST", "/api/notes/<int:id>")
     def note(request):
@@ -46,6 +58,22 @@ def test_a_route_answers_with_json(client):
     assert response.status == 200
     assert response.headers["Content-Type"] == "application/json; charset=utf-8"
     assert response.json == {"hello": "Asha"}
+
+
+def test_each_request_has_an_app_of_its_own_whose_store_is_closed_after(tmp_path, client, apps, monkeypatch):
+    closed = []
+    close = Store.close
+    monkeypatch.setattr(Store, "close", lambda store: (closed.append(store), close(store)))
+    assert client.get("/api/jobs") == {"jobs": 0}
+    assert client.get("/api/jobs") == {"jobs": 0}
+    first, second = apps
+    assert first is not second and first.home == tmp_path
+    assert closed == [first.store, second.store]
+
+
+def test_a_request_that_needs_no_store_opens_none(client, apps):
+    client.get("/api/hello")
+    assert "store" not in vars(apps[0])
 
 
 def test_a_post_gets_its_json_body_and_the_values_in_its_path(client):
