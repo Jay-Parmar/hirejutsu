@@ -7,8 +7,8 @@ from hirejutsu.bank import Bank, Bullet, Project, Role
 from hirejutsu.fit import Fit
 from hirejutsu.models import Job
 from hirejutsu.prep import (
-    Evidence, applications, applied_on, company_jobs, evidence, gaps, known_people, questions, recruiter_emails,
-    sent_resume, stories, topics,
+    Evidence, applications, applied_on, checklist, company_jobs, evidence, gaps, known_people, questions,
+    recruiter_emails, sent_resume, stories, topics,
 )
 from hirejutsu.referrals import Referrer
 from hirejutsu.store import Store
@@ -271,3 +271,11 @@ def test_without_a_tailored_resume_you_sent_the_version_that_fits_best(tmp_path)
     fit, folder = Fit(tmp_path / "backend.pdf"), tmp_path / "tailored"
     assert sent_resume(folder, JOB, at(3), fit, True) == "backend.pdf, the version that fits this job best"
     assert sent_resume(folder, JOB, at(3), fit, False) == "backend.pdf"
+
+
+def test_the_checklist_has_the_resume_you_sent_the_links_to_have_ready_and_what_to_confirm():
+    assert checklist(JOB, "backend.pdf", ["https://www.linkedin.com/in/asha", "https://github.com/asha"]) == [
+        "Have the resume you sent at hand: backend.pdf",
+        "Links to have ready: https://acme.com/jobs/1, https://www.linkedin.com/in/asha, https://github.com/asha",
+        "Confirm the time, the time zone and the place or video link, and who you will meet",
+    ]

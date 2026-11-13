@@ -216,6 +216,15 @@ def sent_resume(folder: Path, job: Job, applied: datetime | None, fit: Fit, vers
     return f"{fit.path.name}, the version that fits this job best" if versions else fit.path.name
 
 
+def checklist(job: Job, resume: str, links: list[str]) -> list[str]:
+    """What to get ready: the resume you sent, the job and your own links, and the time and place to confirm."""
+    return [
+        f"Have the resume you sent at hand: {resume}",
+        "Links to have ready: " + ", ".join([job.url, *links]),
+        "Confirm the time, the time zone and the place or video link, and who you will meet",
+    ]
+
+
 def _named(job: Job) -> str:
     return f"{job.title} (id {job.id})"
 
