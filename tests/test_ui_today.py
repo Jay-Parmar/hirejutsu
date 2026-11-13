@@ -61,4 +61,37 @@ def test_a_pick_whose_link_is_not_a_web_link_gets_none(client):
 
 def test_a_day_without_picks_has_none(tmp_path):
     with AppClient(tmp_path) as client:
-        assert client.get("/api/today")["picks"] == []
+        data = client.get("/api/today")
+    assert (data["picks"], data["todo"]) == ([], [])
+
+
+@pytest.fixture
+def busy(home):
+    """Today's picks, someone you know at Acme, and two applications whose follow-ups are due."""
+    (home / "people.yaml").write_text("- name: Priya Sharma\n  company: Acme\n", encoding="utf-8")
+    now = datetime.now(timezone.utc)
+    with Store(home / "hirejutsu.db") as store:
+        store.set_status(3, "applied", at=now - timedelta(days=12))
+        store.upsert_jobs([job("d")], now)
+        # Long enough ago to go to no reply, which only hirejutsu run and followups note.
+        store.set_status(4, "applied", at=now - timedelta(days=40))
+    return home
+
+
+def test_today_says_what_to_apply_to_who_to_ask_and_what_to_follow_up_on(busy):
+    with AppClient(busy) as client:
+        assert client.get("/api/today")["todo"] == [
+            "Apply to 1 pick: #1",
+            "Ask 1 person for a referral: Priya Sharma at Acme",
+            "Follow up on 2 jobs: Engineer d at Company d and Engineer c at Company c",
+            "Run hirejutsu followups for the full list.",
+        ]
+
+
+def test_reading_today_changes_nothing(busy):
+    with Store(busy / "hirejutsu.db") as store:
+        before = store.histories()
+    with AppClient(busy) as client:
+        client.get("/api/today")
+    with Store(busy / "hirejutsu.db") as store:
+        assert store.histories() == before

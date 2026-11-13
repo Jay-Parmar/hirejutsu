@@ -2,20 +2,26 @@
 
 from datetime import date, datetime
 
+from ... import followups, referrals
+from ...app import App
 from ...models import Match
 from ...report import age, salary, source_label, web_link, where
 from ..routes import Request, route
+
+# More days than any application waits, so make_todo notes no reply on none.
+NEVER = 100_000
 
 
 @route("GET", "/api/today")
 def today(request: Request) -> dict:
     """The day's picks, numbered as the report and the -t option of the commands number them."""
-    day = datetime.now().astimezone().date()
-    picks = request.app.store.picks(day)
+    now = datetime.now().astimezone()
+    picks = request.app.store.picks(now.date())
     return {
-        "day": day.isoformat(),
-        "date": f"{day:%A}, {day.day} {day:%B}",
-        "picks": [pick(number, match, day) for number, match in enumerate(picks, start=1)],
+        "day": now.date().isoformat(),
+        "date": f"{now:%A}, {now.day} {now:%B}",
+        "picks": [pick(number, match, now.date()) for number, match in enumerate(picks, start=1)],
+        "todo": todo(request.app, picks, now),
     }
 
 
@@ -37,3 +43,12 @@ def pick(number: int, match: Match, day: date) -> dict:
         "url": web_link(job.url),
         "reasons": match.reasons,
     }
+
+
+def todo(app: App, picks: list[Match], now: datetime) -> list[str]:
+    """What to apply to, who to ask and what to follow up on today, as the daily report says it."""
+    # make_todo also notes no reply on applications that waited too long, but showing a screen must change
+    # nothing. hirejutsu run and followups note them.
+    settings = {**app.config.section("followups", followups.FOLLOWUPS_DEFAULTS), "no_reply_days": NEVER}
+    network = referrals.load_network(app.config, strict=False)
+    return followups.today_lines(followups.make_todo(app.store, picks, network, settings, now))
