@@ -6,12 +6,15 @@ in the tests.
 """
 
 import re
+from datetime import date
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from .applicant import Applicant
 from .companies import GREENHOUSE_HOSTS
+from .config import Config
 from .forms import ANSWERABLE, UPLOADS, Field, Report, Want, answer_key, fill_values, find, words
+from .tailor import FOLDER, _file_name
 from .workday import job_page
 
 NAMES = {"greenhouse": "Greenhouse", "lever": "Lever", "ashby": "Ashby", "workday": "Workday"}
@@ -74,6 +77,25 @@ def form_page(link: str, system: str) -> str:
 def after(path: list[str], name: str) -> str:
     """The path segment that follows name, as in /acme/jobs/{id}."""
     return path[path.index(name) + 1] if name in path[:-1] else ""
+
+
+def tailored(config: Config, details: Applicant, company: str) -> tuple[Path | None, Path | None]:
+    """The newest resume hirejutsu tailor wrote for a company and the cover note written with it, or None."""
+    # Tailor names them like Asha_Rao_Resume_Acme_2026-11-12_2, with a number for a second run on a day.
+    today = date.today()
+    resume = _file_name(details, "Resume", company, today).removesuffix(today.isoformat())
+    note = _file_name(details, "Cover_Note", company, today).removesuffix(today.isoformat())
+    written = re.compile(re.escape(resume) + r"(\d{4}-\d{2}-\d{2})(?:_(\d+))?")
+    found = {}
+    for path in (config.home / FOLDER).glob("*.docx"):
+        parts = written.fullmatch(path.stem)
+        if parts:
+            found[(parts[1], int(parts[2] or 1))] = path
+    if not found:
+        return None, None
+    newest = found[max(found)]
+    letter = newest.with_name(note + newest.stem[len(resume):] + ".docx")
+    return newest, letter if letter.exists() else None
 
 
 def fill_form(
