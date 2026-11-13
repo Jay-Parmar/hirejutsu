@@ -1,0 +1,141 @@
+"""What the People screen gets for referrals: who you know at the day's picks, with a message to each."""
+
+from datetime import datetime, timezone
+
+import pytest
+from fakes import fixture
+
+from hirejutsu.models import Job, Match
+from hirejutsu.store import Store
+from uiclient import AppClient
+
+RAZORPAY = Job("greenhouse", "1", "Backend Engineer", "Razorpay Software Private Limited",
+               "https://razorpay.com/jobs/1")
+INITECH = Job("lever", "2", "Platform Engineer", "Initech", "https://jobs.lever.co/initech/2")
+PRIYA = (
+    "Hi Priya,\n\nI hope you are doing well.\n"
+    "I would like to apply for the Backend Engineer role at Razorpay Software Private Limited "
+    "(https://razorpay.com/jobs/1).\n"
+    "I have 6 years of experience, much of it with Python, which the role asks for.\n"
+    "Would you be open to referring me? I would be happy to send you my resume.\n\nThanks,\nAsha Rao"
+)
+
+
+@pytest.fixture
+def home(tmp_path):
+    """Two picks, at Razorpay, where Priya Sharma is a connection, and at Initech, where you know nobody."""
+    (tmp_path / "resume.txt").write_text("Backend Engineer, Acme, 2018 - 2024\nPython developer", encoding="utf-8")
+    (tmp_path / "config.yaml").write_text("resume: resume.txt\n", encoding="utf-8")
+    (tmp_path / "applicant.yaml").write_text("first_name: Asha\nlast_name: Rao\n", encoding="utf-8")
+    (tmp_path / "Connections.csv").write_text(fixture("linkedin_connections.csv"), encoding="utf-8")
+    with Store(tmp_path / "hirejutsu.db") as store:
+        store.upsert_jobs([RAZORPAY, INITECH], datetime.now(timezone.utc))
+        store.record_picks(datetime.now().astimezone().date(),
+                           [Match(job, 0.5, ["Skills: Python (1 of 3)"]) for job in store.find_jobs()])
+    return tmp_path
+
+
+@pytest.fixture
+def client(home):
+    with AppClient(home) as client:
+        yield client
+
+
+def test_referrals_has_each_pick_with_a_message_to_everyone_you_know_there(client):
+    data = client.get("/api/referrals")
+    day = datetime.now().astimezone()
+    assert (data["date"], data["count"], data["unsigned"]) == (f"{day:%A}, {day.day} {day:%B}", "1 person to ask",
+                                                               False)
+    first, second = data["picks"]
+    assert first == {
+        "number": 1, "id": 1, "title": "Backend Engineer", "company": "Razorpay Software Private Limited",
+        "url": "https://razorpay.com/jobs/1", "source": "Greenhouse career pages", "asked": [],
+        "asks": [{
+            "name": "Priya Sharma", "position": "SDE 2", "how": "LinkedIn connection",
+            "link": "https://www.linkedin.com/in/priya-sharma-1a2b3c", "email": "",
+            "subject": "Referral for the Backend Engineer role at Razorpay Software Private Limited", "text": PRIYA,
+        }],
+    }
+    assert (second["number"], second["company"], second["asks"], second["asked"]) == (2, "Initech", [], [])
+
+
+def test_referrals_counts_your_connections(client):
+    assert client.get("/api/referrals")["connections"] == {"count": 3, "how": ""}
+
+
+def test_without_connections_it_says_how_to_get_them(home):
+    (home / "Connections.csv").unlink()
+    (home / "people.yaml").write_text("- {name: Rahul Verma, company: Initech, how: worked together}\n",
+                                      encoding="utf-8")
+    with AppClient(home) as client:
+        data = client.get("/api/referrals")
+    assert data["connections"] == {"count": 0, "how": (
+        "On LinkedIn open Settings > Data privacy > Get a copy of your data and ask for Connections. When the email "
+        f"comes, download the archive and copy Connections.csv from it to {home / 'Connections.csv'}."
+    )}
+    assert [[ask["name"] for ask in pick["asks"]] for pick in data["picks"]] == [[], ["Rahul Verma"]]
+    assert data["picks"][1]["asks"][0]["how"] == "worked together"
+
+
+def test_someone_you_asked_is_not_drafted_again_for_the_job(home):
+    with Store(home / "hirejutsu.db") as store:
+        store.add_note(1, "Asked Priya Sharma for a referral")
+    with AppClient(home) as client:
+        data = client.get("/api/referrals")
+    assert (data["picks"][0]["asks"], data["picks"][0]["asked"]) == ([], ["Priya Sharma"])
+    assert data["count"] == "Nobody to ask yet"
+
+
+def test_referrals_says_when_your_name_is_missing_from_the_messages(home):
+    (home / "applicant.yaml").unlink()
+    with AppClient(home) as client:
+        data = client.get("/api/referrals")
+    assert data["unsigned"] is True
+    assert data["picks"][0]["asks"][0]["text"].endswith("\n\nThanks,")
+
+
+def test_a_day_without_picks_needs_no_resume(home):
+    (home / "resume.txt").unlink()
+    with Store(home / "hirejutsu.db") as store, store.conn:
+        store.conn.execute("DELETE FROM picks")
+    with AppClient(home) as client:
+        data = client.get("/api/referrals")
+    assert (data["picks"], data["count"]) == ([], "Nobody to ask yet")
+
+
+def test_a_mistake_in_people_yaml_says_what_is_wrong(home):
+    (home / "people.yaml").write_text("- {name: Anita Rao}\n", encoding="utf-8")
+    with AppClient(home) as client:
+        response = client.send("GET", "/api/referrals")
+    assert (response.status, response.json) == (
+        400, {"error": f"Each person in {home / 'people.yaml'} needs a name and company"})
+
+
+def search_with_tavily(home, schools: bool = True):
+    (home / "config.yaml").write_text("resume: resume.txt\nreferrals:\n  search: tavily\n", encoding="utf-8")
+    if schools:
+        with (home / "applicant.yaml").open("a", encoding="utf-8") as file:
+            file.write("education:\n  - {school: Rungta College of Engineering and Technology}\n")
+
+
+def search(home) -> dict:
+    with AppClient(home) as client:
+        return client.get("/api/referrals")["search"]
+
+
+def test_the_alumni_search_is_ready_with_its_key_and_your_schools(home, monkeypatch):
+    monkeypatch.setenv("TAVILY_API_KEY", "tvly-test")
+    search_with_tavily(home)
+    assert search(home) == {"ready": True, "note": (
+        "Looks for people who went to your school or worked where you did, at up to 5 of the companies. Each takes "
+        "a Tavily search.")}
+
+
+def test_the_alumni_search_says_why_it_cannot_run(home, monkeypatch):
+    monkeypatch.delenv("TAVILY_API_KEY", raising=False)
+    search_with_tavily(home, schools=False)
+    assert search(home) == {"ready": False, "note": (
+        "referrals.search is tavily, but TAVILY_API_KEY is not set, so there is no search for alumni.")}
+    monkeypatch.setenv("TAVILY_API_KEY", "tvly-test")
+    assert search(home) == {"ready": False, "note": (
+        "Add your schools and past jobs in Your details for the alumni search.")}
