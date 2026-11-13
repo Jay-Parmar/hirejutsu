@@ -218,6 +218,50 @@ def test_a_cover_letter_forms_cannot_read_is_not_pasted_in_another_box(tmp_path)
     assert [item.value for item in page.fields()] == ["", ""]
 
 
+ANSWERS = {
+    "notice_period": "30 days", "needs_sponsorship": "No", "authorized_to_work": "Yes", "expected_salary": "18 LPA",
+    "willing_to_relocate": "Yes", "how_did_you_hear": "LinkedIn",
+}
+YES_NO = ("Yes", "No")
+
+
+def test_questions_get_the_answer_their_text_asks_for():
+    page = FakePage([
+        Field(1, ("question_1",), "Do you require visa sponsorship?", "select", options=YES_NO),
+        Field(2, ("cards[a][field0]",), "Are you legally authorized to work in India?", "radio", options=("yes", "no")),
+        Field(3, ("c1a6b2c1",), "Are you open to relocating to New York City for this hybrid role?", "radio",
+              options=("Yes, I am open to relocation", "No, I am not interested in relocation")),
+        Field(4, ("question_4",), "What is your notice period?"),
+        Field(5, ("question_5",), "What are your salary expectations?", "textarea"),
+        Field(6, ("question_6",), "How did you hear about this job?", "select", options=("Referral", "LinkedIn")),
+        Field(7, ("question_7",), "Why Acme?", "textarea", required=True),
+    ])
+    report = fill_form(page, "greenhouse", replace(DETAILS, answers=ANSWERS))
+    assert [item.value for item in page.fields()] == [
+        "No", "yes", "Yes, I am open to relocation", "30 days", "18 LPA", "LinkedIn", "",
+    ]
+    assert [item.label for item in report.left] == ["Why Acme?"]
+
+
+def test_a_question_that_fits_two_answers_is_left():
+    question = "Are you authorized to work in the US without needing sponsorship?"
+    page = FakePage([Field(1, ("q",), question, "select", options=YES_NO)])
+    fill_form(page, "greenhouse", replace(DETAILS, answers=ANSWERS))
+    assert page.value(1) == ""
+
+
+def test_nothing_that_asks_you_to_agree_is_answered():
+    agree = "I understand and agree to the terms of the Agreement to Arbitrate set forth above."
+    page = FakePage([
+        Field(1, ("q1",), "Agreement to Arbitrate", "select", required=True, options=(agree,)),
+        Field(2, ("q2",), "I agree to relocate if the role needs it", "select", options=YES_NO),
+        Field(3, ("q3",), "Yes, I am open to relocation", "checkbox"),
+    ])
+    report = fill_form(page, "greenhouse", replace(DETAILS, answers=ANSWERS))
+    assert [item.value for item in page.fields()] == ["", "", ""]
+    assert [item.label for item in report.left] == ["Agreement to Arbitrate", "I agree to relocate if the role needs it"]
+
+
 def test_without_a_current_job_the_company_is_left():
     page = FakePage(current_job())
     fill_form(page, "lever", replace(DETAILS, work=[Position("Developer", "Globex", "Mumbai", "2018-07", "2021-03")]))

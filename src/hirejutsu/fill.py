@@ -5,12 +5,13 @@ small page object, so it runs the same against the browser (see browser.py) and 
 in the tests.
 """
 
+import re
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from .applicant import Applicant
 from .companies import GREENHOUSE_HOSTS
-from .forms import UPLOADS, Field, Report, Want, fill_values, find
+from .forms import ANSWERABLE, UPLOADS, Field, Report, Want, answer_key, fill_values, find
 from .workday import job_page
 
 NAMES = {"greenhouse": "Greenhouse", "lever": "Lever", "ashby": "Ashby", "workday": "Workday"}
@@ -79,6 +80,7 @@ def fill_form(
     fill_values(page, contact(details, page.fields()), report)
     fill_values(page, current_job(details), report)
     fill_values(page, links(details.links), report)
+    fill_questions(page, details.answers, report)
     # A check box left empty is an answer too, unless the form needs it ticked.
     report.left = [item for item in page.fields() if not item.value and (item.required or item.kind != "checkbox")]
     return report
@@ -138,3 +140,12 @@ def links(urls: dict) -> list[Want]:
         Want(urls.get("github", ""), ("urls[GitHub]",), r"github"),
         Want(site, ("urls[Portfolio]",), r"(personal )?(website|portfolio)"),
     ]
+
+
+def fill_questions(page, answers: dict, report: Report) -> None:
+    """Answer each question whose text asks for one of your answers."""
+    for question in page.fields():
+        key = answer_key(question.label)
+        answer = answers.get(key, "") if key else ""
+        if answer and question.kind in ANSWERABLE:
+            fill_values(page, [Want(answer, question.ids, re.escape(question.label) + "$")], report)
