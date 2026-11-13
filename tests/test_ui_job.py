@@ -135,6 +135,42 @@ def test_a_job_has_how_your_resume_fits_it_as_fit_shows_it(scored):
     assert data["title"] == "Title: close to your target titles (Backend Engineer)"
 
 
+def history(home, job_id: int) -> list[tuple[str | None, str]]:
+    with Store(home / "hirejutsu.db") as store:
+        return [(status, note) for status, _, note in store.history(job_id)]
+
+
+def test_a_status_change_is_saved(home, client):
+    assert client.post("/api/jobs/2/status", {"status": "saved"}) == {"id": 2, "status": "saved"}
+    assert client.post("/api/jobs/2/status", {"status": "applied"}) == {"id": 2, "status": "applied"}
+    assert history(home, 2) == [("saved", ""), ("applied", "")]
+
+
+def test_a_skip_keeps_its_reason_as_a_note_as_skip_reason_does(home, client):
+    client.post("/api/jobs/2/status", {"status": "skipped", "reason": "  too senior "})
+    assert history(home, 2) == [("skipped", ""), (None, "Skipped: too senior")]
+
+
+def test_a_skip_without_a_reason_has_no_note(home, client):
+    client.post("/api/jobs/2/status", {"status": "skipped", "reason": " "})
+    client.post("/api/jobs/2/status", {"status": "applied", "reason": "only skips have reasons"})
+    assert history(home, 2) == [("skipped", ""), ("applied", "")]
+
+
+def test_an_unknown_status_is_refused(home, client):
+    response = client.send("POST", "/api/jobs/2/status", {"status": "hired"})
+    assert (response.status, response.json["error"]) == (400, "Unknown status 'hired'. Use one of: new, saved, "
+                                                              "applied, interview, offer, rejected, skipped")
+    assert client.send("POST", "/api/jobs/99/status", {"status": "saved"}).status == 404
+    assert history(home, 2) == []
+
+
+def test_a_status_change_needs_the_app(home, client):
+    response = client.send("POST", "/api/jobs/2/status", {"status": "applied"}, X_Hirejutsu_Token=None)
+    assert response.status == 403
+    assert history(home, 2) == []
+
+
 def test_a_job_is_not_scored_without_a_resume(client):
     response = client.send("GET", "/api/jobs/1/match")
     assert response.status == 400

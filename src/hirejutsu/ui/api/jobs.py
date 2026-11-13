@@ -3,7 +3,7 @@
 from datetime import datetime
 
 from ...commands.fit import resume_line, title_line, years_line
-from ...commands.track import TRACKED, changed_at, local, place, tracked_jobs
+from ...commands.track import TRACKED, changed_at, local, note_reason, place, tracked_jobs
 from ...daily import candidates, ranking_settings
 from ...fit import OTHER, fits, resume_texts
 from ...models import Job
@@ -86,6 +86,17 @@ def match(request: Request) -> dict:
         "years": years_line(job, profile.years),
         "title": title_line(result.parts["title"], profile.titles),
     }
+
+
+@route("POST", "/api/jobs/<int:id>/status")
+def set_status(request: Request) -> dict:
+    """Mark a job. A skip can come with a reason, kept as a note the way skip --reason keeps it."""
+    job = find(request)
+    status = request.text("status")
+    request.app.store.set_status(job.id, status)
+    if status == "skipped":
+        note_reason(request.app.store, job.id, request.text("reason"))
+    return {"id": job.id, "status": status}
 
 
 def find(request: Request) -> Job:
