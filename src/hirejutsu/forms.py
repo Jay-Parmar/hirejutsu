@@ -64,6 +64,8 @@ class Want:
     label: str = ""
     section: str = ""
     entry: int = 0
+    # The kinds of field it can go in, like ("file",) for a resume. Empty means any.
+    kinds: tuple = ()
 
 
 @dataclass
@@ -105,7 +107,11 @@ def dump_fields(page, name: str, step: str, url: str, folder: Path) -> Path:
 
 def find(fields: list[Field], want: Want) -> Field | None:
     """The field a value goes in, found by its ids first and by its label after that."""
-    here = [item for item in fields if item.entry == want.entry and re.search(want.section, item.section, re.IGNORECASE)]
+    here = [
+        item for item in fields
+        if item.entry == want.entry and re.search(want.section, item.section, re.IGNORECASE)
+        and (not want.kinds or item.kind in want.kinds)
+    ]
     by_id = next((item for item in here if set(item.ids) & set(want.ids)), None)
     if by_id or not want.label:
         return by_id

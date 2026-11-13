@@ -161,6 +161,26 @@ def test_any_other_link_is_your_website():
     assert page.value(1) == "https://asha.blog"
 
 
+def test_the_resume_goes_first_as_lever_fills_empty_fields_from_it(tmp_path):
+    resume = tmp_path / "resume.pdf"
+    page = FakePage([*lever(), Field(4, ("resume-upload-input", "resume"), "Resume/CV", "file", required=True)])
+    report = fill_form(page, "lever", DETAILS, resume=resume)
+    assert page.filled[0] == ("Resume/CV", str(resume))
+    assert ("Resume/CV", "resume.pdf") in report.filled
+
+
+def test_only_a_box_for_files_gets_the_resume(tmp_path):
+    page = FakePage([Field(1, ("b1",), "Resume link"), Field(2, ("c2",), "Resume", "file")])
+    fill_form(page, "ashby", DETAILS, resume=tmp_path / "resume.docx")
+    assert [item.value for item in page.fields()] == ["", str(tmp_path / "resume.docx")]
+
+
+def test_a_resume_forms_cannot_read_is_left_for_you(tmp_path):
+    page = FakePage([Field(1, ("resume",), "Resume/CV", "file")])
+    fill_form(page, "greenhouse", DETAILS, resume=tmp_path / "resume.md")
+    assert page.value(1) == ""
+
+
 def test_without_a_current_job_the_company_is_left():
     page = FakePage(current_job())
     fill_form(page, "lever", replace(DETAILS, work=[Position("Developer", "Globex", "Mumbai", "2018-07", "2021-03")]))

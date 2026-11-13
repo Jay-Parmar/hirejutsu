@@ -5,11 +5,12 @@ small page object, so it runs the same against the browser (see browser.py) and 
 in the tests.
 """
 
+from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from .applicant import Applicant
 from .companies import GREENHOUSE_HOSTS
-from .forms import Field, Report, Want, fill_values, find
+from .forms import UPLOADS, Field, Report, Want, fill_values, find
 from .workday import job_page
 
 NAMES = {"greenhouse": "Greenhouse", "lever": "Lever", "ashby": "Ashby", "workday": "Workday"}
@@ -58,9 +59,12 @@ def after(path: list[str], name: str) -> str:
     return path[path.index(name) + 1] if name in path[:-1] else ""
 
 
-def fill_form(page, system: str, details: Applicant) -> Report:
+def fill_form(page, system: str, details: Applicant, resume: Path | None = None) -> Report:
     """Fill the empty fields hirejutsu knows on a Greenhouse, Lever or Ashby form."""
     report = Report(f"{NAMES[system]} form")
+    # The resume goes first, as Lever reads it and fills in the fields that are still empty.
+    upload = str(resume) if resume and resume.suffix.lower() in UPLOADS else ""
+    fill_values(page, [Want(upload, ("resume", "_systemfield_resume"), r"resume|cv", kinds=("file",))], report)
     fill_values(page, contact(details, page.fields()), report)
     fill_values(page, current_job(details), report)
     fill_values(page, links(details.links), report)
