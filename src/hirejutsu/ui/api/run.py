@@ -15,7 +15,7 @@ from ...daily import pick_today
 from ...direct import add_companies
 from ...followups import count
 from ...models import Job
-from ...notify import SENDERS, channel_settings, picks_message, send_all
+from ...notify import SENDERS, alert_message, channel_settings, picks_message, send_all
 from ...pipeline import FetchResult, fetch_all
 from ...report import report_settings, save_reports, source_label, write_reports
 from ...resume import load_profile
@@ -75,11 +75,13 @@ def run(app: App, task: Task, fetching: bool, notify: bool) -> dict:
 
 @route("POST", "/api/watch")
 def watch_now(request: Request) -> dict:
-    """Start what hirejutsu watch does: check the company career pages for new matches."""
-    return {"task": request.server.tasks.start("Check for new jobs", watch).view()}
+    """Start what hirejutsu watch does. With notify false the new matches are sent nowhere."""
+    notify = flag(request, "notify")
+    task = request.server.tasks.start("Check for new jobs", lambda app, task: watch(app, task, notify))
+    return {"task": task.view()}
 
 
-def watch(app: App, task: Task) -> dict:
+def watch(app: App, task: Task, notify: bool) -> dict:
     """hirejutsu watch, with a line for each step and what it came to as data."""
     now = datetime.now().astimezone()
     profile = load_profile(app.config)
@@ -97,9 +99,14 @@ def watch(app: App, task: Task) -> dict:
     first = len(day) - len(matches) + 1
     task.say("Writing the reports")
     files = save_reports(day, app.config, now.date(), formats, todays_part(app, now.date()))
+    sent = []
+    if notify and channels_on(app.config):
+        task.say("Sending the new matches")
+        sent = send_all(app.config, app.client, alert_message(matches, now))
     numbers = f"#{first}" if first == len(day) else f"#{first} to #{len(day)}"
     picks = [pick(number, match, now.date()) for number, match in enumerate(day[first - 1:], start=first)]
-    return outcome(f"Added to today's picks as {numbers}.", picks=picks, files=[str(path) for path in files], **seen)
+    return outcome(f"Added to today's picks as {numbers}.", picks=picks, files=[str(path) for path in files],
+                   sent=sent_to(sent), **seen)
 
 
 def outcome(summary: str, **parts) -> dict:

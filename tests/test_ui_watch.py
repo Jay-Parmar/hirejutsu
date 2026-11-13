@@ -5,7 +5,7 @@ from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
-from hirejutsu import sources
+from hirejutsu import http, sources
 from hirejutsu.models import Job
 from hirejutsu.sources import Source
 from hirejutsu.ui import api
@@ -127,3 +127,36 @@ def test_a_check_adds_new_matches_to_todays_picks(client, home):
     assert str(report) in result["files"]
     assert "## 4. Backend Engineer at Delta" in report.read_text(encoding="utf-8")
     assert task["lines"][-2:] == ["Looking for new matches", "Writing the reports"]
+
+
+@pytest.fixture
+def posts(home, monkeypatch):
+    """Discord turned on, and what the HTTP client would post to it, kept instead of sent."""
+    sent = []
+
+    def keep(self, url, json=None, data=None, headers=None):
+        sent.append(json["content"])
+        return ""
+
+    monkeypatch.setattr(http.Client, "post", keep)
+    monkeypatch.setenv("HIREJUTSU_DISCORD_WEBHOOK", "https://discord.com/api/webhooks/1/abc")
+    with (home / "config.yaml").open("a", encoding="utf-8") as config:
+        config.write("notify:\n  discord:\n    enabled: true\n")
+    return sent
+
+
+def test_a_check_sends_the_new_matches(client, posts):
+    post("Acme", 3)
+    post("Beta", 2)
+    morning(client)
+    post("Gamma", 5)
+    task = started(client, "/api/watch")
+    assert task["result"]["sent"] == [{"channel": "Discord", "error": ""}]
+    assert len(posts) == 1 and posts[0].startswith("hirejutsu: new match\n\nNew match: Backend Engineer at Gamma")
+    assert task["lines"][-1] == "Sending the new matches"
+
+
+def test_a_check_sends_nothing_when_asked_not_to(client, posts):
+    post("Gamma", 5)
+    result = started(client, "/api/watch", {"notify": False})["result"]
+    assert (result["summary"], result["sent"], posts) == ("Added to today's picks as #1.", [], [])
