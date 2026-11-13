@@ -7,7 +7,10 @@ from hirejutsu.commands import report as report_command
 from hirejutsu.models import Job, Match
 from hirejutsu.store import Store
 
-RESUME = "Asha Rao\nBackend Engineer, Globex, 2019 - 2025\n- Built payment APIs in Python on AWS\nSkills: Python, PostgreSQL\n"
+RESUME = (
+    "Asha Rao\nBackend Engineer, Globex, 2019 - 2025\n- Built payment APIs in Python on AWS\n"
+    "Skills: Python, PostgreSQL\n"
+)
 DESCRIPTION = (
     "We build payment services at scale.\nRequirements:\n- 5+ years with Python and Kubernetes\n- PostgreSQL\n"
     "Nice to have:\n- Rust\n"
