@@ -3,6 +3,7 @@
 import { get, post } from "./api.js";
 import { ask, empty, fill, h, status, toast } from "./parts.js";
 import { route, start, stop } from "./router.js";
+import * as companies from "./screens/companies.js";
 import * as details from "./screens/details.js";
 import * as followups from "./screens/followups.js";
 import * as health from "./screens/health.js";
@@ -25,6 +26,7 @@ const SCREENS = [
   ["/followups", followups, "Follow-ups"],
   ["/run", run, "Run"],
   ["/schedule", schedule, "Schedule"],
+  ["/companies", companies, "Companies"],
   ["/settings", settings, "Settings"],
   ["/details", details, "Your details"],
   ["/health", health, "Health"],
