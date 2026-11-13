@@ -19,6 +19,8 @@ TIMEOUT = 5000
 PAGE_TIMEOUT = 60000
 # Seconds the options of a dropdown may take to show. A slow page or a busy PC can need a few.
 OPTIONS_WAIT = 5
+# Seconds Lever may take to read an uploaded resume.
+READ_WAIT = 30
 
 
 def playwright():
@@ -266,9 +268,15 @@ class FormPage(Tab):
         if field.kind in ("radio", "checkbox", "checkboxes"):
             return bool(self.call(lambda tab: self.click_choice(field, value)))
         control = self.frame.locator(f'[data-hirejutsu-control="{field.ref}"]')
-        fillers = {"text": self.type_text, "textarea": self.type_text, "select": self.choose}
+        fillers = {"text": self.type_text, "textarea": self.type_text, "select": self.choose, "file": self.upload}
         filler = fillers.get(field.kind)
         return bool(filler and self.call(lambda tab: filler(control, field, value)))
+
+    def upload(self, control, field: Field, value: str) -> bool:
+        control.set_input_files(value)
+        # Lever reads a resume and then fills in every field not yet touched, so the rest waits for it.
+        self.until(lambda: not self.run("busy"), READ_WAIT)
+        return True
 
     def type_text(self, control, field: Field, value: str) -> bool:
         control.fill(value)

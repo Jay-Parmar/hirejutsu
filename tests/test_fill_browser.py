@@ -226,6 +226,61 @@ def test_a_place_lever_does_not_find_is_left_empty(window, monkeypatch):
     assert by_label(page)["Current location"].value == ""
 
 
+def files(folder) -> tuple[Path, Path]:
+    """A resume and a cover letter to upload."""
+    resume, letter = folder / "resume.pdf", folder / "Asha_Rao_Cover_Note_Acme_2026-11-12.docx"
+    resume.write_bytes(b"%PDF-1.4\n%%EOF\n")
+    letter.write_bytes(b"PK")
+    return resume, letter
+
+
+def test_a_lever_form_is_filled_once_lever_has_read_the_resume(window, tmp_path):
+    resume, letter = files(tmp_path)
+    page = open_page(window, "lever.html")
+    report = fill_form(page, "lever", DETAILS, resume=resume, cover_letter=letter, cover_text="Dear Hiring Manager")
+    assert {field.label: field.value for field in page.fields()} == {
+        "Resume/CV": "resume.pdf", "Full name": "Asha R. Rao", "Pronouns": "", "Email": "asha@example.com",
+        "Phone": "+91 9876543210", "Current location": "Pune, Maharashtra, India", "Current company": "Acme",
+        "LinkedIn URL": "https://www.linkedin.com/in/asha", "Twitter URL": "", "GitHub URL": "https://github.com/asha",
+        "Portfolio URL": "https://asha.dev", "Other website": "", "Please Upload a Cover Letter": letter.name,
+        "Please tell us what interested you to apply to Acme": "",
+        "Are you legally authorized to work in India?": "yes", "What is your notice period?": "30 days",
+        "If you answered no above, which country are you a citizen of?": "",
+        "Add a cover letter or anything else you want to share.": "", "Gender": "Female",
+        "Race": "Asian (Not Hispanic or Latino)", "Veteran status": "",
+        "I agree that Acme may keep my data for future job openings": "",
+    }
+    assert report.filled[:2] == [("Resume/CV", "resume.pdf"), ("Please Upload a Cover Letter", letter.name)]
+    # Lever filled in the name it read in the resume, so it is kept.
+    assert "Full name" not in [label for label, _ in report.filled]
+    assert [field.label for field in report.left] == [
+        "Pronouns", "Twitter URL", "Other website", "Please tell us what interested you to apply to Acme",
+        "If you answered no above, which country are you a citizen of?",
+        "Add a cover letter or anything else you want to share.", "Veteran status",
+        "I agree that Acme may keep my data for future job openings",
+    ]
+
+
+def test_the_resume_and_cover_letter_are_uploaded_on_greenhouse(window, tmp_path):
+    resume, letter = files(tmp_path)
+    page = open_page(window, "greenhouse.html")
+    report = fill_form(page, "greenhouse", Applicant(), resume=resume, cover_letter=letter)
+    assert report.filled == [("Resume/CV", "resume.pdf"), ("Cover Letter", letter.name)]
+    fields = by_label(page)
+    assert (fields["Resume/CV"].value, fields["Cover Letter"].value) == ("resume.pdf", letter.name)
+
+
+def test_ashby_gets_the_resume_in_its_own_box_and_the_cover_letter_as_text(window, tmp_path):
+    resume, letter = files(tmp_path)
+    note = "Dear Hiring Manager,\n\nI would like to apply for the Backend Engineer role at Acme."
+    page = open_page(window, "ashby.html")
+    fill_form(page, "ashby", Applicant(), resume=resume, cover_letter=letter, cover_text=note)
+    fields = by_label(page)
+    assert (fields["Resume"].value, fields["Additional Information"].value) == ("resume.pdf", note)
+    autofill = "document.querySelector('.ashby-application-form-autofill-input-root input').files.length"
+    assert window.tab.evaluate(autofill) == 0
+
+
 def test_nothing_is_agreed_to_and_nothing_is_sent(window):
     page = open_page(window, "lever.html")
     fill_form(page, "lever", DETAILS)

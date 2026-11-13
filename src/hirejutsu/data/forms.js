@@ -23,6 +23,8 @@
   const OPTIONS = '[role="option"], .select__option, .dropdown-location';
   // Widgets of their own inside a box, like the country list of Greenhouse's phone number.
   const OTHER = '.iti__dropdown-content';
+  // Lever shows this while it reads an uploaded resume to fill in the form.
+  const BUSY = '.resume-upload-working';
   // A file name a box shows once a file is uploaded.
   const FILE_NAME = /[^\s/\\:]+\.(pdf|docx?|txt|rtf|odt)\b/i;
 
@@ -168,6 +170,8 @@
     });
   }
 
-  const actions = { fields, options, choices: choicesOf };
+  const busy = () => [...document.querySelectorAll(BUSY)].some(shown);
+
+  const actions = { fields, options, choices: choicesOf, busy };
   return actions[action](argument);
 }

@@ -56,7 +56,7 @@
 
   // Lever reads an uploaded resume and then fills in every field you have not touched, with nothing
   // when the resume does not have it.
-  const PARSED = { name: 'Asha Rao', email: 'asha@example.com' };
+  const PARSED = { name: 'Asha R. Rao', email: 'asha@example.com' };
   const READ = ['name', 'email', 'phone', 'org', 'location'];
 
   function readResume(input) {
