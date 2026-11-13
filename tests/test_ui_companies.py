@@ -1,16 +1,44 @@
 """What the Companies screen gets: the career pages hirejutsu reads, and adding, checking and starring them."""
 
+import time
+
 import pytest
 import yaml
+from fakes import FakeClient, fixture
 
+from hirejutsu.app import App
 from hirejutsu.companies import read_starred
 from uiclient import AppClient
+
+LEVER = "https://jobs.lever.co/v0/postings"
+GREENHOUSE = "https://boards-api.greenhouse.io/v1/boards"
+
+
+@pytest.fixture(autouse=True)
+def sites(monkeypatch):
+    """What the job boards answer the tasks, from a dict, so no test reaches a real site."""
+    fake = FakeClient()
+    monkeypatch.setattr(App, "client", property(lambda app: fake))
+    return fake
 
 
 @pytest.fixture
 def client(tmp_path):
     with AppClient(tmp_path) as client:
         yield client
+        # No task may outlive the fake sites.
+        finish(client)
+
+
+def finish(client) -> dict:
+    """The last task as the app sees it, once it has finished."""
+    deadline = time.monotonic() + 10
+    while True:
+        task = client.get("/api/task")["task"]
+        if not task or not task["running"]:
+            return task
+        assert time.monotonic() < deadline, f"{task['name']} did not finish"
+        time.sleep(0.02)
 
 
 def own_companies_only(home, text):
@@ -133,3 +161,42 @@ def test_only_companies_in_the_list_can_be_removed(client, tmp_path):
         response = client.send("POST", "/api/companies/remove", {"keys": keys})
         assert (response.status, response.json) == (400, {"error": "keys must be a list of companies, like lever:acme"})
     assert not (tmp_path / "companies.yaml").exists()
+
+
+def test_add_a_company_from_a_job_link_in_the_background(client, tmp_path, sites):
+    sites.routes[f"{LEVER}/zoox"] = fixture("lever.json")
+    link = "https://jobs.lever.co/zoox/e8a190f0-7a89-4c11-a6a0-452ff6234749"
+    started = client.post("/api/companies/add", {"link": link, "name": " Zoox "})["task"]
+    assert (started["name"], started["running"]) == ("Add a company", True)
+    task = finish(client)
+    assert (task["error"], task["lines"]) == ("", ["Checking lever:zoox"])
+    assert task["result"] == {"summary": "Added Zoox (lever:zoox) with 3 open jobs."}
+    assert user_file(tmp_path) == {"lever": {"zoox": "Zoox"}}
+    assert "lever:zoox" in listed(client)
+
+
+def test_a_company_added_without_a_name_gets_the_one_its_board_gives(client, tmp_path, sites):
+    sites.routes[f"{GREENHOUSE}/acme/jobs"] = fixture("greenhouse_jobs.json")
+    client.post("/api/companies/add", {"link": "greenhouse:acme"})
+    assert finish(client)["result"]["summary"] == "Added Stripe (greenhouse:acme) with 3 open jobs."
+    assert user_file(tmp_path)["greenhouse"] == {"acme": "Stripe"}
+
+
+def test_a_board_that_lists_no_jobs_is_not_added(client, tmp_path, sites):
+    client.post("/api/companies/add", {"link": "https://jobs.lever.co/nobody"})
+    task = finish(client)
+    assert task["error"].startswith("lever:nobody is not a live job board: 404 Client Error")
+    assert task["result"] is None
+    assert not (tmp_path / "companies.yaml").exists()
+    assert [url for _, url, _, _ in sites.calls] == [f"{LEVER}/nobody", "https://jobs.eu.lever.co/v0/postings/nobody"]
+
+
+def test_add_needs_a_link_that_names_a_board(client):
+    response = client.send("POST", "/api/companies/add", {"link": "https://example.com/careers"})
+    assert (response.status, response.json["error"]) == (400, (
+        "Cannot tell the job board from 'https://example.com/careers'. "
+        "Give its careers page URL or ats:board, like greenhouse:stripe."
+    ))
+    response = client.send("POST", "/api/companies/add", {"link": " ", "name": "Acme"})
+    assert (response.status, response.json) == (400, {"error": "Paste the link to its careers page or one of its jobs"})
+    assert client.get("/api/task") == {"task": None}

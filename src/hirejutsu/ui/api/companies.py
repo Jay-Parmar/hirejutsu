@@ -1,12 +1,21 @@
 """Companies: the career pages hirejutsu reads, as hirejutsu companies lists, adds, checks and stars them."""
 
 from ...alerts import is_starred
+from ...app import App
+from ...commands.companies import board_from, board_state, plain_name, source_for
 from ...companies import (
-    ATSES, Company, drop_companies, load_companies, read_starred, read_user, star_company, unstar_company,
+    ATSES, Company, drop_companies, load_companies, read_starred, read_user, save_companies, star_company,
+    unstar_company,
 )
 from ...direct import careers_page
+from ...errors import HirejutsuError
+from ...followups import count
 from ...report import source_label, web_link
 from ..routes import ApiError, NotFound, Request, route
+from ..tasks import Task
+
+# The tasks of the Companies screen, which reach the sites of the boards.
+ADD = "Add a company"
 
 
 @route("GET", "/api/companies")
@@ -88,3 +97,27 @@ def remove(request: Request) -> dict:
     if len(found) == 1:
         return {"message": f"Removed {found[0].name} ({found[0].key}). It is listed under removed in {path.name}."}
     return {"message": f"Stopped fetching {len(found)} boards. They are listed under removed in {path.name}."}
+
+
+@route("POST", "/api/companies/add")
+def add(request: Request) -> dict:
+    """Start adding a company from its careers page or a job link, as companies add does. Its board is asked first."""
+    link = request.text("link").strip()
+    if not link:
+        raise ApiError("Paste the link to its careers page or one of its jobs")
+    board = board_from(link)
+    name = request.text("name").strip()
+    task = request.server.tasks.start(ADD, lambda app, task: add_board(app, task, board, name))
+    return {"task": task.view()}
+
+
+def add_board(app: App, task: Task, board: Company, name: str) -> dict:
+    """companies add: the board goes in companies.yaml once it lists jobs, by the name given or else its own."""
+    task.say(f"Checking {board.key}")
+    state, jobs, note = board_state(source_for(app, board.ats), board)
+    if state != "live":
+        problem = "could not be checked" if state == "unknown" else "is not a live job board"
+        raise HirejutsuError(f"{board.key} {problem}: {note}")
+    company = Company(board.ats, board.slug, name or note or plain_name(board))
+    save_companies(app.home, [company])
+    return {"summary": f"Added {company.name} ({company.key}) with {count(jobs, 'open job')}."}
