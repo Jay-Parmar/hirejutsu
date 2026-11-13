@@ -26,6 +26,8 @@ class Task:
 
     id: int
     name: str
+    # The id of the job the task is about, like the one whose form it fills, or None.
+    job: int | None = None
     started: datetime = field(default_factory=lambda: datetime.now().astimezone())
     ended: datetime | None = None
     lines: list[str] = field(default_factory=list)
@@ -53,6 +55,7 @@ class Task:
             return {
                 "id": self.id,
                 "name": self.name,
+                "job": self.job,
                 "running": self.running,
                 "started": f"{self.started:%H:%M}",
                 "ended": f"{self.ended:%H:%M}" if self.ended else "",
@@ -70,12 +73,12 @@ class Tasks:
         self.last: Task | None = None
         self.lock = threading.Lock()
 
-    def start(self, name: str, work: Callable[[App, Task], dict]) -> Task:
+    def start(self, name: str, work: Callable[[App, Task], dict], job: int | None = None) -> Task:
         """Start work(app, task) in a thread of its own. It adds lines with task.say and returns its result."""
         with self.lock:
             if self.last and self.last.running:
                 raise Busy(f"{self.last.name} is still running. Wait for it to finish.")
-            self.last = Task(self.last.id + 1 if self.last else 1, name)
+            self.last = Task(self.last.id + 1 if self.last else 1, name, job)
             task = self.last
         threading.Thread(target=self.run, args=(task, work), daemon=True).start()
         return task

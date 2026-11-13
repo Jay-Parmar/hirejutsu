@@ -39,6 +39,12 @@ def test_a_task_runs_in_the_background_and_keeps_its_lines_and_result(tmp_path):
     assert re.fullmatch(r"\d\d:\d\d", view["started"]) and re.fullmatch(r"\d\d:\d\d", view["ended"])
 
 
+def test_a_task_about_a_job_names_it(tmp_path):
+    tasks = Tasks(tmp_path)
+    assert finished(tasks.start("Run now", lambda app, task: {})).view()["job"] is None
+    assert finished(tasks.start("Fill application", lambda app, task: {}, job=7)).view()["job"] == 7
+
+
 def test_a_task_has_an_app_of_its_own_whose_store_is_closed_after(tmp_path, monkeypatch):
     closed, apps = [], []
     close = Store.close
