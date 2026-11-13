@@ -28,7 +28,7 @@ def test_builtin_list_covers_every_seed_board():
     assert counts == {
         "greenhouse": 168, "lever": 79, "ashby": 105, "smartrecruiters": 36,
         "recruitee": 23, "workable": 27, "workday": 99, "darwinbox": 38, "keka": 18, "zohorecruit": 2,
-        "oracle": 25,
+        "oracle": 34,
     }
     assert Company("greenhouse", "stripe", "Stripe") in builtin()
     assert Company("workday", "nvidia.wd5/NVIDIAExternalCareerSite", "NVIDIA") in builtin()
@@ -59,13 +59,13 @@ def test_load_companies_merges_user_file(tmp_path):
     assert companies["greenhouse:stripe"].name == "Stripe Payments"
     assert companies["workday:bigcorp.wd3/external"].slug == "bigcorp.wd3/External"
     assert "lever:gotogroup" not in companies
-    assert len(companies) == 620 + 2 - 1
+    assert len(companies) == 629 + 2 - 1
 
 
 def test_starter_config_uses_the_builtin_list(tmp_path):
     data = yaml.safe_load(template())
     assert data["companies"] == {"builtin": True}
-    assert len(load_companies(Config(data, tmp_path))) == 620
+    assert len(load_companies(Config(data, tmp_path))) == 629
 
 
 def test_builtin_list_can_be_turned_off(tmp_path):
