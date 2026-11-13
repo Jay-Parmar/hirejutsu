@@ -184,12 +184,19 @@ def test_today_lists_the_picks_with_their_facts(page):
 def test_today_starts_with_what_to_do_and_keeps_it_up_to_date(page):
     page.wait_for_selector(".pick")
     assert texts(page, ".card h2") == ["To do"]
-    assert texts(page, ".card li") == ["Apply to 3 picks: #1, #2 and #3", "Run hirejutsu followups for the full list."]
+    assert texts(page, ".card li") == ["Apply to 3 picks: #1, #2 and #3"]
     page.keyboard.press("a")
     expect(page.locator(".card li").first).to_have_text("Apply to 2 picks: #2 and #3")
     page.keyboard.press("l")
     page.keyboard.press("a")
     expect(page.locator(".card")).to_have_count(0)
+
+
+def test_what_to_do_leads_to_the_full_list_on_follow_ups(page):
+    page.locator(".card").get_by_role("link", name="See the full list on Follow-ups").click()
+    expect(page.locator("h1")).to_have_text("Follow-ups")
+    assert texts(page, ".card h2") == ["Apply"]
+    assert page.locator('#nav a[aria-current="page"]').inner_text() == "Follow-ups"
 
 
 def test_a_day_without_picks_says_how_to_get_them(page, home):

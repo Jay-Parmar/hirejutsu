@@ -84,7 +84,6 @@ def test_today_says_what_to_apply_to_who_to_ask_and_what_to_follow_up_on(busy):
             "Apply to 1 pick: #1",
             "Ask 1 person for a referral: Priya Sharma at Acme",
             "Follow up on 2 jobs: Engineer d at Company d and Engineer c at Company c",
-            "Run hirejutsu followups for the full list.",
         ]
 
 

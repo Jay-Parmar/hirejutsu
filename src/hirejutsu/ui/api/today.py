@@ -47,7 +47,8 @@ def pick(number: int, match: Match, day: date) -> dict:
 
 def todo(app: App, picks: list[Match], now: datetime) -> list[str]:
     """What to apply to, who to ask and what to follow up on today, as the daily report says it."""
-    return followups.today_lines(todo_list(app, picks, now))
+    # Today links to the full list on the Follow-ups screen instead.
+    return followups.today_lines(todo_list(app, picks, now), more="")
 
 
 def todo_list(app: App, picks: list[Match], now: datetime) -> followups.Todo:

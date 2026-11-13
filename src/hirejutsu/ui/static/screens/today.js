@@ -57,10 +57,11 @@ async function load(screen) {
   screen.picks = data.picks;
   screen.items = data.picks.map((pick, index) => pickItem(screen, pick, index));
   const count = data.picks.length === 1 ? "1 pick" : `${data.picks.length} picks`;
+  const full = h("p", { class: "more" }, h("a", { href: "#/followups" }, "See the full list on Follow-ups"));
   fill(
     screen.root,
     head("Today", data.date, count),
-    data.todo.length > 0 && card("To do", h("ul", {}, data.todo.map((line) => h("li", {}, line)))),
+    data.todo.length > 0 && card("To do", h("ul", {}, data.todo.map((line) => h("li", {}, line))), full),
     data.picks.length ? h("ol", { class: "picks" }, screen.items) : noPicks(),
     data.picks.length > 0 && keysLine(),
   );
