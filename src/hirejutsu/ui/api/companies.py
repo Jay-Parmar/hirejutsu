@@ -1,9 +1,10 @@
 """Companies: the career pages hirejutsu reads, as hirejutsu companies lists, adds, checks and stars them."""
 
-from ...companies import ATSES, Company, load_companies, read_starred, read_user, same_company
+from ...alerts import is_starred
+from ...companies import ATSES, Company, load_companies, read_starred, read_user, star_company, unstar_company
 from ...direct import careers_page
 from ...report import source_label, web_link
-from ..routes import Request, route
+from ..routes import ApiError, Request, route
 
 
 @route("GET", "/api/companies")
@@ -29,10 +30,42 @@ def row(company: Company, own: bool, starred: list[str]) -> dict:
         "board": company.slug,
         "page": web_link(careers_page(company)),
         "own": own,
-        "starred": any(same_company(company.name, name) for name in starred),
+        "starred": is_starred(company.name, starred),
     }
 
 
 def ats_name(ats: str) -> str:
     """The name of an ATS, like Greenhouse or Zoho Recruit."""
     return source_label(ats).removesuffix(" career pages")
+
+
+@route("POST", "/api/companies/star")
+def star(request: Request) -> dict:
+    """Get an alert for every new matching job at a company, as companies star does. Any company name will do."""
+    name = named(request)
+    starred = star_company(request.app.home, name)
+    return {"message": f"{name} is starred." if starred else f"{name} is starred already.", **stars(request)}
+
+
+@route("POST", "/api/companies/unstar")
+def unstar(request: Request) -> dict:
+    """Stop the alerts for every job at a company, as companies unstar does."""
+    name = named(request)
+    if not unstar_company(request.app.home, name):
+        raise ApiError(f"{name} is not starred")
+    return {"message": f"{name} is no longer starred.", **stars(request)}
+
+
+def named(request: Request) -> str:
+    """The company name a request names."""
+    name = request.text("name").strip()
+    if not name:
+        raise ApiError("Name the company")
+    return name
+
+
+def stars(request: Request) -> dict:
+    """The names you starred, and the keys of the companies in the list they stand for."""
+    starred = read_starred(request.app.home)
+    found = load_companies(request.app.config)
+    return {"starred": starred, "keys": [company.key for company in found if is_starred(company.name, starred)]}

@@ -2,6 +2,7 @@
 
 import pytest
 
+from hirejutsu.companies import read_starred
 from uiclient import AppClient
 
 
@@ -64,3 +65,38 @@ def test_a_companies_file_that_cannot_be_read_says_why(client, tmp_path):
     response = client.send("GET", "/api/companies")
     assert response.status == 400
     assert response.json["error"].endswith("companies.yaml must contain a mapping at the top level")
+
+
+def test_star_a_company_by_its_name(client, tmp_path):
+    data = client.post("/api/companies/star", {"name": "Stripe, Inc."})
+    assert data == {"message": "Stripe, Inc. is starred.", "starred": ["Stripe, Inc."], "keys": ["greenhouse:stripe"]}
+    assert read_starred(tmp_path) == ["Stripe, Inc."]
+    assert client.post("/api/companies/star", {"name": " stripe "})["message"] == "stripe is starred already."
+    assert client.get("/api/companies")["starred"] == ["Stripe, Inc."]
+
+
+def test_any_company_name_can_be_starred(client):
+    data = client.post("/api/companies/star", {"name": "Goldman Sachs"})
+    assert (data["starred"], data["keys"]) == (["Goldman Sachs"], [])
+
+
+def test_unstar_a_company_by_another_spelling(client, tmp_path):
+    client.post("/api/companies/star", {"name": "Stripe"})
+    client.post("/api/companies/star", {"name": "Acme Inc"})
+    data = client.post("/api/companies/unstar", {"name": "acme"})
+    assert data == {"message": "acme is no longer starred.", "starred": ["Stripe"], "keys": ["greenhouse:stripe"]}
+    assert read_starred(tmp_path) == ["Stripe"]
+
+
+def test_a_star_needs_a_company_name(client):
+    for path in ("/api/companies/star", "/api/companies/unstar"):
+        response = client.send("POST", path, {"name": " "})
+        assert (response.status, response.json) == (400, {"error": "Name the company"})
+    response = client.send("POST", "/api/companies/star", {"name": "Inc."})
+    assert (response.status, response.json) == (400, {"error": "'Inc.' is not a company name"})
+
+
+def test_a_company_that_is_not_starred_cannot_be_unstarred(client, tmp_path):
+    response = client.send("POST", "/api/companies/unstar", {"name": "Acme"})
+    assert (response.status, response.json) == (400, {"error": "Acme is not starred"})
+    assert not (tmp_path / "companies.yaml").exists()
