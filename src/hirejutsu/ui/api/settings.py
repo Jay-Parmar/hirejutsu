@@ -3,12 +3,14 @@
 import math
 import os
 import re
+import threading
 from dataclasses import dataclass
 
 import yaml
 
 from ...alerts import ALERTS_DEFAULTS
 from ...config import CONFIG_NAME, Config, init_home, template
+from ...desktop import edit_file
 from ...notify import channel_settings
 from ...outreach import OUTREACH_DEFAULTS
 from ...ranking import RANKING_DEFAULTS
@@ -160,6 +162,15 @@ def save(request: Request) -> dict:
     init_home(request.app.home)
     update_file(request.app.home / CONFIG_NAME, changes)
     return {"saved": [".".join(path) for path in changes]}
+
+
+@route("POST", "/api/settings/open")
+def open_config(request: Request) -> dict:
+    """Open config.yaml in your editor, starting it from the starter config when the data folder has none."""
+    init_home(request.app.home)
+    # The editor keeps the call waiting until you close it, so it waits on a thread of its own.
+    threading.Thread(target=edit_file, args=(request.app.home / CONFIG_NAME,), daemon=True).start()
+    return {}
 
 
 def parse(field: Field, sent):

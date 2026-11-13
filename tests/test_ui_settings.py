@@ -2,10 +2,12 @@
 
 import json
 import os
+import queue
 
 import pytest
 
 from hirejutsu.config import template
+from hirejutsu.ui.api import settings
 from hirejutsu.yamlfile import comments
 from uiclient import AppClient
 
@@ -186,3 +188,21 @@ def test_a_config_that_can_not_be_changed_here_says_so(tmp_path, client):
     assert (response.status, response.json) == (
         400, {"error": "Can't change ranking.top in config.yaml here. Open config.yaml to change it."}
     )
+
+
+def test_open_config_yaml_opens_it_in_your_editor(tmp_path, client, monkeypatch):
+    opened = queue.Queue()
+    monkeypatch.setattr(settings, "edit_file", opened.put)
+    assert client.post("/api/settings/open") == {}
+    assert opened.get(timeout=10) == tmp_path / "config.yaml"
+    assert saved(tmp_path) == CONFIG
+    assert client.send("GET", "/api/settings/open").status == 405
+
+
+def test_open_config_yaml_starts_it_when_there_is_none(tmp_path, monkeypatch):
+    opened = queue.Queue()
+    monkeypatch.setattr(settings, "edit_file", opened.put)
+    with AppClient(tmp_path) as client:
+        client.post("/api/settings/open")
+    assert opened.get(timeout=10) == tmp_path / "config.yaml"
+    assert saved(tmp_path) == template()
