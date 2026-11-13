@@ -295,6 +295,7 @@ def markdown(pack: Pack, day: date) -> str:
     lines += [f"{number}. {question}" for number, question in enumerate(pack.questions, start=1)]
     lines += ["", "## Checklist", ""]
     lines += [f"- [ ] {item}" for item in pack.checklist]
+    lines += _post_lines(pack)
     return "\n".join(lines) + "\n"
 
 
@@ -357,6 +358,12 @@ def _company_lines(pack: Pack) -> list[str]:
     return lines
 
 
+def _post_lines(pack: Pack) -> list[str]:
+    """The job post as it was saved, as posts are often taken down before the interview."""
+    post = pack.job.description.strip()
+    return ["", "## The job post", "", post] if post else []
+
+
 def save_pages(pack: Pack, config: Config, day: date) -> list[Path]:
     """Write the pack to prep-<Company>-YYYY-MM-DD.md and .html in the reports folder. Returns the files."""
     folder = config.reports_dir
@@ -402,13 +409,20 @@ def html_page(pack: Pack, day: date) -> str:
         _company_html(pack),
         "<h2>Questions to ask them</h2>\n" + _list_html(pack.questions, "ol"),
         f'<h2>Checklist</h2>\n<ul class="checklist">{checks}</ul>',
+        _post_html(pack),
     ]
     return page.substitute(
         title=heading,
         heading=heading,
         intro=f"Made on {day:%A}, {day.day} {day:%B %Y} from what hirejutsu knows about the job and you.",
-        parts="\n".join(parts),
+        parts="\n".join(part for part in parts if part),
     )
+
+
+def _post_html(pack: Pack) -> str:
+    """The job post as it was saved, a paragraph for each of its lines. Nothing for a job saved without one."""
+    lines = [line.strip() for line in pack.job.description.splitlines() if line.strip()]
+    return "<h2>The job post</h2>\n" + "".join(f"<p>{escape(line)}</p>" for line in lines) if lines else ""
 
 
 def _job_html(pack: Pack) -> str:

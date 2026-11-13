@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import date, datetime
 
 from hirejutsu.config import Config
@@ -137,6 +138,20 @@ def test_a_pack_with_nothing_to_show_points_to_the_gaps():
     said = "Nothing on your resume shows what they ask. See Gaps."
     assert f"## What they ask, and your evidence\n\n{said}\n\n## Gaps\n" in markdown(pack, DAY)
     assert f"<p>{said}</p>" in html_page(pack, DAY)
+
+
+def test_the_job_post_closes_the_pack_as_it_was_saved():
+    pack = full_pack()
+    pack.job = replace(JOB, description="We build payment APIs.\n\nRequirements:\n- Python <3\n")
+    assert markdown(pack, DAY).endswith("\n## The job post\n\nWe build payment APIs.\n\nRequirements:\n- Python <3\n")
+    page = html_page(pack, DAY)
+    assert "<h2>The job post</h2>\n<p>We build payment APIs.</p><p>Requirements:</p><p>- Python &lt;3</p>" in page
+    assert page.index("<h2>Checklist</h2>") < page.index("<h2>The job post</h2>")
+
+
+def test_a_job_saved_without_its_post_has_no_such_part():
+    assert "The job post" not in markdown(full_pack(), DAY)
+    assert "The job post" not in html_page(full_pack(), DAY)
 
 
 def test_a_person_you_know_says_how_you_know_them():
