@@ -5,12 +5,15 @@ import pytest
 from fakes import FakeClient, board_config, fixture
 
 from hirejutsu.alerts import load_settings
-from hirejutsu.companies import Company
+from hirejutsu.app import App
+from hirejutsu.cli import main
+from hirejutsu.companies import Company, detect, find_boards
 from hirejutsu.config import Config
 from hirejutsu.direct import careers_page
 from hirejutsu.models import Job
 from hirejutsu.outreach import OUTREACH_DEFAULTS
 from hirejutsu.sources.oracle import Oracle
+from hirejutsu.store import Store
 
 HOST = "jpmc.fa.oraclecloud.com"
 API = f"https://{HOST}/hcmRestApi/resources/latest/recruitingCEJobRequisitions"
@@ -197,3 +200,47 @@ def test_oracle_jobs_get_alerts_and_recruiter_emails(tmp_path):
 ])
 def test_careers_pages_follow_the_board_name(board, page):
     assert careers_page(Company("oracle", board)) == page
+    assert detect(page) == ("oracle", board)
+
+
+@pytest.mark.parametrize("url", [
+    "https://jpmc.fa.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1001/job/210808774",
+    "https://jpmc.fa.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1001/jobs?keyword=java&mode=location",
+    "https://jpmc.fa.oraclecloud.com/hcmUI/CandidateExperience/fr-CA/sites/CX_1001/requisitions/preview/210808774",
+    "jpmc.fa.oraclecloud.com/hcmui/candidateexperience/en/sites/CX_1001/",
+])
+def test_careers_links_name_the_board(url):
+    assert detect(url) == ("oracle", JPMC.slug)
+
+
+def test_a_site_can_have_a_name_of_its_own():
+    url = "https://eofe.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/BNY-Careers/jobs"
+    assert detect(url) == ("oracle", "eofe.fa.us2.oraclecloud.com/BNY-Careers")
+
+
+def test_a_link_without_a_site_names_no_board():
+    assert detect("https://jpmc.fa.oraclecloud.com/hcmUI/CandidateExperience/") is None
+
+
+def test_boards_are_found_in_job_posts():
+    text = "Apply at https://jpmc.fa.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1001/job/210808774."
+    assert find_boards(text) == {("oracle", JPMC.slug)}
+
+
+def test_a_board_is_added_from_a_job_link(tmp_path, monkeypatch, capsys):
+    client = FakeClient({API: fixture("oracle.json")})
+    monkeypatch.setattr(App, "client", property(lambda app: client))
+    url = "https://jpmc.fa.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1001/job/210808774"
+    assert main(["--home", str(tmp_path), "companies", "add", url, "--name", "JPMorgan Chase"]) == 0
+    assert "Added JPMorgan Chase (oracle:jpmc.fa.oraclecloud.com/cx_1001) with 3 open jobs" in capsys.readouterr().out
+
+
+def test_discover_adds_a_board_linked_from_a_saved_job(tmp_path, monkeypatch, capsys):
+    link = "https://acme.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/job/42"
+    job = Job("linkedin", "1", "Engineer", "Acme", "https://example.com/1", description=f"Apply at {link}")
+    with Store(tmp_path / "hirejutsu.db") as store:
+        store.upsert_jobs([job], datetime(2026, 11, 13, tzinfo=timezone.utc))
+    client = FakeClient({API.replace(HOST, "acme.fa.us2.oraclecloud.com"): fixture("oracle.json")})
+    monkeypatch.setattr(App, "client", property(lambda app: client))
+    assert main(["--home", str(tmp_path), "companies", "discover"]) == 0
+    assert "Acme (oracle:acme.fa.us2.oraclecloud.com/cx_1), 3 open jobs" in capsys.readouterr().out

@@ -238,6 +238,10 @@ def detect(text: str) -> tuple[str, str] | None:
     elif domain.startswith("zohorecruit.") and sub not in RESERVED:
         # Each region has a domain of its own, like acme.zohorecruit.in, so the board is the whole host.
         found = "zohorecruit", host
+    elif [part.lower() for part in path[:2]] == ["hcmui", "candidateexperience"]:
+        # Oracle career sites share no domain, and some are on the company's own, so the board is host/site.
+        site = _after(path, "sites")
+        found = "oracle", f"{host}/{site}" if site else ""
     elif domain in SUBDOMAINS and sub not in RESERVED:
         found = SUBDOMAINS[domain], sub
     else:
