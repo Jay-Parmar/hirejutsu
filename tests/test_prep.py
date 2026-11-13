@@ -1,4 +1,7 @@
+from pathlib import Path
+
 from hirejutsu.bank import Bank, Bullet, Project, Role
+from hirejutsu.fit import Fit
 from hirejutsu.prep import Evidence, evidence
 
 BANK = Bank(
@@ -12,10 +15,11 @@ BANK = Bank(
     ],
     projects=[Project("Streamer", bullets=[Bullet("Streams card payments through Kafka.")])],
 )
+RESUME = Fit(Path("resume.pdf"), shown=[("Python", "Python developer"), ("Go", "Skills: Python, Go")])
 
 
 def shown(asked, bank=BANK):
-    return evidence(asked, bank)
+    return evidence(asked, RESUME, bank)
 
 
 def test_each_skill_comes_with_your_bullets_that_show_it_newest_job_first():
@@ -32,3 +36,13 @@ def test_each_skill_comes_with_your_bullets_that_show_it_newest_job_first():
 def test_a_job_without_a_company_is_named_by_its_title():
     bank = Bank(work=[Role("Freelance Developer", bullets=[Bullet("Built shops in Python.")])])
     assert shown([("Python", "other")], bank)[0].bullets == [("Built shops in Python.", "Freelance Developer")]
+
+
+def test_a_skill_no_bullet_shows_comes_with_the_resume_line_that_does():
+    assert shown([("Go", "other"), ("Rust", "required")]) == [
+        Evidence("Go", "other", line="Skills: Python, Go"), Evidence("Rust", "required"),
+    ]
+
+
+def test_your_resume_works_without_a_bank():
+    assert shown([("Python", "required")], Bank()) == [Evidence("Python", "required", line="Python developer")]

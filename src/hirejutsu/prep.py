@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 
 from . import tailor
 from .bank import Bank, Bullet, Role
+from .fit import Fit
 from .resume import spellings
 
 
@@ -15,15 +16,21 @@ class Evidence:
     part: str
     # Your bullets that show the skill, each with the job or project it is under.
     bullets: list[tuple[str, str]] = field(default_factory=list)
+    # The line of your resume that shows the skill, kept only when no bullet does.
+    line: str = ""
 
 
-def evidence(asked: list[tuple[str, str]], bank: Bank) -> list[Evidence]:
-    """Each skill the job asks for, with its part as fit.job_skills gives them, and your bullets that show it."""
+def evidence(asked: list[tuple[str, str]], fit: Fit, bank: Bank) -> list[Evidence]:
+    """Each skill the job asks for, with its part as fit.job_skills gives them, and your bullets that show it.
+
+    A skill that no bullet shows gets the line of the resume in fit that shows it, if any.
+    """
+    lines = dict(fit.shown)
     found = []
     for skill, part in asked:
         spelled = spellings(skill)
         bullets = [(bullet.text, where) for bullet, where in _bullets(bank) if tailor.shows(_text(bullet), spelled)]
-        found.append(Evidence(skill, part, bullets))
+        found.append(Evidence(skill, part, bullets, "" if bullets else lines.get(skill, "")))
     return found
 
 
