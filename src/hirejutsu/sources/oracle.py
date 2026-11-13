@@ -67,8 +67,7 @@ def description(info: dict) -> str:
 
 @register
 class Oracle(DetailSource):
-    """Lists newest jobs first, 200 at a time, and only gives descriptions per job. Reading stops at old
-    jobs and after max_pages, so a job missing from a fetch may still be open and the source is not complete."""
+    """Lists newest jobs first. Reading stops at old jobs and after max_pages, so the source is not complete."""
 
     name = "oracle"
     label = "Oracle Recruiting Cloud career pages"
