@@ -1,3 +1,4 @@
+import json
 import sys
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -92,7 +93,7 @@ def test_closing_the_window_before_the_form_shows(tmp_path, capsys, monkeypatch)
     fake_window(monkeypatch, page)
     assert main(["--home", make_home(tmp_path), "fill", LEVER]) == 0
     assert page.value(1) == ""
-    assert "The window was closed before the form showed, so nothing was filled." in capsys.readouterr().out
+    assert "The window was closed before the form was filled." in capsys.readouterr().out
 
 
 def test_a_link_that_is_no_form_hirejutsu_fills_is_refused(tmp_path, capsys, monkeypatch):
@@ -272,6 +273,20 @@ def test_a_saved_job_on_another_site_is_refused_with_its_link(tmp_path, capsys, 
     assert main(["--home", home, "fill", "1"]) == 2
     assert "https://www.linkedin.com/jobs/view/55 is not a job on Greenhouse, Lever or Ashby" in capsys.readouterr().out
     assert opened == []
+
+
+def test_dump_saves_the_fields_of_the_form_without_their_values(tmp_path, capsys, monkeypatch):
+    fake_window(monkeypatch, lever())
+    assert main(["--home", make_home(tmp_path), "fill", f"{LEVER}?lever-source=LinkedIn", "--dump"]) == 0
+    saved = list((tmp_path / "logs").glob("lever-*-form.json"))
+    assert len(saved) == 1
+    data = json.loads(saved[0].read_text(encoding="utf-8"))
+    assert data["url"] == f"{LEVER}/apply"
+    assert data["fields"][0] == {
+        "ids": ["name"], "label": "Full name", "type": "text", "required": True, "section": "", "entry": 0,
+    }
+    assert "Asha" not in saved[0].read_text(encoding="utf-8")
+    assert f"Saved the fields of the form to {saved[0]}" in capsys.readouterr().out
 
 
 def test_fill_needs_applicant_details(tmp_path, capsys, monkeypatch):

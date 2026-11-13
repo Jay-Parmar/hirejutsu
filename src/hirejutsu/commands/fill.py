@@ -9,7 +9,7 @@ from ..applicant import Applicant, applicant_path, load_applicant
 from ..errors import HirejutsuError
 from ..fill import NAMES, fill_form, form_page, posting, tailored, wait_for_form
 from ..fit import fits, resume_texts
-from ..forms import UPLOADS, WindowClosed
+from ..forms import UPLOADS, WindowClosed, dump_fields
 from ..models import Job
 from ..resume import load_profile, read_text, resume_path
 from ..workday import load_settings
@@ -26,6 +26,9 @@ def register(sub) -> None:
     )
     parser.add_argument("job", metavar="JOB", help="the job's link on Greenhouse, Lever or Ashby, or a saved job's id")
     parser.add_argument("-t", "--today", action="store_true", help="JOB is a number in today's picks (the # column)")
+    parser.add_argument(
+        "--dump", action="store_true", help="also save the fields of the form, never their values, to the logs folder"
+    )
     parser.add_argument("--resume", metavar="FILE", help="upload this resume, a file in the data folder or a full path")
     parser.add_argument(
         "--cover-letter", metavar="FILE", help="upload this cover letter, a file in the data folder or a full path"
@@ -52,7 +55,7 @@ def fill(app, args) -> int:
     app.console.print(f"Opening {escape(link)} in {browser.NAMES[settings['browser']]}.")
     with browser.open_window(settings, form=True) as page:
         page.goto(link)
-        return fill_page(app, page, system, details, resume, letter)
+        return fill_page(app, page, system, details, resume, letter, args.dump)
 
 
 def named(app, args) -> tuple[str, Job | None]:
@@ -127,17 +130,22 @@ def letter_text(letter: Path | None) -> str:
         return ""
 
 
-def fill_page(app, page, system: str, details: Applicant, resume: Path | None, letter: Path | None) -> int:
+def fill_page(
+    app, page, system: str, details: Applicant, resume: Path | None, letter: Path | None, dump: bool,
+) -> int:
     """Fill a one-page form once it shows, then wait while you check and submit it."""
     app.console.print(f"hirejutsu fills the {NAMES[system]} form when it shows. Click Apply if the page asks you to.")
     try:
         wait_for_form(page)
         report = fill_form(page, system, details, resume, letter, letter_text(letter))
+        saved = dump_fields(page, system, "form", page.url, app.config.logs_dir) if dump else None
     except WindowClosed:
-        app.console.print("The window was closed before the form showed, so nothing was filled.")
+        app.console.print("The window was closed before the form was filled.")
         return 0
     show(app, report)
     app.console.print("  Check the form, fill in the rest and submit it yourself.")
+    if saved:
+        app.console.print(f"Saved the fields of the form to {saved}")
     app.console.print("hirejutsu stops when you close the window.")
     wait_closed(page)
     return 0
