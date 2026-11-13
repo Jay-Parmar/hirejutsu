@@ -4,8 +4,8 @@ Finds the best job openings for your resume every morning, so you can apply to t
 
 hirejutsu reads jobs from company career pages and job boards, scores them against your resume and
 shows you the 10 best each day. Everything stays on your computer, and it never logs in or applies
-anywhere for you. On Workday career sites it can type your details into the application form in a
-browser window you control, and you sign in and submit.
+anywhere for you. On Workday, Greenhouse, Lever and Ashby it can type your details into the
+application form in a browser window you control, and you sign in and submit.
 
 - 629 company career pages on Greenhouse, Lever, Ashby, Workday and 11 more applicant tracking
   systems, many of them hiring in India, plus any company you add
@@ -26,7 +26,7 @@ browser window you control, and you sign in and submit.
 - Shows which ways of applying get answers and stops wasting picks on companies that never reply
 - Finds who to write to at the companies and drafts the emails, for you to send yourself
 - Shows who you know at each company from your LinkedIn connections and drafts referral asks
-- Fills Workday application forms with your details, for you to check and submit
+- Fills Workday, Greenhouse, Lever and Ashby application forms, for you to check and submit
 - Runs by itself every morning and can send the picks by email, Telegram, Discord, Slack or ntfy
 - Checks career pages every few hours and tells you about new matches, so you can apply early
 - Goes easy on the sites it reads: a steady pace for each, and a pause when one asks to slow down
@@ -1086,9 +1086,9 @@ Nothing is sent anywhere unless you turn it on:
 - AI drafts (`outreach.ai`) send your resume text and the job to the AI provider.
 - The alumni search (`referrals.search`) sends company, school and employer names to Tavily in its
   search queries. `Connections.csv` and `people.yaml` stay on your computer either way.
-- `hirejutsu workday` types your details into a Workday form in a browser window you control, so
-  they only go to the Workday site you apply on. You sign in and submit yourself. That window's
-  browser profile, with your Workday sign ins, lives in the data folder.
+- `hirejutsu fill` and `hirejutsu workday` type your details into an application form in a browser
+  window you control, so they only go to the site you apply on. You sign in and submit yourself.
+  That window's browser profile, with your sign ins, lives in the data folder.
 
 ## Development
 
