@@ -1,7 +1,13 @@
 // Companies: the career pages hirejutsu reads, built-in and your own, as hirejutsu companies lists them, with a
-// filter and a search. Star a company to hear of every new matching job there.
+// filter and a search. Star a company to hear of every new matching job there, or add one from its careers link.
+// Adding asks the company's job board, so it goes on in the background.
 import { get, post } from "../api.js";
 import { ask, badge, button, card, empty, fill, h, head, keys, outside, table, toast } from "../parts.js";
+import { follow, start } from "../tasks.js";
+import { progress } from "./run.js";
+
+// The tasks of this screen, which it shows as they go.
+const TASKS = ["Add a company"];
 
 export async function show(root, { query }) {
   // What the list shows: the companies of one ATS or your own ones, and a search. The address keeps both, so Back
@@ -10,36 +16,104 @@ export async function show(root, { query }) {
   const screen = {
     data: await get("/api/companies"),
     filter,
+    choice: h("select", { "aria-label": "Show" }),
     count: h("span", {}),
     list: h("div", { class: "companies" }),
     starred: h("div", {}),
+    task: h("div", {}),
     // The Star button of each company the list shows, by key.
     stars: new Map(),
+    // The task of this screen as last seen, and the buttons that start one, which wait while any task runs.
+    last: null,
+    starts: [],
   };
-  const choice = h("select", { "aria-label": "Show" }, options(screen.data));
-  choice.value = filter.show;
-  // An ATS the address names that has no companies now shows them all.
-  filter.show = choice.value;
   const search = h("input", { type: "search", "aria-label": "Search", placeholder: "Search name or board" });
   search.value = filter.q;
-  const refresh = () => {
-    Object.assign(filter, { show: choice.value, q: search.value.trim() });
+  screen.refresh = () => {
+    Object.assign(filter, { show: screen.choice.value, q: search.value.trim() });
     const wanted = new URLSearchParams(Object.entries(filter).filter(([, value]) => value));
     history.replaceState(null, "", wanted.size ? `#/companies?${wanted}` : "#/companies");
     showCompanies(screen);
   };
-  choice.addEventListener("change", refresh);
-  search.addEventListener("input", refresh);
+  screen.choice.addEventListener("change", screen.refresh);
+  search.addEventListener("input", screen.refresh);
   fill(
     root,
     head("Companies", screen.count),
-    h("div", { class: "columns cards" }, card("Starred", screen.starred)),
-    h("div", { class: "toolbar" }, choice, search),
+    h("div", { class: "columns cards" }, addCard(screen), card("Starred", screen.starred)),
+    screen.task,
+    h("div", { class: "toolbar" }, screen.choice, search),
     screen.list,
   );
+  showData(screen);
+  const stop = keys({ "/": () => search.focus() });
+  // A task goes on when you leave the screen. Once one of this screen ends, the list shows what it changed.
+  const unfollow = follow((task, ended) => {
+    screen.last = task && TASKS.includes(task.name) ? task : null;
+    for (const control of screen.starts) control.disabled = Boolean(task && task.running);
+    showTask(screen);
+    if (ended && screen.last) taskEnded(screen, task);
+  });
+  return () => {
+    stop();
+    unfollow();
+  };
+}
+
+// Show the companies as last fetched: the filter, the list and the starred names.
+function showData(screen) {
+  fill(screen.choice, options(screen.data));
+  screen.choice.value = screen.filter.show;
+  if (screen.choice.selectedIndex < 0) {
+    // An ATS the address names that has no companies now shows them all.
+    screen.choice.selectedIndex = 0;
+    screen.refresh();
+  } else {
+    showCompanies(screen);
+  }
   showStarred(screen);
-  showCompanies(screen);
-  return keys({ "/": () => search.focus() });
+}
+
+async function reload(screen) {
+  screen.data = await get("/api/companies");
+  showData(screen);
+  showTask(screen);
+}
+
+function taskEnded(screen, task) {
+  if (task.name === "Add a company" && !task.error) {
+    for (const box of screen.boxes) box.value = "";
+  }
+  reload(screen);
+}
+
+// The task of this screen that runs or ran last, with each step it has said and what it came to.
+function showTask(screen) {
+  fill(screen.task, screen.last && progress(screen.last));
+}
+
+// Add a company from the link to its careers page or one of its jobs, as companies add does.
+function addCard(screen) {
+  const link = h("input", { type: "text", autocomplete: "off", placeholder: "jobs.lever.co/acme" });
+  const name = h("input", { type: "text", autocomplete: "off" });
+  const add = h("button", { type: "submit" }, "Add");
+  screen.boxes = [link, name];
+  screen.starts.push(add);
+  const submit = (event) => {
+    event.preventDefault();
+    start("/api/companies/add", { link: link.value, name: name.value });
+  };
+  return card(
+    "Add a company",
+    h("p", { class: "about" }, "hirejutsu adds it once its job board answers with open jobs."),
+    h(
+      "form",
+      { class: "add", onSubmit: submit },
+      h("label", {}, "Careers page or job link", link),
+      h("label", {}, "Name (optional)", name),
+      h("div", { class: "actions" }, add),
+    ),
+  );
 }
 
 // The choices of the filter: every company, your own ones, or those of one ATS, each with how many there are.
@@ -71,8 +145,10 @@ function showCompanies(screen) {
   if (shown.length) {
     const line = h("p", { class: "keys" }, h("span", {}, h("kbd", {}, "/"), " search"));
     fill(screen.list, table(columns, shown), line);
-  } else {
+  } else if (screen.data.companies.length) {
     fill(screen.list, empty("No companies match", "Try another choice or search."));
+  } else {
+    fill(screen.list, empty("No companies yet", "Add one above from the link to its careers page."));
   }
 }
 

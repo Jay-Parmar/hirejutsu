@@ -1430,3 +1430,27 @@ button.file:hover {
   border-radius: 999px;
   font-size: var(--text-xs);
 }
+
+.add {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.add label {
+  display: grid;
+  gap: 4px;
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.add input {
+  width: 100%;
+  min-height: 30px;
+  font-size: var(--text-sm);
+  font-weight: 400;
+}
+
+.add .actions {
+  margin-top: 4px;
+}

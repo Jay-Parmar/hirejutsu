@@ -3,10 +3,12 @@
 No site is asked anything: the job boards answer the tasks from a dict, and links open nowhere.
 """
 
+import re
+import threading
 import time
 
 import pytest
-from fakes import FakeClient
+from fakes import FakeClient, fixture
 
 from hirejutsu.app import App
 from hirejutsu.companies import read_starred
@@ -19,6 +21,7 @@ expect = sync_api.expect
 # Milliseconds a page may take to show something, with room for a busy PC.
 TIMEOUT = 20000
 expect.set_options(timeout=TIMEOUT)
+LEVER = "https://jobs.lever.co/v0/postings"
 OWN = """\
 lever:
   zoox: Zoox
@@ -209,3 +212,65 @@ def test_take_the_star_off_a_name_in_the_starred_list(page, home):
     expect(page.locator(".toast span")).to_have_text("Stripe, Inc. is no longer starred.")
     expect(page.get_by_role("button", name="Star Stripe", exact=True)).to_have_attribute("aria-pressed", "false")
     assert read_starred(home) == []
+
+
+def test_add_a_company_from_its_careers_page_in_the_background(page, home, sites):
+    sites.routes[f"{LEVER}/hooli"] = fixture("lever.json")
+    rows = show_companies(page)
+    page.get_by_label("Careers page or job link").fill("https://jobs.lever.co/hooli")
+    page.get_by_label("Name (optional)").fill("Hooli")
+    page.get_by_role("button", name="Add", exact=True).click()
+    expect(page.locator(".toast span")).to_have_text("Add a company: Added Hooli (lever:hooli) with 3 open jobs.")
+    task = page.locator(".task")
+    expect(task.locator("h2")).to_have_text("Add a company")
+    expect(task.locator(".summary")).to_have_text("Added Hooli (lever:hooli) with 3 open jobs.")
+    expect(rows).to_have_count(4)
+    expect(page.get_by_label("Careers page or job link")).to_have_value("")
+    expect(page.get_by_label("Name (optional)")).to_have_value("")
+    assert "hooli: Hooli" in (home / "companies.yaml").read_text(encoding="utf-8")
+
+
+def test_a_board_that_lists_no_jobs_is_not_added_and_says_why(page):
+    rows = show_companies(page)
+    page.get_by_label("Careers page or job link").fill("lever:nobody")
+    page.keyboard.press("Enter")
+    expect(page.locator(".task .failed")).to_have_text(re.compile(r"^lever:nobody is not a live job board: 404"))
+    expect(page.locator(".toast.error span")).to_have_text(re.compile(r"^Add a company failed: lever:nobody"))
+    expect(page.get_by_label("Careers page or job link")).to_have_value("lever:nobody")
+    expect(rows).to_have_count(3)
+
+
+def test_a_link_that_names_no_board_says_so_at_once(page, problems):
+    show_companies(page)
+    page.get_by_label("Careers page or job link").fill("https://example.com/careers")
+    page.get_by_role("button", name="Add", exact=True).click()
+    expect(page.locator(".toast.error span")).to_have_text(re.compile(r"^Cannot tell the job board from"))
+    expect(page.locator(".task")).to_have_count(0)
+    # The browser notes the answer 400 itself.
+    problems.clear()
+
+
+def test_without_companies_the_list_says_how_to_add_one(page, home):
+    (home / "companies.yaml").unlink()
+    show_companies(page)
+    expect(page.locator(".companies .empty h2")).to_have_text("No companies yet")
+    expect(page.locator(".head .sub")).to_have_text("0 companies")
+
+
+def test_the_add_button_waits_while_a_task_runs(page, client):
+    ready, go = threading.Event(), threading.Event()
+
+    def work(app, task):
+        ready.set()
+        go.wait(10)
+        return {"summary": "Done."}
+
+    show_companies(page)
+    client.server.tasks.start("Run now", work)
+    ready.wait(10)
+    page.evaluate("window.dispatchEvent(new Event('focus'))")
+    expect(page.get_by_role("button", name="Add", exact=True)).to_be_disabled()
+    # A task of another screen shows there, not here.
+    expect(page.locator(".task")).to_have_count(0)
+    go.set()
+    expect(page.get_by_role("button", name="Add", exact=True)).to_be_enabled()
