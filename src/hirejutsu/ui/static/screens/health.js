@@ -41,7 +41,7 @@ function showChecks(data, counts, list) {
 
 // A short message to each notify channel that is on, to see that hirejutsu reaches you there.
 function message() {
-  const results = h("div", {});
+  const results = h("div", { class: "more" });
   const send = button("Send a test message", async () => {
     send.disabled = true;
     try {
