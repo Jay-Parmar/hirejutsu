@@ -859,3 +859,54 @@ kbd {
     grid-template-columns: 1fr;
   }
 }
+
+/* Schedule */
+
+.card .about {
+  color: var(--muted);
+}
+
+.schedule .fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-top: 12px;
+}
+
+.schedule label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-sm);
+}
+
+.schedule input {
+  min-height: 28px;
+  font-size: var(--text-sm);
+}
+
+.schedule input[type="number"] {
+  width: 4.5rem;
+}
+
+.schedule input[type="checkbox"] {
+  min-height: 0;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.schedule .actions {
+  margin-top: 12px;
+}
+
+.preview,
+.log {
+  max-height: 20rem;
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  overflow: auto;
+  border-radius: var(--radius);
+  background: var(--soft);
+  font: var(--text-xs) / 1.5 var(--mono);
+}
