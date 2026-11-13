@@ -6,24 +6,28 @@ import { badge, button, card, fill, h, head, linkify, table, toast } from "../pa
 export async function show(root, { params }) {
   const score = card("Score", note("Scoring the job..."));
   const fit = card("Fit", note("Reading your resume..."));
-  // Shows the job, at first and again after each change to it. The score and fit stay as they are, as a
-  // status or a note changes neither.
+  // What the buttons that write files for the job made.
+  const made = results();
+  let tools = null;
+  // Shows the job, at first and again after each change to it. The score, fit and what the buttons made stay as
+  // they are, as a status or a note changes none of them.
   const load = async () => {
     const job = await get(`/api/jobs/${params.id}`);
+    tools = tools || makers(job, made);
     fill(
       root,
       h("p", { class: "back" }, h("a", { href: "#/today", onClick: goBack }, "Back")),
       head(job.title, job.company, badge(job.status)),
-      actions(job, load),
-      h("div", { class: "columns" }, details(job), timeline(job, load), score, fit, description(job)),
+      actions(job, load, tools),
+      h("div", { class: "columns" }, made.element, details(job), timeline(job, load), score, fit, description(job)),
     );
   };
   await load();
   showMatch(params.id, score, fit);
 }
 
-// Open the job on its site, and give it any status.
-function actions(job, load) {
+// Open the job on its site, write files for it, and give it any status.
+function actions(job, load, tools) {
   const options = job.statuses.map((status) => h("option", { selected: status === job.status }, status));
   const choice = h("select", {}, options);
   const set = async () => {
@@ -36,9 +40,73 @@ function actions(job, load) {
     { class: "actions" },
     // A job whose link is not a web link has "#" for it and nothing to open.
     button("Open", () => open(job), { kind: "primary", disabled: job.url === "#" }),
+    tools.tailor,
     h("label", {}, "Status", choice),
     button("Set status", set),
   );
+}
+
+// The buttons that write files for the job: a resume and cover note tailored to it.
+function makers(job, made) {
+  const tailor = button("Tailor resume", () => busy(tailor, () => tailorResume(job, made)));
+  return { tailor };
+}
+
+// Do what a button does, with the button off meanwhile, so a second click writes nothing twice.
+async function busy(control, work) {
+  control.disabled = true;
+  try {
+    await work();
+  } finally {
+    control.disabled = false;
+  }
+}
+
+// The cards of what the buttons made, at the top of the job, newest of each kind only.
+function results() {
+  const element = h("div", { class: "made wide" });
+  const cards = {};
+  const put = (name, part) => {
+    cards[name] = part;
+    fill(element, cards.tailor);
+  };
+  return { element, put };
+}
+
+// Write a resume and cover note for the job from the bullets in your bank, and show what it came to.
+async function tailorResume(job, made) {
+  const data = await post(`/api/jobs/${job.id}/tailor`);
+  if (data.missing) {
+    toast(`No bullets at ${data.missing} yet`, { error: true });
+    return;
+  }
+  made.put("tailor", card("Resume and cover note", ...lines(data.lines), ...written(data)));
+  toast("Wrote a resume and cover note");
+}
+
+function lines(texts) {
+  return texts.map((text) => h("p", {}, text));
+}
+
+// The files a button wrote, each opened with a click on its name, and the folder they are in.
+function written(data) {
+  const files = data.files.map((file) => h("li", {}, button(file.name, () => openFile(file), { kind: "file" })));
+  const folder = button("Open folder", () => openFolder(data.files[0]));
+  return [
+    h("h3", {}, "Files"),
+    h("ul", { class: "files" }, files),
+    h("p", { class: "folder" }, h("span", {}, `In ${data.folder}`), folder),
+  ];
+}
+
+async function openFile(file) {
+  await post(`/api/files/${file.number}/open`);
+  toast(`Opened ${file.name}`);
+}
+
+async function openFolder(file) {
+  await post(`/api/files/${file.number}/folder`);
+  toast("Opened the folder");
 }
 
 // Show the job on its site in your own browser, to read it and apply there.

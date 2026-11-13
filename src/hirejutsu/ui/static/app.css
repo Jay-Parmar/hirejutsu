@@ -764,6 +764,51 @@ kbd {
   overflow-wrap: anywhere;
 }
 
+/* What the buttons that write files for the job made, a card for each, above the rest. */
+.made {
+  display: grid;
+  gap: 16px;
+}
+
+.made:empty {
+  display: none;
+}
+
+.made p {
+  overflow-wrap: anywhere;
+}
+
+.card .files {
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+
+/* A file opens with a click on its name. */
+button.file {
+  min-height: 0;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+button.file:hover {
+  background: none;
+  text-decoration: underline;
+}
+
+.card .folder {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin: 0;
+  color: var(--muted);
+}
+
 /* Run */
 
 .runs {
