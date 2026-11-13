@@ -1,4 +1,4 @@
-"""The local web server behind the app window."""
+"""The local web server behind the app window, and the rules that keep it to that window."""
 
 import json
 import logging
@@ -126,27 +126,17 @@ class Handler(BaseHTTPRequestHandler):
             log.exception("The app failed on %s %s", method, urlsplit(self.path).path)
             self.send_json(500, {"error": "Something went wrong. See the console or log."})
 
-    def call(self, method: str, path: str, query: dict, body: bytes):
-        """What the API route of the request answers."""
-        handler, values = self.server.routes.find(method, path)
-        data = json_object(body) if method == "POST" else {}
-        with request_app(self.server.home) as app:
-            return handler(Request(app, values, query, data, self.server))
-
-    def send_file(self, path: str) -> None:
-        """The page, with the session token for the requests it makes, or another front end file."""
-        if path in ("/", "/index.html"):
-            page = Template((STATIC / "index.html").read_text(encoding="utf-8")).substitute(token=self.server.token)
-            return self.send_body(200, page.encode("utf-8"), TYPES[".html"])
-        file = static_file(path)
-        if file is None:
-            raise NotFound("Not found")
-        self.send_body(200, file.read_bytes(), TYPES[file.suffix])
-
-    def send_error(self, code: int, message: str | None = None, explain: str | None = None) -> None:
-        """The errors the base class sends, like for a method the app doesn't use, as short JSON too."""
-        self.close_connection = True
-        self.send_json(code, {"error": message or HTTPStatus(code).phrase})
+    def read_body(self) -> bytes:
+        """The whole body, read before answering so the connection closes cleanly whatever the answer is."""
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = -1
+        if length < 0:
+            raise ApiError("Bad Content-Length")
+        if length > MAX_BODY:
+            raise TooBig("Too much data")
+        return self.rfile.read(length)
 
     def check_host(self) -> None:
         """Refuse requests for any other host, which a site could send through DNS rebinding."""
@@ -183,17 +173,22 @@ class Handler(BaseHTTPRequestHandler):
         if not same(token, self.server.token) or self.headers.get("Origin") != f"http://{self.headers['Host']}":
             raise Forbidden("Changes must come from the app")
 
-    def read_body(self) -> bytes:
-        """The whole body, read before answering so the connection closes cleanly whatever the answer is."""
-        try:
-            length = int(self.headers.get("Content-Length") or 0)
-        except ValueError:
-            length = -1
-        if length < 0:
-            raise ApiError("Bad Content-Length")
-        if length > MAX_BODY:
-            raise TooBig("Too much data")
-        return self.rfile.read(length)
+    def call(self, method: str, path: str, query: dict, body: bytes):
+        """What the API route of the request answers."""
+        handler, values = self.server.routes.find(method, path)
+        data = json_object(body) if method == "POST" else {}
+        with request_app(self.server.home) as app:
+            return handler(Request(app, values, query, data, self.server))
+
+    def send_file(self, path: str) -> None:
+        """The page, with the session token for the requests it makes, or another front end file."""
+        if path in ("/", "/index.html"):
+            page = Template((STATIC / "index.html").read_text(encoding="utf-8")).substitute(token=self.server.token)
+            return self.send_body(200, page.encode("utf-8"), TYPES[".html"])
+        file = static_file(path)
+        if file is None:
+            raise NotFound("Not found")
+        self.send_body(200, file.read_bytes(), TYPES[file.suffix])
 
     def send_json(self, status: int, data) -> None:
         self.send_body(status, json.dumps(data, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
@@ -205,6 +200,11 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(body)
+
+    def send_error(self, code: int, message: str | None = None, explain: str | None = None) -> None:
+        """The errors the base class sends, like for a method the app doesn't use, as short JSON too."""
+        self.close_connection = True
+        self.send_json(code, {"error": message or HTTPStatus(code).phrase})
 
     def end_headers(self) -> None:
         self.send_header("Content-Security-Policy", POLICY)
