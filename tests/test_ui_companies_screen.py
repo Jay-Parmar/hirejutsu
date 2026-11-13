@@ -6,12 +6,15 @@ No site is asked anything: the job boards answer the tasks from a dict, and link
 import re
 import threading
 import time
+from datetime import datetime, timezone
 
 import pytest
 from fakes import FakeClient, fixture
 
 from hirejutsu.app import App
 from hirejutsu.companies import read_starred
+from hirejutsu.models import Job
+from hirejutsu.store import Store
 from hirejutsu.ui.api import shell
 from uiclient import AppClient
 
@@ -257,6 +260,23 @@ def test_without_companies_the_list_says_how_to_add_one(page, home):
     expect(page.locator(".head .sub")).to_have_text("0 companies")
 
 
+def test_find_the_companies_your_saved_jobs_link_to(page, home, sites):
+    with Store(home / "hirejutsu.db") as store:
+        store.upsert_jobs([
+            Job("remoteok", "1", "Engineer", "Hooli", "https://jobs.lever.co/hooli/1"),
+            Job("remoteok", "2", "Engineer", "Ghost", "https://x/2", description="See https://jobs.lever.co/ghost"),
+        ], datetime.now(timezone.utc))
+    sites.routes[f"{LEVER}/hooli"] = fixture("lever.json")
+    rows = show_companies(page)
+    page.get_by_role("button", name="Find companies in saved jobs").click()
+    expect(page.locator(".task .summary")).to_have_text("Added 1 company.")
+    found = card(page, "Found in saved jobs").locator("p")
+    expect(found).to_have_count(2)
+    expect(found.first).to_have_text("Added Hooli (lever:hooli) with 3 open jobs")
+    expect(found.last).to_have_text(re.compile(r"^Skipped lever:ghost, not a live board: 404"))
+    expect(rows).to_have_count(4)
+
+
 def test_the_add_button_waits_while_a_task_runs(page, client):
     ready, go = threading.Event(), threading.Event()
 
@@ -270,6 +290,7 @@ def test_the_add_button_waits_while_a_task_runs(page, client):
     ready.wait(10)
     page.evaluate("window.dispatchEvent(new Event('focus'))")
     expect(page.get_by_role("button", name="Add", exact=True)).to_be_disabled()
+    expect(page.get_by_role("button", name="Find companies in saved jobs")).to_be_disabled()
     # A task of another screen shows there, not here.
     expect(page.locator(".task")).to_have_count(0)
     go.set()

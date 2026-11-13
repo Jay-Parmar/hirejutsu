@@ -1454,3 +1454,10 @@ button.file:hover {
 .add .actions {
   margin-top: 4px;
 }
+
+/* Finding companies in saved jobs, under the form. */
+.card .find {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}

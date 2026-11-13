@@ -1,13 +1,13 @@
 // Companies: the career pages hirejutsu reads, built-in and your own, as hirejutsu companies lists them, with a
-// filter and a search. Star a company to hear of every new matching job there, or add one from its careers link.
-// Adding asks the company's job board, so it goes on in the background.
+// filter and a search. Star a company to hear of every new matching job there, or add one from its careers link or
+// from the links in your saved jobs. Adding asks the company's job board, so it goes on in the background.
 import { get, post } from "../api.js";
 import { ask, badge, button, card, empty, fill, h, head, keys, outside, table, toast } from "../parts.js";
 import { follow, start } from "../tasks.js";
 import { progress } from "./run.js";
 
 // The tasks of this screen, which it shows as they go.
-const TASKS = ["Add a company"];
+const TASKS = ["Add a company", "Find companies"];
 
 export async function show(root, { query }) {
   // What the list shows: the companies of one ATS or your own ones, and a search. The address keeps both, so Back
@@ -20,7 +20,7 @@ export async function show(root, { query }) {
     count: h("span", {}),
     list: h("div", { class: "companies" }),
     starred: h("div", {}),
-    task: h("div", {}),
+    task: h("div", { class: "outcome" }),
     // The Star button of each company the list shows, by key.
     stars: new Map(),
     // The task of this screen as last seen, and the buttons that start one, which wait while any task runs.
@@ -89,16 +89,26 @@ function taskEnded(screen, task) {
 
 // The task of this screen that runs or ran last, with each step it has said and what it came to.
 function showTask(screen) {
-  fill(screen.task, screen.last && progress(screen.last));
+  const task = screen.last;
+  fill(screen.task, task && progress(task), task && task.result && outcome(task));
 }
 
-// Add a company from the link to its careers page or one of its jobs, as companies add does.
+// What a task came to besides its summary: the companies it found in your saved jobs.
+function outcome(task) {
+  if (task.name !== "Find companies") return null;
+  const lines = [...task.result.added, ...task.result.skipped];
+  return lines.length > 0 && card("Found in saved jobs", ...lines.map((line) => h("p", {}, line)));
+}
+
+// Add a company from the link to its careers page or one of its jobs, as companies add does, or the companies your
+// saved jobs link to, as companies discover does.
 function addCard(screen) {
   const link = h("input", { type: "text", autocomplete: "off", placeholder: "jobs.lever.co/acme" });
   const name = h("input", { type: "text", autocomplete: "off" });
   const add = h("button", { type: "submit" }, "Add");
+  const find = button("Find companies in saved jobs", () => start("/api/companies/discover"));
   screen.boxes = [link, name];
-  screen.starts.push(add);
+  screen.starts.push(add, find);
   const submit = (event) => {
     event.preventDefault();
     start("/api/companies/add", { link: link.value, name: name.value });
@@ -113,6 +123,8 @@ function addCard(screen) {
       h("label", {}, "Name (optional)", name),
       h("div", { class: "actions" }, add),
     ),
+    h("p", { class: "about find" }, "Or add the companies whose career pages your saved jobs link to."),
+    h("div", { class: "actions" }, find),
   );
 }
 
