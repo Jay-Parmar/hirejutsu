@@ -83,7 +83,13 @@ async function mark(root, pick, status) {
   await post(`/api/jobs/${pick.id}/status`, change);
   await load(root);
   const [, , said] = MARKS.find(([name]) => name === status);
-  toast(`#${pick.number} ${said}`);
+  toast(`#${pick.number} ${said}`, { undo: () => restore(root, pick) });
+}
+
+// Give a pick back the status it had before it was marked, after a slip of the hand.
+async function restore(root, pick) {
+  await post(`/api/jobs/${pick.id}/status`, { status: pick.status });
+  await load(root);
 }
 
 // The score as a number and as a bar that is full at 1.

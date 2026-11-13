@@ -149,7 +149,7 @@ def statuses(home) -> dict[int, str]:
 def test_applied_and_later_mark_a_pick(page, home):
     first, second = page.locator(".pick:first-child"), page.locator(".pick:nth-child(2)")
     first.get_by_role("button", name="Applied").click()
-    expect(page.locator(".toast")).to_have_text("#1 marked as applied")
+    expect(page.locator(".toast span")).to_have_text("#1 marked as applied")
     expect(first.locator(".badge")).to_have_text("applied")
     expect(first.get_by_role("button", name="Applied")).to_have_attribute("aria-pressed", "true")
     expect(first.get_by_role("button", name="Later")).to_have_attribute("aria-pressed", "false")
@@ -173,7 +173,7 @@ def test_skip_asks_for_a_reason_and_keeps_it_as_a_note(page, home):
     dialog.get_by_label("Reason (optional)").fill("too senior")
     dialog.get_by_role("button", name="Skip").click()
     expect(first.locator(".badge")).to_have_text("skipped")
-    expect(page.locator(".toast")).to_have_text("#1 skipped")
+    expect(page.locator(".toast span")).to_have_text("#1 skipped")
     expect(dialog).to_have_count(0)
     assert (statuses(home)[1], notes(home, 1)) == ("skipped", ["Skipped: too senior"])
 
@@ -195,6 +195,17 @@ def test_a_skip_that_is_cancelled_changes_nothing(page, home):
     page.get_by_role("dialog").get_by_role("button", name="Cancel").click()
     expect(page.get_by_role("dialog")).to_have_count(0)
     assert statuses(home)[1] == "new"
+
+
+def test_undo_gives_a_pick_back_the_status_it_had(page, home):
+    first = page.locator(".pick:first-child")
+    first.get_by_role("button", name="Later").click()
+    first.get_by_role("button", name="Applied").click()
+    expect(page.locator(".toast span")).to_have_text(["#1 saved for later", "#1 marked as applied"])
+    page.locator(".toast").last.get_by_role("button", name="Undo").click()
+    expect(first.locator(".badge")).to_have_text("saved")
+    expect(page.locator(".toast")).to_have_count(1)
+    assert statuses(home)[1] == "saved"
 
 
 def test_a_request_that_fails_says_why_in_a_toast(page, client, monkeypatch, problems):

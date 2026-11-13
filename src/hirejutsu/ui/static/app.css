@@ -344,6 +344,12 @@ dialog .buttons {
   color: var(--ink);
 }
 
+.toast button {
+  border-color: var(--muted);
+  background: none;
+  color: inherit;
+}
+
 /* Today */
 
 .picks {

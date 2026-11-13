@@ -95,9 +95,17 @@ export function ask({ title, text = "", confirm = "OK", field = "" }) {
   });
 }
 
-// A short message at the bottom of the window that goes away by itself.
-export function toast(message, { error = false } = {}) {
-  const item = h("div", { class: error ? "toast error" : "toast", role: error ? "alert" : null }, message);
+// A short message at the bottom of the window that goes away by itself. undo, a function, adds an Undo
+// button that calls it.
+export function toast(message, { error = false, undo = null } = {}) {
+  const item = h("div", { class: error ? "toast error" : "toast", role: error ? "alert" : null }, h("span", {}, message));
+  if (undo) {
+    const act = () => {
+      item.remove();
+      undo();
+    };
+    item.append(button("Undo", act));
+  }
   document.getElementById("toasts").append(item);
   setTimeout(() => item.remove(), error ? 8000 : 5000);
 }
