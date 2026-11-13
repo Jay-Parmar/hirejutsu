@@ -48,6 +48,12 @@ def test_only_web_links_are_opened(client, monkeypatch):
     assert opened == []
 
 
+def test_quit_answers_then_stops_the_server(client):
+    assert client.post("/api/quit") == {}
+    client.thread.join(10)
+    assert not client.thread.is_alive()
+
+
 def test_fetch_times_read_the_way_you_would_say_them():
     now = datetime(2026, 11, 13, 15, 0).astimezone()
     assert shell.fetched(now.replace(hour=9, minute=2), now) == "Jobs fetched today at 09:02"

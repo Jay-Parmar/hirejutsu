@@ -1,4 +1,4 @@
-"""What the page shell needs: the status area of the header and links that open in your own browser."""
+"""What the page shell needs: the status area of the header, links that open in your own browser and Quit."""
 
 import re
 from datetime import datetime, timedelta
@@ -23,6 +23,13 @@ def open_link(request: Request) -> dict:
     if web_link(url) == "#" or re.search(r"\s", url):
         raise ApiError("Only web links can be opened")
     open_url(url)
+    return {}
+
+
+@route("POST", "/api/quit")
+def quit_app(request: Request) -> dict:
+    """Stop the app, for the Quit item."""
+    request.server.stop()
     return {}
 
 

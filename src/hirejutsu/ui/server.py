@@ -5,6 +5,7 @@ import logging
 import re
 import secrets
 import socket
+import threading
 from contextlib import contextmanager
 from http import HTTPStatus
 from http.cookies import CookieError, SimpleCookie
@@ -79,6 +80,10 @@ class Server(ThreadingHTTPServer):
     def cookie(self) -> str:
         # Cookies are shared by every port of a host, so the name keeps one server's cookie from another's.
         return f"hirejutsu_{self.port}"
+
+    def stop(self) -> None:
+        """Stop serving once the request being answered is done."""
+        threading.Thread(target=self.shutdown, daemon=True).start()
 
     def handle_error(self, request, client_address) -> None:
         """A request that broke off, like one from a window closed while it loaded, is only worth a debug line."""
