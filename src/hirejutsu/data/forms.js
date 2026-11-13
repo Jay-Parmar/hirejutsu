@@ -147,6 +147,16 @@
     return found;
   }
 
-  const actions = { fields };
+  // The radio buttons, check boxes or yes and no buttons of a field, marked where a person would click them.
+  function choicesOf(ref) {
+    unmark('data-hirejutsu-choice');
+    const box = document.querySelector(`[data-hirejutsu-field="${ref}"]`);
+    return (box ? choices(box) : []).map((choice, index) => {
+      choice.target.setAttribute('data-hirejutsu-choice', index);
+      return choice.text;
+    });
+  }
+
+  const actions = { fields, choices: choicesOf };
   return actions[action](argument);
 }

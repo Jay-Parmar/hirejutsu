@@ -6,9 +6,29 @@ from pathlib import Path
 import pytest
 
 from hirejutsu import browser
+from hirejutsu.applicant import Applicant, Position
 from hirejutsu.errors import HirejutsuError
+from hirejutsu.fill import fill_form
 
 PAGES = Path(__file__).parent / "fixtures" / "forms"
+DETAILS = Applicant(
+    first_name="Asha",
+    last_name="Rao",
+    email="asha@example.com",
+    phone="9876543210",
+    phone_code="+91",
+    address={"city": "Pune", "state": "Maharashtra", "country": "India"},
+    links={
+        "linkedin": "https://www.linkedin.com/in/asha", "github": "https://github.com/asha",
+        "portfolio": "https://asha.dev",
+    },
+    work=[Position("Backend Engineer", "Acme", "Pune", "2021-04")],
+    answers={
+        "authorized_to_work": "Yes", "needs_sponsorship": "No", "willing_to_relocate": "Yes",
+        "notice_period": "30 days", "gender": "Female", "ethnicity": "Asian",
+    },
+)
+BASED = "To help us with scheduling and time zones: where are you based?"
 ADDRESS = 'What is the address from which you plan on working? If you would need to relocate, please type "relocating".'
 SPONSORSHIP = (
     "Do you now or will you in the future require work visa sponsorship from us (for example, H-1B, F-1, etc.)?"
@@ -120,8 +140,7 @@ def test_lever_fields_are_read_with_their_choices(window):
 def test_ashby_fields_are_read_with_their_yes_and_no_buttons(window):
     fields = by_label(open_page(window, "ashby.html"))
     assert list(fields) == [
-        "Name", "Email", "Phone Number", "Resume", "Current Company",
-        "To help us with scheduling and time zones: where are you based?",
+        "Name", "Email", "Phone Number", "Resume", "Current Company", BASED,
         "Are you authorized to work in the United States?", SPONSORSHIP,
         "Are you open to relocating to Pune for this hybrid role?", "Linkedin Profile", "Portfolio or other website",
         "Additional Information", "Gender", "Race", "Veteran Status",
@@ -137,3 +156,35 @@ def test_ashby_fields_are_read_with_their_yes_and_no_buttons(window):
     assert relocate.options[0] == "Yes, I am open to relocation"
     assert (fields["Current Company"].required, fields["Gender"].required) == (False, False)
     assert fields["Gender"].ids == ("_systemfield_eeoc_gender", "survey__systemfield_eeoc_gender")
+
+
+def test_an_ashby_form_is_filled_in_the_browser(window):
+    page = open_page(window, "ashby.html")
+    report = fill_form(page, "ashby", DETAILS)
+    assert {field.label: field.value for field in page.fields()} == {
+        "Name": "Asha Rao", "Email": "asha@example.com", "Phone Number": "+91 9876543210", "Resume": "",
+        "Current Company": "Acme", BASED: "", "Are you authorized to work in the United States?": "Yes",
+        SPONSORSHIP: "No", "Are you open to relocating to Pune for this hybrid role?": "Yes, I am open to relocation",
+        "Linkedin Profile": "https://www.linkedin.com/in/asha", "Portfolio or other website": "https://asha.dev",
+        "Additional Information": "", "Gender": "Female", "Race": "Asian (Not Hispanic or Latino)",
+        "Veteran Status": "",
+    }
+    assert [field.label for field in report.left] == ["Resume", BASED, "Additional Information", "Veteran Status"]
+    assert ("Are you authorized to work in the United States?", "Yes") in report.filled
+
+
+def test_dropdowns_and_radio_buttons_are_answered_on_lever(window):
+    page = open_page(window, "lever.html")
+    fill_form(page, "lever", DETAILS)
+    fields = by_label(page)
+    assert fields["Are you legally authorized to work in India?"].value == "yes"
+    assert fields["What is your notice period?"].value == "30 days"
+    assert (fields["Gender"].value, fields["Race"].value) == ("Female", "Asian (Not Hispanic or Latino)")
+    assert (fields["Veteran status"].value, fields["Pronouns"].value) == ("", "")
+
+
+def test_nothing_is_agreed_to_and_nothing_is_sent(window):
+    page = open_page(window, "lever.html")
+    fill_form(page, "lever", DETAILS)
+    assert by_label(page)["I agree that Acme may keep my data for future job openings"].value == ""
+    assert window.tab.evaluate("document.body.dataset.submitted") is None

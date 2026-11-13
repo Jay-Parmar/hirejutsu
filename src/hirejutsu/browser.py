@@ -260,3 +260,38 @@ class FormPage(Tab):
                 self.frame = frame
                 return rows
         return []
+
+    def fill(self, field: Field, value: str) -> bool:
+        """Put value in a field the way a person would. False when the page did not take it."""
+        if field.kind in ("radio", "checkbox", "checkboxes"):
+            return bool(self.call(lambda tab: self.click_choice(field, value)))
+        control = self.frame.locator(f'[data-hirejutsu-control="{field.ref}"]')
+        fillers = {"text": self.type_text, "textarea": self.type_text, "select": self.choose}
+        filler = fillers.get(field.kind)
+        return bool(filler and self.call(lambda tab: filler(control, field, value)))
+
+    def type_text(self, control, field: Field, value: str) -> bool:
+        control.fill(value)
+        # Lever only keeps what was typed, over what it reads in a resume, once the field loses focus.
+        control.blur()
+        return True
+
+    def choose(self, control, field: Field, value: str) -> bool:
+        """Pick the option of a dropdown that is the value."""
+        index = best_option(value, list(field.options))
+        if index is None:
+            return False
+        control.select_option(label=field.options[index])
+        return True
+
+    def click_choice(self, field: Field, value: str) -> bool:
+        """Click the radio button, check box or yes or no button that is the value."""
+        index = best_option(value, self.run("choices", field.ref) or [])
+        if index is None:
+            return False
+        self.frame.locator(f'[data-hirejutsu-choice="{index}"]').click()
+        return True
+
+    def run(self, action: str, argument=None):
+        """One action of forms.js in the frame of the form. None while the page is changing."""
+        return self.call(lambda tab: (self.frame or tab.main_frame).evaluate(script(self.reader), [action, argument]))
