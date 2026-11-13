@@ -14,6 +14,7 @@ JavaScript modules. Nothing is built, installed or loaded from the internet.
 | `src/hirejutsu/commands/ui.py` | the `ui` command: starts the server, opens the window, stops with it |
 | `src/hirejutsu/ui/server.py` | the server: the security rules, the page and its files, API requests |
 | `src/hirejutsu/ui/routes.py` | the route registry: `route`, the `Request` a handler gets, the errors |
+| `src/hirejutsu/ui/files.py` | the files the app wrote, by number, which are the only files it opens |
 | `src/hirejutsu/ui/api/` | the API, a module for each screen: `today.py`, `jobs.py`, `shell.py` |
 | `src/hirejutsu/ui/window.py` | finds Edge or Chrome and opens the app window |
 | `src/hirejutsu/ui/static/index.html` | the page shell: header, navigation, content |
@@ -90,7 +91,7 @@ That keeps other sites out only if the routes do their part:
 - Don't add another way in: no route that skips the checks, no CORS headers, no token in an answer.
 - Check what a request names before acting on it. `/api/open` opens only http and https links, as
   the system would also run a program given its path. A route must not read or write a file whose
-  name comes from the request.
+  name comes from the request, and opens only a file the app wrote or chose itself, as below.
 - Everything from a job post is text someone else wrote: titles, descriptions, links, reasons.
   Send it as it is and let the front end add it as text, which `h` in `parts.js` always does.
 - Keep errors short and free of traces.
@@ -135,6 +136,8 @@ What to know when writing one:
 - For keys, return `keys({ j: next, k: previous })` from `show`. The router calls what `show`
   returns when the screen is left, so return a function that also undoes anything else you set up.
 - Never use `alert`, `confirm` or `prompt`. Results go in a `toast`, questions in `ask`.
+- A button whose request writes files, like Tailor resume, is off until the answer comes, so a second
+  click writes nothing twice.
 - A link to another site is made with `outside` or `linkify`. It opens in the user's own browser,
   where they are signed in to job sites, not in the app window.
 - Keep what the screen needs to come back to in the address, as `jobs.js` keeps its filter and
@@ -194,6 +197,9 @@ def run(app: App, task: Task) -> dict:
   The last task is kept until the next one starts, and is gone when the app stops.
 - A test that starts a task waits for it to end, as `tests/test_ui_run.py` does, so no task outlives
   the fakes of the test.
+- A task about one job, like Fill application, starts with the job's id:
+  `tasks.start("Fill application", work, job.id)`. The task then has it as `job`, and the Job screen
+  of that job shows the task's steps as Run does.
 
 In the front end, `tasks.js` does the rest:
 
@@ -204,6 +210,34 @@ In the front end, `tasks.js` does the rest:
 - While a task runs, the header says how it goes. When it ends, a toast says what it came to and the
   window gets a `focus` event, so a screen that loads again when you come back to the window, like Today,
   shows what the task changed.
+
+## Files the app writes
+
+A route that writes files for you to open, like Tailor resume on the Job screen, answers each one
+with a number. The page sends that number back to open it, never a path or a name:
+
+```python
+from .files import written
+
+
+@route("POST", "/api/jobs/<int:id>/tailor")
+def tailor_job(request: Request) -> dict:
+    """Write a resume and cover note for the job."""
+    paths = tailor.save(...)
+    return {"files": written(request, paths), "folder": str(paths[0].parent)}
+```
+
+- `written(request, paths)` keeps each file in `server.files` and gives
+  `[{"number": 1, "name": "Asha_Rao_Resume_Acme_2026-11-13.docx"}, ...]`. A file written again keeps
+  its number.
+- `POST /api/files/<number>/open` opens a file: a page in your browser, a `.md` or `.txt` file in your
+  editor and anything else in the program the system opens it with, like Word for a `.docx`.
+  `POST /api/files/<number>/folder` opens the folder it is in.
+- Only the numbers the app gave out since it started open anything, so a request can't name a file of
+  its own choosing. A file of yours that a screen opens, like `resume.yaml`, gets a route that opens
+  just that file, like `/api/bank/open`.
+- On the screen, `written(data)` in `job.js` lists the files, each opened with a click on its name, and
+  a button for their folder.
 
 ## Forms and the files they change
 
