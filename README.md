@@ -7,8 +7,8 @@ shows you the 10 best each day. Everything stays on your computer, and it never 
 anywhere for you. On Workday career sites it can type your details into the application form in a
 browser window you control, and you sign in and submit.
 
-- 448 company career pages on Greenhouse, Lever, Ashby, Workday and 7 more applicant tracking
-  systems, plus any company you add
+- 595 company career pages on Greenhouse, Lever, Ashby, Workday and 10 more applicant tracking
+  systems, many of them hiring in India, plus any company you add
 - 9 remote job boards and Hacker News "Who is hiring?"
 - Optional: LinkedIn, Indeed, Naukri, Glassdoor and ZipRecruiter
 - Points picks from job boards to the company's own careers page, where applications get read
@@ -303,8 +303,9 @@ A source that fails is reported and skipped, the others still run.
 ## Company career pages
 
 hirejutsu reads jobs straight from company career pages on Greenhouse, Lever, Ashby,
-SmartRecruiters, Recruitee, Workable, Workday, Personio, Breezy HR, BambooHR and Teamtailor.
-Each of these is a source of its own, and 448 companies come built in.
+SmartRecruiters, Recruitee, Workable, Workday, Personio, Breezy HR, BambooHR, Teamtailor,
+Darwinbox, Keka and Zoho Recruit. Each of these is a source of its own, and 595 companies come
+built in, among them Indian product companies and the India tech centres of many global firms.
 
 ```
 hirejutsu companies                                 # companies per ATS, and the list
@@ -321,12 +322,16 @@ hirejutsu companies unstar Stripe
 Your changes go to `companies.yaml` in the data folder. Set `builtin: false` under `companies`
 in the config to read only your own companies.
 
-To keep the daily fetch to about two minutes, these sources keep only jobs posted within
+Zoho Recruit boards are read from the careers page's RSS feed. Some companies turn it off, and it
+can leave out some of the jobs the page shows.
+
+To keep the daily fetch to a few minutes, these sources keep only jobs posted within
 `search.max_age_days` and, when you have keywords or target titles, jobs whose title shares a
 word with them ("Backend Engineer" also keeps "Engineering Manager"). Set `title_filter: false`
 for a source to keep every job. Greenhouse, SmartRecruiters, Workday and BambooHR need one more
 request per job for its description. They read up to `max_details` (300) new jobs per fetch,
-newest first, and the rest on the next fetch.
+newest first, and the rest on the next fetch. Workday takes the longest, as it lists 20 jobs a
+request; a lower `max_pages` for `workday` makes it quicker.
 
 ## Remote job boards
 
@@ -542,8 +547,9 @@ A group of fewer than 5 applications is too few to tell. When you skip a job, sa
 `hirejutsu skip 12 --reason "too senior"` or when `review` asks. `stats` lists the common reasons
 of the last 30 days and, for clear ones, a setting to try. It never changes your config.
 
-Career pages on Greenhouse, Lever, Ashby, Recruitee, Workable, Personio, Breezy HR, BambooHR and
-Teamtailor list every open job, so hirejutsu notices when one is taken down and no longer picks it.
+Career pages on Greenhouse, Lever, Ashby, Recruitee, Workable, Personio, Breezy HR, BambooHR,
+Teamtailor, Darwinbox and Keka list every open job, so hirejutsu notices when one is taken down and
+no longer picks it.
 If you saved it, applied or have an interview, `fetch` names it and `show` gives the date it closed,
 but its status stays as it is.
 

@@ -45,7 +45,16 @@ def test_careers_page_of_a_board(board, page):
 
 
 def test_every_ats_has_a_careers_page():
-    assert {*CAREERS_PAGES, "workday"} == set(ATSES)
+    assert {*CAREERS_PAGES, "workday", "darwinbox"} == set(ATSES)
+
+
+def test_darwinbox_careers_pages_follow_the_board_name():
+    slugs = ("atherenergy", "careers.acme.com", "godigit/a651fd")
+    assert [careers_page(Company("darwinbox", slug)) for slug in slugs] == [
+        "https://atherenergy.darwinbox.in/ms/candidatev2/main/careers",
+        "https://careers.acme.com/ms/candidatev2/main/careers",
+        "https://godigit.darwinbox.in/ms/candidatev2/a651fd/careers",
+    ]
 
 
 def test_job_boards_are_sources_other_than_career_pages():

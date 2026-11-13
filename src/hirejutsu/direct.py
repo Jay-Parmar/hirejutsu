@@ -13,6 +13,7 @@ from .config import Config
 from .errors import HirejutsuError
 from .models import Job, Match, Profile
 from .ranking import rank
+from .sources import darwinbox
 
 log = logging.getLogger(__name__)
 
@@ -22,7 +23,7 @@ JOB_BOARDS = (
     "linkedin", "indeed", "naukri", "glassdoor", "ziprecruiter",
     "remoteok", "remotive", "weworkremotely", "himalayas", "jobicy", "workingnomads", "fourdayweek", "arbeitnow",
 )
-# Where each ATS lists a company's open jobs, by board name. Workday boards have workday_url.
+# Where each ATS lists a company's open jobs, by board name. Workday and Darwinbox boards have their own.
 CAREERS_PAGES = {
     "greenhouse": "https://job-boards.greenhouse.io/{}",
     "lever": "https://jobs.lever.co/{}",
@@ -34,6 +35,8 @@ CAREERS_PAGES = {
     "breezy": "https://{}.breezy.hr",
     "bamboohr": "https://{}.bamboohr.com/careers",
     "teamtailor": "https://{}.teamtailor.com/jobs",
+    "keka": "https://{}.keka.com/careers",
+    "zohorecruit": "https://{}/jobs/Careers",
 }
 
 
@@ -122,6 +125,8 @@ def careers_page(company: Company) -> str:
     """The web address of a board's careers page."""
     if company.ats == "workday":
         return workday_url(company.slug)
+    if company.ats == "darwinbox":
+        return darwinbox.careers_page(company)
     return CAREERS_PAGES[company.ats].format(quote(company.slug))
 
 

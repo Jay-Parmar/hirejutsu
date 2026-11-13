@@ -274,3 +274,8 @@ def test_the_company_site_is_searched_for_when_the_job_does_not_link_to_it():
         "Initech official website", 'Initech recruiter OR "talent acquisition"',
     ]
     assert searches(client)[0] == {"query": "Initech official website", "max_results": 5}
+
+
+def test_a_job_on_a_shared_careers_site_gives_no_company_domain():
+    job = Job("zohorecruit", "1", "Engineer", "Zoho", "https://zoho.zohorecruit.in/jobs/Careers/1")
+    assert company_domain(job) == ""
