@@ -118,6 +118,29 @@ def test_the_header_says_when_the_app_is_not_running(page, client, problems):
     problems.clear()
 
 
+def test_quit_asks_first_then_stops_the_app_and_says_so(page, client):
+    # A window that has been on more than one screen stays open for the note that the app stopped.
+    page.goto(page.url.replace("#/today", "#/nowhere"))
+    page.go_back()
+    page.wait_for_selector(".pick")
+    page.get_by_role("button", name="Quit").click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog.locator("h2")).to_have_text("Quit hirejutsu?")
+    dialog.get_by_role("button", name="Cancel").click()
+    expect(dialog).to_have_count(0)
+    assert client.thread.is_alive()
+    page.get_by_role("button", name="Quit").click()
+    dialog.get_by_role("button", name="Quit").click()
+    expect(page.locator(".empty h2")).to_have_text("hirejutsu has stopped")
+    expect(page.locator(".empty p")).to_have_text("You can close this window.")
+    client.thread.join(10)
+    assert not client.thread.is_alive()
+    # Nothing of the app is left to ask the server anything.
+    expect(page.locator("#nav, .pick")).to_have_count(0)
+    page.keyboard.press("a")
+    page.evaluate("window.dispatchEvent(new Event('focus'))")
+
+
 def test_today_lists_the_picks_with_their_facts(page):
     page.wait_for_selector(".pick")
     day = datetime.now().astimezone()

@@ -341,6 +341,12 @@ dialog .buttons {
   color: var(--muted);
 }
 
+/* All that is left of the page once the app has quit. */
+body > .empty {
+  grid-area: 1 / 1 / -1 / -1;
+  place-self: center;
+}
+
 .toasts {
   position: fixed;
   right: 16px;
