@@ -615,11 +615,11 @@ hirejutsu prep 42 --open    # open the page when it is done
 The pack has, in this order:
 
 - The job: where it is, its link, when you applied, and its history with your notes.
-- What they ask, and your evidence: the skills the job names, required ones first and nice to have
-  ones last. Each comes with up to 3 of your bullets in `resume.yaml` that show it, the ones that
-  fit the job best, or else the line of your resume that shows it. Then come 3 to 5 short stories
-  to prepare, each built on one of those bullets: the situation, what you did and the result.
-  Stories for required skills come first.
+- What they ask, and your evidence: the skills the job names that you can show, required ones
+  first and nice to have ones last. Each comes with up to 3 of your bullets in `resume.yaml` that
+  show it, the ones that fit the job best, or else the line of your resume that shows it. Then come
+  3 to 5 short stories to prepare, each built on one of those bullets: the situation, what you did
+  and the result. Stories for required skills come first.
 - Gaps: what they ask that your resume doesn't show, each to prepare an honest answer for: what you
   know of it, or how you would learn it.
 - Topics to revise: the skills the job names, as languages, frameworks and tools, data stores,
@@ -630,6 +630,7 @@ The pack has, in this order:
 - Questions to ask them: the team's work, how success is measured in the first months, releases
   and on-call for engineering roles, and the next steps.
 - A checklist: the resume you sent, the links to have ready, and the time and place to confirm.
+- The job post as it was saved, as posts are often taken down before the interview.
 
 The resume you sent is taken to be the newest one `tailor` wrote for the company by the day you
 applied, or else the version of your resume that fits the job best. Without `resume.yaml` the
