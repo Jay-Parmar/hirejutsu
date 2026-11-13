@@ -2,19 +2,19 @@
 
 import re
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 from functools import cache
 from importlib import resources
 from pathlib import Path
 
 from . import tailor
 from .bank import Bank, Bullet, Role
-from .fit import PART_WEIGHTS, Fit
+from .fit import OTHER, PART_WEIGHTS, REQUIRED, Fit
 from .followups import NO_REPLY
 from .learning import APPLIED
 from .models import Job
 from .outreach import EMAILED
-from .referrals import ASKED, Referrer, same_company
+from .referrals import ASKED, Referrer, same_company, who
 from .resume import spellings
 from .store import Store
 
@@ -61,6 +61,27 @@ class Evidence:
     bullets: list[tuple[str, str]] = field(default_factory=list)
     # The line of your resume that shows the skill, kept only when no bullet does.
     line: str = ""
+
+
+@dataclass
+class Pack:
+    """An interview prep pack for one job, its parts in the order they are written."""
+
+    job: Job
+    # The job's statuses and your notes, from Store.history.
+    history: list
+    evidence: list[Evidence]
+    stories: list[tuple[str, str]]
+    topics: dict[str, list[str]]
+    # The years the job asks against yours, like "Years: the job asks 5+, you have 6".
+    years: str
+    applications: list[str]
+    # The people you know at the company, each with whether you asked them for a referral.
+    people: list[tuple[Referrer, str]]
+    emails: list[str]
+    careers: str
+    questions: list[str]
+    checklist: list[str]
 
 
 def evidence(job: Job, asked: list[tuple[str, str]], fit: Fit, bank: Bank) -> list[Evidence]:
@@ -146,7 +167,7 @@ def questions(job: Job) -> list[str]:
 
 
 def company_jobs(store: Store, job: Job) -> list[tuple[Job, list]]:
-    """The jobs at the job's company that have a history, this one too, each with its history from Store.history."""
+    """The jobs at the job's company that have a history, this one too, each with that history."""
     found = []
     for job_id, history in store.histories().items():
         other = job if job_id == job.id else store.get_job(job_id)
@@ -225,12 +246,112 @@ def checklist(job: Job, resume: str, links: list[str]) -> list[str]:
     ]
 
 
+def gap_line(item: Evidence) -> str:
+    """What to prepare for a skill your resume doesn't show: an honest answer, never a claim."""
+    if item.part == REQUIRED:
+        return f"{_skill(item)}: expect a question on it. Say what you know of it and how you would learn it."
+    return f"{_skill(item)}: say what you know of it, or how you would learn it."
+
+
+def markdown(pack: Pack, day: date) -> str:
+    job = pack.job
+    lines = [f"# Interview prep: {job.title} at {job.company}", "",
+             f"Made on {day.isoformat()} from what hirejutsu knows about the job and you.", ""]
+    lines += _job_lines(pack) + _evidence_lines(pack) + _gap_lines(pack) + _topic_lines(pack) + _company_lines(pack)
+    lines += ["## Questions to ask them", ""]
+    lines += [f"{number}. {question}" for number, question in enumerate(pack.questions, start=1)]
+    lines += ["", "## Checklist", ""]
+    lines += [f"- [ ] {item}" for item in pack.checklist]
+    return "\n".join(lines) + "\n"
+
+
+def _job_lines(pack: Pack) -> list[str]:
+    """Where the job is, its link and when you applied, then its history."""
+    job = pack.job
+    applied = applied_on(pack.history)
+    facts = [_place(job), job.url, f"id {job.id}", f"applied on {_day(applied)}" if applied else ""]
+    lines = ["## The job", "", " | ".join(fact for fact in facts if fact), ""]
+    if pack.history:
+        lines += [*(f"- {line}" for line in _history(pack.history)), ""]
+    return lines
+
+
+def _evidence_lines(pack: Pack) -> list[str]:
+    """Each skill the job asks for with what shows you have it, then the stories to prepare."""
+    lines = ["## What they ask, and your evidence", ""]
+    for item in pack.evidence:
+        lines.append(f"- {_skill(item)}")
+        lines += [f"  - {text} ({where})" for text, where in item.bullets]
+        if item.line:
+            lines.append(f"  - From your resume: {item.line}")
+        elif not item.bullets:
+            lines.append("  - Your resume doesn't show it. See Gaps.")
+    if not pack.evidence:
+        lines.append("No skills found in the job.")
+    lines.append("")
+    if pack.stories:
+        lines += ["### Stories to prepare", "",
+                  "Prepare a short story for each: the situation, what you did and the result.", ""]
+        lines += [f'{number}. {skill}: "{line}"' for number, (skill, line) in enumerate(pack.stories, start=1)]
+        lines.append("")
+    return lines
+
+
+def _gap_lines(pack: Pack) -> list[str]:
+    missing = gaps(pack.evidence)
+    if not missing:
+        return ["## Gaps", "", "None found.", ""]
+    return ["## Gaps", "", "They ask for these and your resume doesn't show them. Prepare an honest answer for each.",
+            "", *(f"- {gap_line(item)}" for item in missing), ""]
+
+
+def _topic_lines(pack: Pack) -> list[str]:
+    lines = ["## Topics to revise", ""]
+    lines += [f"- {group}: {', '.join(names)}" for group, names in pack.topics.items()]
+    return lines + [f"- {pack.years}", ""]
+
+
+def _company_lines(pack: Pack) -> list[str]:
+    """Your other applications at the company, the people you know there, who you emailed and its careers page."""
+    lines = ["## The company", "", "### Your other applications there", ""]
+    lines += [f"- {line}" for line in pack.applications] or ["None."]
+    lines += ["", "### People you know there", ""]
+    lines += [f"- {_person(person)}: {asked}" for person, asked in pack.people] or ["Nobody you know there."]
+    if pack.people:
+        lines += ["", "They can tell you about the team and how interviews go there."]
+    lines += ["", "### Recruiters you emailed", ""]
+    lines += [f"- {line}" for line in pack.emails] or ["None."]
+    lines.append("")
+    if pack.careers:
+        lines += [f"Careers page: {pack.careers}", ""]
+    return lines
+
+
+def _place(job: Job) -> str:
+    return job.location or ("Remote" if job.remote else "")
+
+
+def _history(history: list) -> list[str]:
+    """Each status and note of a job on a line, like "2026-11-12 interview: call on Tuesday"."""
+    return [f"{_day(at)} {': '.join(part for part in (status, note) if part)}" for status, at, note in history]
+
+
+def _skill(item: Evidence) -> str:
+    """The skill and the part of the post it is in, like "Python (required)". Skills in no part go without."""
+    return item.skill if item.part == OTHER else f"{item.skill} ({item.part})"
+
+
+def _person(person: Referrer) -> str:
+    """Like "Priya Sharma, SDE 2 (LinkedIn connection)"."""
+    return f"{who(person)} ({person.how})" if person.how else who(person)
+
+
 def _named(job: Job) -> str:
     return f"{job.title} (id {job.id})"
 
 
 def _went(history: list) -> list[str]:
-    """How an application went, like ["applied on 2026-10-01", "rejected on 2026-10-20"]. Empty for no application."""
+    """How an application went, like ["applied on 2026-10-01", "rejected on 2026-10-20"]."""
     steps = []
     for status, at, note in history:
         if status in APPLIED:
