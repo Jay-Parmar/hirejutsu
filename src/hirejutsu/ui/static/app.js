@@ -3,10 +3,14 @@
 import { get, post } from "./api.js";
 import { ask, empty, fill, h, status, toast } from "./parts.js";
 import { route, start, stop } from "./router.js";
+import * as job from "./screens/job.js";
 import * as today from "./screens/today.js";
 
 // Each screen: its path, the module that shows it and, for a screen in the navigation, its name there.
-const SCREENS = [["/today", today, "Today"]];
+const SCREENS = [
+  ["/today", today, "Today"],
+  ["/jobs/:id", job],
+];
 
 const links = SCREENS.filter(([, , name]) => name).map(([path, , name]) => h("a", { href: `#${path}` }, name));
 document.getElementById("nav").prepend(...links);

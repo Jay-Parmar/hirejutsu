@@ -9,11 +9,21 @@ const MARKS = [
   ["saved", "Later", "saved for later"],
 ];
 // The keys and what each does, as the line under the picks says it.
-const KEYS = [["j", "next"], ["k", "previous"], ["a", "applied"], ["s", "skip"], ["l", "later"], ["o", "open"]];
+const KEYS = [
+  ["j", "next"],
+  ["k", "previous"],
+  ["a", "applied"],
+  ["s", "skip"],
+  ["l", "later"],
+  ["o", "open"],
+  ["Enter", "details"],
+];
+// The place of the pick the keys acted on last, kept for when you come back from another screen.
+let place = 0;
 
 export async function show(root) {
   // The picks, the list item of each, the place of the one the keys act on and the last thing asked for.
-  const screen = { root, picks: [], items: [], selected: 0, last: Promise.resolve() };
+  const screen = { root, picks: [], items: [], selected: place, last: Promise.resolve() };
   await load(screen);
   const on = (does) => () => queue(screen, () => does(screen.selected));
   const stop = keys({
@@ -23,6 +33,7 @@ export async function show(root) {
     s: on((index) => mark(screen, index, "skipped")),
     l: on((index) => mark(screen, index, "saved")),
     o: on((index) => open(screen.picks[index])),
+    Enter: on((index) => details(screen.picks[index])),
   });
   // Picks made while the window was in the back, by hirejutsu run or watch, show when you come back to it.
   const refresh = () => queue(screen, () => load(screen));
@@ -75,9 +86,14 @@ function pickItem(screen, pick, index) {
     "li",
     { class: marked ? "pick marked" : "pick", onClick: () => select(screen, index) },
     h("span", { class: "number" }, pick.number),
-    h("div", {}, h("h2", {}, pick.title), facts(pick), reasons(pick), actions(screen, pick, index)),
+    h("div", {}, title(pick), facts(pick), reasons(pick), actions(screen, pick, index)),
     h("div", { class: "aside" }, score(pick.score), marked && badge(pick.status)),
   );
+}
+
+// The title leads to the Job screen, with everything about the job.
+function title(pick) {
+  return h("h2", {}, h("a", { href: `#/jobs/${pick.id}` }, pick.title));
 }
 
 // The company, then where, what it pays, when it was posted and the site it came from, leaving out what is not known.
@@ -115,8 +131,14 @@ function actions(screen, pick, index) {
 // Make the pick at a place in the list the one the keys act on, staying inside the list, and bring it in view.
 function select(screen, index) {
   screen.selected = Math.max(0, Math.min(index, screen.picks.length - 1));
+  place = screen.selected;
   screen.items.forEach((item, place) => item.classList.toggle("selected", place === screen.selected));
   if (screen.items.length) screen.items[screen.selected].scrollIntoView({ block: "nearest" });
+}
+
+// Go to the Job screen of a pick.
+function details(pick) {
+  if (pick) location.hash = `#/jobs/${pick.id}`;
 }
 
 // Show the job on its site in your own browser, to read it and apply there.

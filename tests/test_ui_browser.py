@@ -17,6 +17,13 @@ expect = sync_api.expect
 # Milliseconds a page may take to show something, with room for a busy PC.
 TIMEOUT = 20000
 expect.set_options(timeout=TIMEOUT)
+DESCRIPTION = """We build payments on AWS.
+
+Requirements:
+- 4+ years with Python and Django
+- Kubernetes
+
+More about us: https://acme.example/team."""
 
 
 @pytest.fixture(scope="module")
@@ -35,8 +42,8 @@ def home(tmp_path):
     now = datetime.now(timezone.utc)
     jobs = [
         Job("lever", "a", "Backend Engineer", "Acme", "https://jobs.lever.co/acme/a", location="Pune", remote=True,
-            posted_at=now - timedelta(days=2), salary_min=1800000, salary_max=2500000, salary_currency="INR",
-            salary_period="year"),
+            description=DESCRIPTION, posted_at=now - timedelta(days=2), salary_min=1800000, salary_max=2500000,
+            salary_currency="INR", salary_period="year"),
         Job("greenhouse", "b", "Platform Engineer", "Globex", "https://boards.greenhouse.io/globex/b",
             location="Bengaluru", posted_at=now - timedelta(days=1)),
         Job("lever", "c", "Data Engineer", "Initech", "https://jobs.lever.co/initech/c", remote=True),
@@ -294,7 +301,7 @@ def test_j_and_k_move_between_picks(page):
     expect(selected).to_have_text("3")
     page.keyboard.press("k")
     expect(selected).to_have_text("2")
-    assert texts(page, ".keys kbd") == ["j", "k", "a", "s", "l", "o"]
+    assert texts(page, ".keys kbd") == ["j", "k", "a", "s", "l", "o", "Enter"]
 
 
 def test_a_s_and_l_mark_the_selected_pick_and_go_on_to_the_next(page, home):
@@ -342,8 +349,57 @@ def test_keys_do_nothing_while_you_type_or_hold_ctrl(page, home):
 
 
 def test_clicking_a_pick_selects_it(page):
-    page.locator(".pick:last-child h2").click()
+    page.locator(".pick:last-child .facts").click()
     expect(page.locator(".pick.selected .number")).to_have_text("3")
+
+
+def show_job(page, job_id: int) -> None:
+    page.goto(page.url.split("#")[0] + f"#/jobs/{job_id}")
+    page.wait_for_selector(".screen h1")
+
+
+def test_the_title_of_a_pick_leads_to_the_job_in_full(page):
+    page.locator(".pick:first-child h2 a").click()
+    expect(page.locator("h1")).to_have_text("Backend Engineer")
+    assert page.url.endswith("#/jobs/1")
+    assert texts(page, ".head .sub span") == ["Acme", "new"]
+    assert texts(page, ".details dt") == ["ID", "Status", "Location", "Remote", "Salary", "Posted", "First seen",
+                                          "Last seen", "Source", "Link"]
+    assert texts(page, ".details dd")[:5] == ["1", "new", "Pune", "yes", "INR 18,00,000 - 25,00,000 / year"]
+    expect(page.locator(".description")).to_have_text(DESCRIPTION)
+    assert texts(page, ".description a") == ["https://acme.example/team"]
+    assert texts(page, ".details a") == ["https://jobs.lever.co/acme/a"]
+
+
+def test_enter_shows_the_selected_pick_and_back_returns_to_it(page):
+    page.wait_for_selector(".pick")
+    page.keyboard.press("j")
+    page.keyboard.press("Enter")
+    expect(page.locator("h1")).to_have_text("Platform Engineer")
+    page.get_by_role("link", name="Back").click()
+    expect(page.locator(".pick.selected .number")).to_have_text("2")
+    assert "Enter" in texts(page, ".keys kbd")
+
+
+def test_a_job_shows_its_history_and_notes_oldest_first(page, home):
+    with Store(home / "hirejutsu.db") as store:
+        store.set_status(2, "applied")
+        store.add_note(2, "Recruiter called back")
+    show_job(page, 2)
+    assert texts(page, ".history li .badge") == ["applied"]
+    assert texts(page, ".history li .note") == ["Recruiter called back"]
+    assert texts(page, ".head .sub .badge") == ["applied"]
+    expect(page.locator(".description")).to_have_text("No description saved.")
+    show_job(page, 3)
+    expect(page.locator(".history")).to_have_count(0)
+
+
+def test_a_job_that_is_not_there_says_so(page, problems):
+    page.goto(page.url.split("#")[0] + "#/jobs/99")
+    expect(page.locator(".empty h2")).to_have_text("This screen did not load")
+    expect(page.locator(".empty p")).to_have_text("No job with id 99")
+    # The browser notes the answer 404 itself.
+    problems.clear()
 
 
 def test_a_request_that_fails_says_why_in_a_toast(page, client, monkeypatch, problems):

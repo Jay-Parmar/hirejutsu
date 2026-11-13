@@ -31,10 +31,10 @@ export function button(label, onClick, { kind = null, pressed = null, disabled =
   return h("button", { type: "button", class: kind, "aria-pressed": state, disabled, onClick }, label);
 }
 
-// The top of a screen: its name, and a few short facts on the right.
+// The top of a screen: its name, and a few short facts on the right. A fact is text or an element, like a badge.
 export function head(title, ...facts) {
-  const sub = h("p", { class: "sub" }, shown(facts).map((fact) => h("span", {}, fact)));
-  return h("div", { class: "head" }, h("h1", {}, title), sub);
+  const parts = shown(facts).map((fact) => (typeof fact === "string" ? h("span", {}, fact) : fact));
+  return h("div", { class: "head" }, h("h1", {}, title), h("p", { class: "sub" }, parts));
 }
 
 // A titled box for one part of a screen.
