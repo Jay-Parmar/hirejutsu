@@ -1,8 +1,10 @@
 import threading
+from datetime import datetime, timezone
 
+import pytest
 import requests
 
-from hirejutsu.http import DEFAULTS, Client, Throttle
+from hirejutsu.http import DEFAULTS, Client, Throttle, asked_wait
 
 
 class Clock:
@@ -41,6 +43,19 @@ class Site(requests.adapters.BaseAdapter):
 
     def close(self):
         pass
+
+
+def refused(wait=None):
+    """A "too many requests" answer, with the wait the site asks for when it names one."""
+    return 429, ({"Retry-After": str(wait)} if wait is not None else {})
+
+
+def quiet_client(site, clock, **kwargs):
+    """A client talking to the site, with no pace of its own and a clock that only counts its waits."""
+    client = Client(per_second=0, **kwargs)
+    client.sleep = clock.sleep
+    client.session.mount("https://", site)
+    return client
 
 
 def test_the_first_request_to_a_site_goes_out_at_once():
@@ -111,3 +126,58 @@ def test_each_request_waits_its_turn_for_its_site():
     client.get_json("https://example.com/jobs?page=2")
     client.get_json("https://other.example/jobs")
     assert clock.slept == [0.5]
+
+
+def test_a_refused_request_is_tried_again_after_the_wait_the_site_asks():
+    clock, site = Clock(), Site(refused(3))
+    assert quiet_client(site, clock).get_json("https://example.com/jobs") == {}
+    assert clock.slept == [3]
+    assert len(site.sent) == 2
+
+
+def test_a_refused_request_waits_two_seconds_when_the_site_names_no_wait():
+    clock, site = Clock(), Site(refused())
+    quiet_client(site, clock).get_json("https://example.com/jobs")
+    assert clock.slept == [2]
+
+
+def test_a_request_refused_every_time_is_given_up():
+    clock, site = Clock(), Site(refused(1), refused(1), refused(1))
+    with pytest.raises(requests.HTTPError):
+        quiet_client(site, clock).get_json("https://example.com/jobs")
+    assert clock.slept == [1, 1]
+    assert len(site.sent) == 3
+
+
+def test_a_wait_of_hours_is_not_waited_for():
+    clock, site = Clock(), Site(refused(82600))
+    with pytest.raises(requests.HTTPError):
+        quiet_client(site, clock).get_json("https://example.com/jobs")
+    assert clock.slept == []
+    assert len(site.sent) == 1
+
+
+def test_each_new_try_waits_its_turn_too():
+    clock, site = Clock(), Site(refused(0))
+    client = quiet_client(site, clock)
+    client.throttle = Throttle(2, clock.time, clock.sleep)
+    client.get_json("https://example.com/jobs")
+    assert clock.slept == [0, 0.5]
+
+
+def answer(**headers):
+    response = requests.Response()
+    response.headers.update(headers)
+    return response
+
+
+def test_the_wait_a_site_asks_for_is_read_in_seconds_or_as_a_date():
+    now = datetime(2026, 11, 13, 12, 0, tzinfo=timezone.utc)
+    assert asked_wait(answer(**{"Retry-After": "120"}), now) == 120
+    assert asked_wait(answer(**{"Retry-After": "Fri, 13 Nov 2026 12:00:30 GMT"}), now) == 30
+    assert asked_wait(answer(**{"Retry-After": "Fri, 13 Nov 2026 11:00:00 GMT"}), now) == 0
+
+
+def test_no_wait_is_read_from_a_missing_or_broken_header():
+    assert asked_wait(answer()) is None
+    assert asked_wait(answer(**{"Retry-After": "soon"})) is None

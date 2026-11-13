@@ -2,31 +2,38 @@
 
 import threading
 import time
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from urllib.parse import urlsplit
 
 import requests
 from requests.adapters import HTTPAdapter
-from urllib3.exceptions import MaxRetryError, ResponseError
 from urllib3.util.retry import Retry
 
 from . import __version__
 
 # per_second is the most requests a second sent to one site. Sites flag clients that ask faster.
 DEFAULTS = {"timeout": 20, "retries": 2, "user_agent": "", "per_second": 2}
-# The longest wait a server may ask for before a request is tried again. Rate limits can ask for a day,
+TOO_MANY_REQUESTS = 429
+# Seconds before a refused request is tried again, when the site names no wait.
+RETRY_WAIT = 2
+# The longest wait a site may ask for before a request is tried again. Rate limits can ask for a day,
 # and one board must not hold up the whole fetch for that long.
 MAX_RETRY_AFTER = 60
 
 
-class Retries(Retry):
-    """urllib3's retries, except that a server asking to wait longer than MAX_RETRY_AFTER gets none."""
-
-    def increment(self, method=None, url=None, response=None, error=None, _pool=None, _stacktrace=None):
-        wait = self.get_retry_after(response) if response is not None else None
-        if wait is not None and wait > MAX_RETRY_AFTER:
-            reason = f"the server asked to wait over {MAX_RETRY_AFTER} seconds before trying again"
-            raise MaxRetryError(_pool, url, ResponseError(reason))
-        return super().increment(method, url, response, error, _pool, _stacktrace)
+def asked_wait(response: requests.Response, now: datetime | None = None) -> float | None:
+    """Seconds a site asks to wait in its Retry-After header, or None when it names no wait."""
+    value = response.headers.get("Retry-After", "").strip()
+    if value.isdigit():
+        return int(value)
+    try:
+        when = parsedate_to_datetime(value)
+    except (TypeError, ValueError):
+        return None
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=timezone.utc)
+    return max(0.0, (when - (now or datetime.now(timezone.utc))).total_seconds())
 
 
 class Throttle:
@@ -59,6 +66,7 @@ class Client:
         self.retries = retries
         self.user_agent = user_agent or f"hirejutsu/{__version__}"
         self.throttle = Throttle(per_second)
+        self.sleep = time.sleep
         self._local = threading.local()
 
     @classmethod
@@ -72,11 +80,13 @@ class Client:
         if session is None:
             session = requests.Session()
             session.headers["User-Agent"] = self.user_agent
-            retry = Retries(
+            # A refusal (429) is left to _send, which reads how long the site asks to wait.
+            retry = Retry(
                 total=self.retries,
                 backoff_factor=1,
-                status_forcelist=(429, 500, 502, 503, 504),
+                status_forcelist=(500, 502, 503, 504),
                 allowed_methods=None,
+                respect_retry_after_header=False,
             )
             adapter = HTTPAdapter(max_retries=retry)
             session.mount("https://", adapter)
@@ -85,8 +95,17 @@ class Client:
         return session
 
     def _send(self, method: str, url: str, **kwargs) -> requests.Response:
-        self.throttle.wait(urlsplit(url).netloc.lower())
-        response = self.session.request(method, url, timeout=self.timeout, **kwargs)
+        site = urlsplit(url).netloc.lower()
+        for attempt in range(self.retries + 1):
+            self.throttle.wait(site)
+            response = self.session.request(method, url, timeout=self.timeout, **kwargs)
+            if response.status_code != TOO_MANY_REQUESTS:
+                break
+            wait = asked_wait(response)
+            wait = RETRY_WAIT if wait is None else wait
+            if attempt == self.retries or wait > MAX_RETRY_AFTER:
+                break
+            self.sleep(wait)
         response.raise_for_status()
         return response
 
