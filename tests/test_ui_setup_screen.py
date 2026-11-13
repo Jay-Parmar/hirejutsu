@@ -2,6 +2,7 @@
 
 import re
 import shutil
+from pathlib import Path
 
 import pytest
 import yaml
@@ -15,6 +16,7 @@ expect = sync_api.expect
 # Milliseconds a page may take to show something, with room for a busy PC.
 TIMEOUT = 20000
 expect.set_options(timeout=TIMEOUT)
+FIXTURES = Path(__file__).parent / "fixtures"
 RESUME = """Asha Rao
 asha@example.com | +91 98765 43210 | linkedin.com/in/asha-rao
 Backend Engineer
@@ -94,6 +96,24 @@ def current(page):
 
 def texts(page, selector: str) -> list[str]:
     return [text.strip() for text in page.locator(selector).all_inner_texts()]
+
+
+
+def test_a_new_user_opens_on_the_setup(page, client):
+    expect(page.locator("h1")).to_have_text("Set up hirejutsu")
+    assert page.url == f"http://127.0.0.1:{client.server.port}/#/setup"
+
+
+def test_a_config_whose_resume_is_not_there_opens_on_the_setup_too(page, home, client):
+    # As setup.bat leaves the data folder.
+    (home / "config.yaml").write_text(template(), encoding="utf-8")
+    page.goto(client.server.start_url)
+    expect(page.locator("h1")).to_have_text("Set up hirejutsu")
+    (home / "resume.pdf").write_bytes((FIXTURES / "resume.pdf").read_bytes())
+    with page.expect_response(lambda response: response.url.endswith("/api/setup")):
+        page.goto(client.server.start_url)
+    expect(page.locator("h1")).to_have_text("Today")
+    assert page.url.endswith("#/today")
 
 
 def test_choosing_your_resume_shows_what_was_read_from_it(page, home, resume):
