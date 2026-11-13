@@ -281,6 +281,17 @@ def test_ashby_gets_the_resume_in_its_own_box_and_the_cover_letter_as_text(windo
     assert window.tab.evaluate(autofill) == 0
 
 
+def test_a_greenhouse_form_in_a_frame_of_a_company_page_is_filled(window, tmp_path):
+    resume, _ = files(tmp_path)
+    page = open_page(window, "company.html")
+    report = fill_form(page, "greenhouse", DETAILS, resume=resume)
+    fields = by_label(page)
+    assert [fields[label].value for label in ("First Name", "Country", "Location (City)", "Resume/CV", "Gender")] == [
+        "Asha", "India +91", "Pune, Maharashtra, India", "resume.pdf", "Female",
+    ]
+    assert len(report.filled) == 12
+
+
 def test_nothing_is_agreed_to_and_nothing_is_sent(window):
     page = open_page(window, "lever.html")
     fill_form(page, "lever", DETAILS)
