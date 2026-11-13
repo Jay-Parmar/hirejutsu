@@ -125,6 +125,8 @@ What to know when writing one:
 - `parts.js` has the pieces: `h` for elements, `fill`, `head`, `card`, `table`, `badge`, `button`,
   `empty`, `toast`, `ask` for a question in a dialog, `keys`, `linkify` and `outside` for links to
   other sites, and `status` for the header. Use them before writing new ones.
+- `h` and `fill` leave out `null`, `false` and `""` but show a number, so leave out a part with
+  `list.length > 0 && part`. With `list.length && part`, an empty list shows a 0.
 - `get` and `post` from `api.js` return the JSON answered. A request that fails shows why in a
   toast and throws. The router then says the screen did not load, so a screen needs no error
   handling of its own. Pass `{ quiet: true }` to show the error yourself, as `job.js` does in its

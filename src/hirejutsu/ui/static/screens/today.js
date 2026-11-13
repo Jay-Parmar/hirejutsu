@@ -60,9 +60,9 @@ async function load(screen) {
   fill(
     screen.root,
     head("Today", data.date, count),
-    data.todo.length && card("To do", h("ul", {}, data.todo.map((line) => h("li", {}, line)))),
+    data.todo.length > 0 && card("To do", h("ul", {}, data.todo.map((line) => h("li", {}, line)))),
     data.picks.length ? h("ol", { class: "picks" }, screen.items) : noPicks(),
-    data.picks.length && keysLine(),
+    data.picks.length > 0 && keysLine(),
   );
   select(screen, screen.selected);
 }

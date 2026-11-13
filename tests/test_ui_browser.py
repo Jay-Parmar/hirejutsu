@@ -110,6 +110,12 @@ def texts(page, selector: str) -> list[str]:
     return [text.strip() for text in page.locator(selector).all_inner_texts()]
 
 
+def loose_text(locator) -> list[str]:
+    """Text right in an element, outside the elements in it, like a 0 left by an empty list."""
+    return locator.evaluate("(element) => [...element.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE)"
+                            ".map((node) => node.textContent)")
+
+
 def test_the_window_opens_signed_in_on_today_without_the_token_in_its_address(page, client):
     page.wait_for_selector(".pick")
     assert page.url == f"http://127.0.0.1:{client.server.port}/#/today"
@@ -192,6 +198,7 @@ def test_a_day_without_picks_says_how_to_get_them(page, home):
     expect(page.locator(".empty h2")).to_have_text("No picks for today yet")
     expect(page.get_by_role("link", name="go to Run")).to_have_attribute("href", "#/run")
     expect(page.locator(".keys")).to_have_count(0)
+    assert loose_text(page.locator(".screen")) == []
     for key in "jkaslo":
         page.keyboard.press(key)
     expect(page.locator(".toast")).to_have_count(0)
@@ -446,6 +453,8 @@ def test_a_job_without_skills_says_so(page):
     fit = card(page, "Fit")
     expect(fit.locator("p").nth(1)).to_have_text("No skills found in the job.")
     assert texts(fit, "h3") == []
+    assert loose_text(fit) == []
+    assert loose_text(card(page, "Score")) == []
 
 
 def test_a_job_that_cannot_be_scored_says_why_in_its_cards(page, home, problems):

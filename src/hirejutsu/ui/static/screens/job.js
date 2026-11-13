@@ -126,13 +126,14 @@ function scoreParts(match) {
   const checks = match.checks.map(({ name, problem }) => {
     return problem ? h("li", { class: "failed" }, `${name}: failed, ${problem}`) : h("li", {}, `${name}: passed`);
   });
+  const reasons = match.reasons.map((reason) => h("li", {}, linkify(reason)));
   return [
     h("p", { class: "total" }, match.score.toFixed(2)),
     table(columns, match.parts),
     h("h3", {}, "Filters"),
     h("ul", { class: "checks" }, checks),
-    match.reasons.length && h("h3", {}, "Reasons"),
-    match.reasons.length && h("ul", { class: "reasons" }, match.reasons.map((reason) => h("li", {}, linkify(reason)))),
+    reasons.length > 0 && h("h3", {}, "Reasons"),
+    reasons.length > 0 && h("ul", { class: "reasons" }, reasons),
   ];
 }
 
@@ -143,10 +144,10 @@ function fitParts(match) {
   const none = shown.length ? "Your resume shows every skill the job names." : "No skills found in the job.";
   return [
     h("p", {}, match.resume),
-    shown.length && h("h3", {}, "Skills your resume shows"),
-    shown.length && h("ul", { class: "shown" }, shown),
-    missing.length && h("h3", {}, "The job asks for these and your resume doesn't show them"),
-    missing.length && h("ul", { class: "missing" }, missing),
+    shown.length > 0 && h("h3", {}, "Skills your resume shows"),
+    shown.length > 0 && h("ul", { class: "shown" }, shown),
+    missing.length > 0 && h("h3", {}, "The job asks for these and your resume doesn't show them"),
+    missing.length > 0 && h("ul", { class: "missing" }, missing),
     !missing.length && h("p", {}, none),
     h("p", {}, match.years),
     h("p", {}, match.title),
