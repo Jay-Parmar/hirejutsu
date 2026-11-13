@@ -145,6 +145,39 @@ def test_a_link_no_saved_job_has_gets_your_resume(tmp_path, capsys, monkeypatch)
     assert "Resume: resume.docx\n" in capsys.readouterr().out
 
 
+NOTE = "Dear Hiring Manager,\n\nI would like to apply for the Platform Engineer role at Acme.\n"
+
+
+def with_tailored(tmp_path):
+    """A home where hirejutsu tailor wrote a resume and a cover note for the saved job's company."""
+    home = with_resumes(tmp_path)
+    folder = tmp_path / "tailored"
+    folder.mkdir()
+    write_docx(folder / "Asha_Rao_Resume_Acme_2026-11-12.docx", "Asha Rao\nPlatform Engineer")
+    write_docx(folder / "Asha_Rao_Cover_Note_Acme_2026-11-12.docx", NOTE)
+    (folder / "Asha_Rao_Cover_Note_Acme_2026-11-12.txt").write_text(NOTE, encoding="utf-8")
+    return home
+
+
+def test_what_tailor_wrote_for_the_company_is_uploaded(tmp_path, capsys, monkeypatch):
+    page = FakeForm([Field(1, ("resume",), "Resume/CV", "file"), Field(2, ("cover_letter",), "Cover Letter", "file")])
+    fake_window(monkeypatch, page)
+    assert main(["--home", with_tailored(tmp_path), "fill", LEVER]) == 0
+    assert Path(page.value(1)).name == "Asha_Rao_Resume_Acme_2026-11-12.docx"
+    assert Path(page.value(2)).name == "Asha_Rao_Cover_Note_Acme_2026-11-12.docx"
+    out = capsys.readouterr().out
+    assert "Resume: Asha_Rao_Resume_Acme_2026-11-12.docx, tailored for Acme" in out
+    assert "Cover letter: Asha_Rao_Cover_Note_Acme_2026-11-12.docx, tailored for Acme" in out
+    assert "platform.docx" not in out
+
+
+def test_the_cover_note_is_pasted_where_the_form_takes_it_as_text(tmp_path, monkeypatch):
+    page = FakeForm([Field(1, ("comments",), "Add a cover letter or anything else you want to share.", "textarea")])
+    fake_window(monkeypatch, page)
+    assert main(["--home", with_tailored(tmp_path), "fill", LEVER]) == 0
+    assert page.value(1) == NOTE.strip()
+
+
 def test_a_resume_forms_cannot_read_is_left_for_you(tmp_path, capsys, monkeypatch):
     page = with_upload()
     fake_window(monkeypatch, page)

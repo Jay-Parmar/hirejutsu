@@ -7,11 +7,11 @@ from rich.markup import escape
 from .. import browser
 from ..applicant import Applicant, applicant_path, load_applicant
 from ..errors import HirejutsuError
-from ..fill import NAMES, fill_form, form_page, posting, wait_for_form
+from ..fill import NAMES, fill_form, form_page, posting, tailored, wait_for_form
 from ..fit import fits, resume_texts
 from ..forms import UPLOADS, WindowClosed
 from ..models import Job
-from ..resume import load_profile, resume_path
+from ..resume import load_profile, read_text, resume_path
 from ..workday import load_settings
 from .workday import show, wait_closed
 
@@ -41,18 +41,31 @@ def fill(app, args) -> int:
             "This link is not a job on Greenhouse, Lever or Ashby. For a Workday form, use 'hirejutsu workday <link>'."
         )
     system = found[0]
-    resume = choose_resume(app, saved_job(app, found))
+    resume, letter = choose_files(app, details, saved_job(app, found))
     link = form_page(link, system)
     app.console.print(f"Opening {escape(link)} in {browser.NAMES[settings['browser']]}.")
     with browser.open_window(settings, form=True) as page:
         page.goto(link)
-        return fill_page(app, page, system, details, resume)
+        return fill_page(app, page, system, details, resume, letter)
 
 
 def saved_job(app, found: tuple[str, str]) -> Job | None:
     """The saved job that a link opens, if there is one. found is what posting says of the link."""
     jobs = app.store.find_jobs()
     return next((job for job in jobs if found in (posting(job.url), (job.source, job.external_id))), None)
+
+
+def choose_files(app, details: Applicant, job: Job | None) -> tuple[Path | None, Path | None]:
+    """The resume and cover letter to upload, and says which ones.
+
+    What hirejutsu tailor wrote for the company of the saved job comes first.
+    """
+    resume, letter = tailored(app.config, details, job.company) if job else (None, None)
+    if resume:
+        app.console.print(f"Resume: {escape(resume.name)}, tailored for {escape(job.company)}")
+    if letter:
+        app.console.print(f"Cover letter: {escape(letter.name)}, tailored for {escape(job.company)}")
+    return resume or choose_resume(app, job), letter
 
 
 def choose_resume(app, job: Job | None) -> Path | None:
@@ -74,12 +87,23 @@ def choose_resume(app, job: Job | None) -> Path | None:
     return resume
 
 
-def fill_page(app, page, system: str, details: Applicant, resume: Path | None) -> int:
+def letter_text(letter: Path | None) -> str:
+    """A cover letter as text, for a form that takes it in a box for text. The note tailor wrote has a copy as text."""
+    if letter is None:
+        return ""
+    copy = letter.with_suffix(".txt")
+    try:
+        return copy.read_text(encoding="utf-8").strip() if copy.exists() else read_text(letter).strip()
+    except HirejutsuError:
+        return ""
+
+
+def fill_page(app, page, system: str, details: Applicant, resume: Path | None, letter: Path | None) -> int:
     """Fill a one-page form once it shows, then wait while you check and submit it."""
     app.console.print(f"hirejutsu fills the {NAMES[system]} form when it shows. Click Apply if the page asks you to.")
     try:
         wait_for_form(page)
-        report = fill_form(page, system, details, resume)
+        report = fill_form(page, system, details, resume, letter, letter_text(letter))
     except WindowClosed:
         app.console.print("The window was closed before the form showed, so nothing was filled.")
         return 0
