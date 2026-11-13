@@ -8,8 +8,8 @@ from rich.text import Text
 from ..ui.server import load_settings, start
 from ..ui.window import PROFILE_FOLDER, open_window
 
-# A browser that ends within this many seconds only handed the window to one that was open already, which
-# happens when the app is started twice. That browser can't be waited for, so the app goes on.
+# A browser that ends within this many seconds only handed the window to one still running with the same
+# profile. That one can't be waited for, so the app goes on until you quit it.
 HANDED_OVER = 3
 
 
@@ -28,7 +28,10 @@ def ui(app, args) -> int:
         app.console.print(Text(f"The app is at {server.start_url}"))
         app.console.print("Press Ctrl+C to stop it.")
     else:
-        browser = open_window(server.start_url, app.home / PROFILE_FOLDER)
+        # An app started while another is open gets the next port. With a profile of its own its window
+        # also gets a browser of its own, which ends when that window is closed.
+        folder = PROFILE_FOLDER if server.port == port else f"{PROFILE_FOLDER}-{server.port}"
+        browser = open_window(server.start_url, app.home / folder)
         if browser:
             threading.Thread(target=stop_with, args=(browser, server), daemon=True).start()
             app.console.print("The app is open in a window of its own. Close it or press Ctrl+C to stop the app.")

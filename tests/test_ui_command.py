@@ -42,11 +42,20 @@ def hj(home, *args) -> int:
 
 
 def test_the_app_opens_in_its_window_with_a_profile_in_the_data_folder(tmp_path, served, windows, capsys):
-    assert hj(tmp_path, "--port", "0") == 0
+    assert hj(tmp_path, "--port", str(free_port())) == 0
     assert windows == [(served[0].start_url, tmp_path / "app-browser")]
     out = capsys.readouterr().out
     assert "The app is open in a window of its own." in out
     assert "token" not in out
+
+
+def test_an_app_started_while_one_is_open_gets_a_profile_of_its_own(tmp_path, served, windows):
+    with socket.socket() as first:
+        first.bind(("127.0.0.1", 0))
+        first.listen()
+        assert hj(tmp_path, "--port", str(first.getsockname()[1])) == 0
+    server, = served
+    assert windows == [(server.start_url, tmp_path / f"app-browser-{server.port}")]
 
 
 def test_closing_the_window_stops_the_app(tmp_path, monkeypatch, capsys):
