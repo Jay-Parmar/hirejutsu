@@ -64,6 +64,7 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
+  min-width: 0;
   height: 44px;
   padding: 0 16px;
   border-bottom: 1px solid var(--line);
@@ -75,7 +76,9 @@ body {
   font-weight: 650;
 }
 
+/* A long status, like the step a task is on, is cut short rather than widening the window. */
 .status {
+  min-width: 0;
   overflow: hidden;
   color: var(--muted);
   font-size: var(--text-sm);

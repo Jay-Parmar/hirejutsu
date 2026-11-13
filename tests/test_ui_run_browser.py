@@ -129,6 +129,19 @@ def test_the_header_says_how_a_task_goes_while_it_runs(page, client):
     expect(page.locator("#status")).to_have_text("No jobs fetched yet")
 
 
+def test_in_a_narrow_window_a_long_step_is_cut_short_in_the_header(page, client):
+    page.set_viewport_size({"width": 430, "height": 800})
+    work, ready, go = held("Fetched Workable career pages and the boards of 40 more companies, 13 of 14")
+    client.server.tasks.start("Run now", work)
+    ready.wait(10)
+    page.evaluate("window.dispatchEvent(new Event('focus'))")
+    expect(page.locator("#status")).to_have_text(re.compile(r"^Run now: Fetched Workable"))
+    assert page.evaluate("document.documentElement.scrollWidth") <= 430
+    box = page.locator("#status").bounding_box()
+    assert box["x"] + box["width"] <= 430
+    go.set()
+
+
 def test_quit_says_when_a_task_would_stop_with_the_app(page, client):
     work, ready, go = held("Fetching from 2 sources")
     client.server.tasks.start("Run now", work)
