@@ -952,6 +952,7 @@ ai:
 | `review`, `applied`, `skip`, `save`, `status`, `note` | record what you did with a job |
 | `show`, `open`, `list`, `stats`, `export` | look back at tracked jobs |
 | `followups` (`todo`), `followups done <id>` | the day's to-do list with drafts for the follow-ups due, note a follow-up |
+| `prep <id>` | write an interview prep pack for a job: your evidence for what it asks, the gaps and what to revise |
 | `outreach`, `outreach sent <id> <address>` | draft emails to recruiters about the day's picks, note who you emailed |
 | `referrals`, `referrals asked <id> <name>` | see who you know at the day's picks and draft referral asks, note who you asked |
 | `notify` | send the picks again or test your channels |
