@@ -61,6 +61,41 @@ From a terminal, `run-jobs.bat --no-fetch` rebuilds the picks using jobs already
 
 For a step by step first day with real output, see the [playthrough](docs/playthrough.md).
 
+## App
+
+hirejutsu also runs as an app, to go through your picks without a terminal. On Windows,
+double-click `run-ui.bat`. Anywhere, from a terminal:
+
+```
+hirejutsu ui
+```
+
+It opens in a window of its own, without tabs or an address bar: Microsoft Edge or Google Chrome
+with a browser profile of its own, kept in the `app-browser` folder of the data folder, so it never
+touches the profile you browse with. Without Edge or Chrome it opens in your default browser.
+
+So far it has three screens:
+
+- **Today**: the day's picks with their score and reasons, under a short list of what to do today.
+  Open a pick on its site in your own browser, then mark it applied, skip it, with a reason if you
+  like, or keep it for later. The keys do the same: `j` and `k` move between the picks, `a`, `s`
+  and `l` mark the selected one, `o` opens it and Enter shows it in full.
+- **Job**: one job in full, with its details and description, how it scored and which filters it
+  passed, which of its skills your resume shows and which it doesn't, and its history and notes.
+  Set its status or add a note here.
+- **Jobs**: the jobs you marked, with a status filter and a search box.
+
+Jobs are still fetched and picked by `hirejutsu run`, `run-jobs.bat` or the schedule. The app shows
+new picks when you come back to its window.
+
+The app stops when you close its window or press Ctrl+C in the terminal. In your default browser,
+click Quit in the app instead. It only listens on this computer, on port 8765 or the next free one
+(`ui.port` in the config, or `--port`), and only answers its own window. `hirejutsu ui --no-window`
+starts it without a window and prints the address to open. If `run-ui.bat` opens nothing, the
+reason is at the end of the newest file in the `logs` folder of the data folder.
+
+To add a screen to the app, see [docs/app.md](docs/app.md).
+
 ## Install by hand
 
 Needs Python 3.10 or newer on Windows, macOS or Linux.
@@ -942,6 +977,7 @@ ai:
 
 | Command | What it does |
 |---|---|
+| `ui` | open the app: today's picks, each job in full and the jobs you marked, in a window of its own |
 | `init`, `config --edit`, `doctor` | create the data folder, edit the config, check the setup |
 | `resume`, `applicant` | show what was read from your resume, and your details for forms and emails |
 | `workday <link>` | fill a Workday application in a browser window, for you to check and submit |
