@@ -1,6 +1,7 @@
 """What the Companies screen gets: the career pages hirejutsu reads, and adding, checking and starring them."""
 
 import time
+from datetime import datetime, timezone
 
 import pytest
 import yaml
@@ -8,6 +9,8 @@ from fakes import FakeClient, fixture, http_error
 
 from hirejutsu.app import App
 from hirejutsu.companies import read_starred
+from hirejutsu.models import Job
+from hirejutsu.store import Store
 from uiclient import AppClient
 
 LEVER = "https://jobs.lever.co/v0/postings"
@@ -247,3 +250,48 @@ def test_check_names_companies_in_the_list(client):
     response = client.send("POST", "/api/companies/check", {"keys": ["lever:nobody"]})
     assert (response.status, response.json) == (404, {"error": "lever:nobody is not in the list"})
     assert client.get("/api/task") == {"task": None}
+
+
+def save_jobs(home, *jobs):
+    with Store(home / "hirejutsu.db") as store:
+        store.upsert_jobs(jobs, datetime(2026, 10, 17, tzinfo=timezone.utc))
+
+
+def test_find_companies_adds_the_live_boards_saved_jobs_link_to(client, tmp_path, sites):
+    save_jobs(
+        tmp_path,
+        Job("remoteok", "1", "Engineer", "Zoox", "https://jobs.lever.co/zoox/e8a190f0-7a89-4c11-a6a0-452ff6234749"),
+        Job("remoteok", "2", "Engineer", "Ghost", "https://example.com/2",
+            description="Apply at https://jobs.lever.co/ghost/123 or https://job-boards.greenhouse.io/stripe."),
+        Job("remoteok", "3", "Engineer", "Acme", "https://example.com/3", description="See https://jobs.lever.co/gone"),
+    )
+    (tmp_path / "companies.yaml").write_text("removed:\n  - lever:gone\n", encoding="utf-8")
+    sites.routes[f"{LEVER}/zoox"] = fixture("lever.json")
+    assert client.post("/api/companies/discover")["task"]["name"] == "Find companies"
+    task = finish(client)
+    assert task["lines"] == ["Looking for links to career pages in your saved jobs", "Checking 2 new boards"]
+    assert task["result"]["summary"] == "Added 1 company."
+    assert task["result"]["added"] == ["Added Zoox (lever:zoox) with 3 open jobs"]
+    assert [line.partition(": ")[0] for line in task["result"]["skipped"]] == [
+        "Skipped lever:ghost, not a live board",
+    ]
+    assert user_file(tmp_path) == {"lever": {"zoox": "Zoox"}, "removed": ["lever:gone"]}
+
+
+def test_find_companies_says_when_no_new_board_lists_jobs(client, tmp_path):
+    save_jobs(tmp_path, Job("remoteok", "1", "Engineer", "Ghost", "https://jobs.lever.co/ghost/123"))
+    client.post("/api/companies/discover")
+    result = finish(client)["result"]
+    assert (result["summary"], result["added"], len(result["skipped"])) == (
+        "Found 1 new board, but none lists jobs.", [], 1,
+    )
+    assert not (tmp_path / "companies.yaml").exists()
+
+
+def test_find_companies_without_new_boards_asks_no_site(client, tmp_path, sites):
+    save_jobs(tmp_path, Job("greenhouse", "1", "Engineer", "Stripe", "https://job-boards.greenhouse.io/stripe/jobs/1"))
+    client.post("/api/companies/discover")
+    task = finish(client)
+    assert task["result"] == {"summary": "No new company boards in the saved jobs.", "added": [], "skipped": []}
+    assert task["lines"] == ["Looking for links to career pages in your saved jobs"]
+    assert sites.calls == []

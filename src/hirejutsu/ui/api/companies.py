@@ -7,10 +7,10 @@ from concurrent.futures import ThreadPoolExecutor
 
 from ...alerts import is_starred
 from ...app import App
-from ...commands.companies import CHECK_WORKERS, board_from, board_state, plain_name, source_for
+from ...commands.companies import CHECK_WORKERS, board_from, board_state, check_boards, plain_name, source_for
 from ...companies import (
-    ATSES, Company, drop_companies, load_companies, read_starred, read_user, save_companies, star_company,
-    unstar_company,
+    ATSES, Company, drop_companies, find_boards, load_companies, read_starred, read_user, save_companies,
+    star_company, unstar_company,
 )
 from ...direct import careers_page
 from ...errors import HirejutsuError
@@ -20,7 +20,7 @@ from ..routes import ApiError, NotFound, Request, route
 from ..tasks import Task
 
 # The tasks of the Companies screen, which reach the sites of the boards.
-ADD, CHECK = "Add a company", "Check pages"
+ADD, CHECK, DISCOVER = "Add a company", "Check pages", "Find companies"
 # A check says how far it got each time this many more boards are done.
 EVERY = 25
 
@@ -169,3 +169,43 @@ def check_pages(app: App, task: Task, companies: list[Company]) -> dict:
     summary = (f"Checked {count(len(companies), 'board')}: {counts['live']} live, {counts['dead']} dead, "
                f"{counts['unknown']} could not be checked.")
     return {"summary": summary, "boards": boards}
+
+
+@route("POST", "/api/companies/discover")
+def discover(request: Request) -> dict:
+    """Start adding the companies whose boards your saved jobs link to, as companies discover does."""
+    return {"task": request.server.tasks.start(DISCOVER, discover_boards).view()}
+
+
+def discover_boards(app: App, task: Task) -> dict:
+    """companies discover: each new board that saved jobs link to goes in companies.yaml once it lists jobs."""
+    task.say("Looking for links to career pages in your saved jobs")
+    found = new_boards(app)
+    if not found:
+        return {"summary": "No new company boards in the saved jobs.", "added": [], "skipped": []}
+    boards = [board for board, _ in found.values()]
+    task.say(f"Checking {count(len(boards), 'new board')}")
+    added, skipped = [], []
+    for (board, seen_as), (state, jobs, note) in zip(found.values(), check_boards(app, boards)):
+        if state == "live":
+            added.append((Company(board.ats, board.slug, note or seen_as or plain_name(board)), jobs))
+        else:
+            skipped.append(f"Skipped {board.key}, not a live board: {note}")
+    if not added:
+        return {"summary": f"Found {count(len(boards), 'new board')}, but none lists jobs.", "added": [],
+                "skipped": skipped}
+    save_companies(app.home, [company for company, _ in added])
+    lines = [f"Added {company.name} ({company.key}) with {count(jobs, 'open job')}" for company, jobs in added]
+    return {"summary": f"Added {count(len(added), 'company', 'companies')}.", "added": lines, "skipped": skipped}
+
+
+def new_boards(app: App) -> dict[str, tuple[Company, str]]:
+    """The boards saved jobs link to that are not in the list and were not removed, each with its job's company."""
+    known = {company.key for company in load_companies(app.config)} | set(read_user(app.home)[1])
+    found: dict[str, tuple[Company, str]] = {}
+    for job in app.store.find_jobs():
+        for ats, slug in sorted(find_boards(f"{job.url}\n{job.description}")):
+            board = Company(ats, slug)
+            if board.key not in known:
+                found.setdefault(board.key, (board, job.company))
+    return found
