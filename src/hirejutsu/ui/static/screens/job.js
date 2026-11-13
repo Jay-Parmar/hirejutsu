@@ -2,11 +2,13 @@
 import { get, post } from "../api.js";
 import { setStatus } from "../mark.js";
 import { ask, badge, button, card, fill, h, head, linkify, table, toast } from "../parts.js";
+import { follow, start } from "../tasks.js";
+import { progress } from "./run.js";
 
 export async function show(root, { params }) {
   const score = card("Score", note("Scoring the job..."));
   const fit = card("Fit", note("Reading your resume..."));
-  // What the buttons that write files for the job made.
+  // What the buttons that write files and fill the form for the job made.
   const made = results();
   let tools = null;
   // Shows the job, at first and again after each change to it. The score, fit and what the buttons made stay as
@@ -24,9 +26,15 @@ export async function show(root, { params }) {
   };
   await load();
   showMatch(params.id, score, fit);
+  // The form is filled in the background, one task at a time, so its button waits while a task runs. The steps of
+  // a fill for this job show here as it goes.
+  return follow((task) => {
+    if (tools.form) tools.form.disabled = Boolean(task && task.running);
+    if (task && task.job === Number(params.id)) made.put("fill", progress(task));
+  });
 }
 
-// Open the job on its site, write files for it, and give it any status.
+// Open the job on its site, write files for it, fill its form, and give it any status.
 function actions(job, load, tools) {
   const options = job.statuses.map((status) => h("option", { selected: status === job.status }, status));
   const choice = h("select", {}, options);
@@ -41,17 +49,21 @@ function actions(job, load, tools) {
     // A job whose link is not a web link has "#" for it and nothing to open.
     button("Open", () => open(job), { kind: "primary", disabled: job.url === "#" }),
     tools.tailor,
+    tools.form,
     tools.prep,
     h("label", {}, "Status", choice),
     button("Set status", set),
   );
 }
 
-// The buttons that write files for the job: a resume and cover note tailored to it, and its interview prep pack.
+// The buttons that make something for the job: a resume and cover note tailored to it, its application form
+// filled in a browser window of its own, for a form hirejutsu fills, and its interview prep pack.
 function makers(job, made) {
   const tailor = button("Tailor resume", () => busy(tailor, () => tailorResume(job, made)));
+  const form = job.form ? button("Fill application", () => start(`/api/jobs/${job.id}/fill`)) : null;
+  if (form) form.title = `Fill the ${job.form} form in a browser window of its own, for you to check and submit`;
   const prep = button("Write prep pack", () => busy(prep, () => writePrep(job, made)));
-  return { tailor, prep };
+  return { tailor, form, prep };
 }
 
 // Do what a button does, with the button off meanwhile, so a second click writes nothing twice.
@@ -70,7 +82,7 @@ function results() {
   const cards = {};
   const put = (name, part) => {
     cards[name] = part;
-    fill(element, cards.tailor, cards.prep);
+    fill(element, cards.tailor, cards.fill, cards.prep);
   };
   return { element, put };
 }

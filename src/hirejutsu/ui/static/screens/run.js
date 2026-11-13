@@ -46,7 +46,7 @@ export async function show(root) {
 }
 
 // The task: its name, when it started or ended, each step it has said and what it came to.
-function progress(task) {
+export function progress(task) {
   const when = task.running ? `Started at ${task.started}` : `${task.error ? "Failed" : "Done"} at ${task.ended}`;
   const steps = task.lines.length > 0 && h("ul", { class: "lines" }, task.lines.map((line) => h("li", {}, line)));
   return h(

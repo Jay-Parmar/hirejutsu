@@ -6,11 +6,16 @@ would open are kept instead.
 
 import queue
 import re
+import threading
+import time
+from contextlib import contextmanager
 from datetime import datetime, timezone
 
 import pytest
-from fakes import fixture
+from fakes import FakePage, fixture
 
+from hirejutsu import browser as forms_browser
+from hirejutsu.forms import Field, WindowClosed
 from hirejutsu.models import Job
 from hirejutsu.store import Store
 from hirejutsu.ui.api import files, prep, shell, tailor
@@ -37,6 +42,19 @@ work:
       - Built payment APIs in Python and Django.
       - Ran the book club.
 """
+CHECK = "Check the form, fill in the rest and submit it, then close the window"
+
+
+class Form(FakePage):
+    """Stands in for the window of a one-page form, which stays open until closed is set."""
+
+    def __init__(self, fields=()):
+        super().__init__(fields)
+        self.closed = threading.Event()
+
+    def wait(self, seconds: float) -> None:
+        if self.closed.wait(0.01):
+            raise WindowClosed
 
 
 @pytest.fixture(scope="module")
@@ -60,16 +78,37 @@ def home(tmp_path):
     jobs = [
         Job("lever", "9a746e68", "Backend Engineer", "Acme", LEVER, description="Python, Django and Kafka."),
         Job("linkedin", "55", "Data Engineer", "Globex", "https://www.linkedin.com/jobs/view/55"),
+        Job("greenhouse", "77", "Platform Engineer", "Initech", "https://boards.greenhouse.io/initech/jobs/77"),
     ]
     with Store(tmp_path / "hirejutsu.db") as store:
         store.upsert_jobs(jobs, datetime.now(timezone.utc))
     return tmp_path
 
 
+@pytest.fixture(autouse=True)
+def window(monkeypatch):
+    """The window a form is filled in: a fake page, open until the test closes it. No test opens a browser."""
+    page = Form([Field(1, ("name",), "Full name", required=True), Field(2, ("email",), "Email", required=True),
+                 Field(3, ("cards[a][field0]",), "Why Acme?", "textarea", required=True)])
+
+    @contextmanager
+    def open_window(settings, headless=False, form=False):
+        yield page
+
+    monkeypatch.setattr(forms_browser, "open_window", open_window)
+    monkeypatch.setattr(forms_browser, "playwright", lambda: None)
+    return page
+
+
 @pytest.fixture
-def client(home):
+def client(home, window):
     with AppClient(home) as client:
         yield client
+        # No task may outlive the fake window.
+        window.closed.set()
+        task, deadline = client.server.tasks.last, time.monotonic() + 15
+        while task and task.running and time.monotonic() < deadline:
+            time.sleep(0.02)
 
 
 @pytest.fixture(autouse=True)
@@ -242,6 +281,64 @@ def test_the_prep_pack_shows_under_what_tailor_wrote(page):
     expect(page.locator(".made .card h2")).to_have_text(["Prep pack"])
     page.get_by_role("button", name="Tailor resume").click()
     expect(page.locator(".made .card h2")).to_have_text(["Resume and cover note", "Prep pack"])
+
+
+def test_fill_shows_only_for_a_form_hirejutsu_fills(page):
+    show_job(page, 1)
+    fill = page.get_by_role("button", name="Fill application")
+    expect(fill).to_have_attribute("title", "Fill the Lever form in a browser window of its own, for you to check "
+                                            "and submit")
+    show_job(page, 2)
+    expect(page.get_by_role("button", name="Tailor resume")).to_be_visible()
+    expect(page.get_by_role("button", name="Fill application")).to_have_count(0)
+
+
+def test_fill_shows_its_steps_here_and_in_the_header_until_you_close_the_window(page, window):
+    show_job(page, 1)
+    page.get_by_role("button", name="Fill application").click()
+    filling = card(page, "Fill application")
+    expect(filling.locator(".lines li").last).to_have_text(CHECK)
+    assert texts(filling, ".lines li")[-3:-1] == ["Lever form: filled 2 fields: Full name, Email",
+                                                  "Left for you: Why Acme? (required)"]
+    expect(page.locator("#status")).to_have_text(f"Fill application: {CHECK}")
+    expect(page.get_by_role("button", name="Fill application")).to_be_disabled()
+    window.closed.set()
+    expect(page.locator(".toast span")).to_have_text("Fill application: Filled 2 fields on the Lever form.")
+    expect(filling.locator(".summary")).to_have_text("Filled 2 fields on the Lever form.")
+    expect(page.get_by_role("button", name="Fill application")).to_be_enabled()
+
+
+def test_a_fill_for_another_job_shows_in_the_header_and_not_here(page, client, window):
+    show_job(page, 3)
+    client.post("/api/jobs/1/fill")
+    page.evaluate("window.dispatchEvent(new Event('focus'))")
+    expect(page.locator("#status")).to_have_text(re.compile(r"^Fill application: "))
+    expect(page.get_by_role("button", name="Fill application")).to_be_disabled()
+    expect(page.locator(".made")).to_be_hidden()
+    window.closed.set()
+    expect(page.get_by_role("button", name="Fill application")).to_be_enabled()
+    expect(page.locator(".made")).to_be_hidden()
+
+
+def test_the_steps_of_a_fill_show_when_you_come_back_to_the_job(page, window):
+    show_job(page, 1)
+    page.get_by_role("button", name="Fill application").click()
+    expect(card(page, "Fill application").locator(".lines li").last).to_have_text(CHECK)
+    show_job(page, 2)
+    expect(page.locator(".made")).to_be_hidden()
+    show_job(page, 1)
+    expect(card(page, "Fill application").locator(".lines li").last).to_have_text(CHECK)
+
+
+def test_fill_says_what_it_needs_first(page, home, problems):
+    (home / "applicant.yaml").unlink()
+    show_job(page, 1)
+    page.get_by_role("button", name="Fill application").click()
+    expect(page.locator(".toast.error span")).to_have_text("Add your details for forms first, in Your details")
+    expect(page.get_by_role("button", name="Fill application")).to_be_enabled()
+    expect(page.locator(".made")).to_be_hidden()
+    # The browser notes the answer 400 itself.
+    problems.clear()
 
 
 def test_in_a_narrow_window_what_tailor_wrote_fits(page):
