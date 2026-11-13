@@ -4,6 +4,7 @@ import http.client
 import re
 import threading
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -24,9 +25,10 @@ def served(monkeypatch):
 
 @pytest.fixture
 def windows(monkeypatch):
-    """The windows the command opened, as (address, profile folder). Each opens in a browser that is its text."""
+    """The windows the command opened, as (address, profile folder), each in a browser that ends at once."""
     opened = []
-    monkeypatch.setattr(ui, "open_window", lambda url, profile: opened.append((url, profile)) or "the browser")
+    browser = SimpleNamespace(wait=lambda: 0)
+    monkeypatch.setattr(ui, "open_window", lambda url, profile: opened.append((url, profile)) or browser)
     return opened
 
 
@@ -40,6 +42,37 @@ def test_the_app_opens_in_its_window_with_a_profile_in_the_data_folder(tmp_path,
     out = capsys.readouterr().out
     assert "The app is open in a window of its own." in out
     assert "token" not in out
+
+
+def test_closing_the_window_stops_the_app(tmp_path, monkeypatch, capsys):
+    closed = threading.Event()
+    monkeypatch.setattr(ui, "open_window", lambda url, profile: SimpleNamespace(wait=closed.wait))
+    monkeypatch.setattr(ui, "HANDED_OVER", 0)
+    command = threading.Thread(target=hj, args=(tmp_path, "--port", "0"), daemon=True)
+    command.start()
+    assert "Close it or press Ctrl+C to stop the app." in printed(capsys, "The app is open")
+    assert command.is_alive()
+    closed.set()
+    command.join(30)
+    assert not command.is_alive()
+
+
+def test_a_browser_that_closes_after_a_while_stops_the_server(monkeypatch):
+    assert stops_after(monkeypatch, seconds=60) == ["stopped"]
+
+
+def test_a_browser_that_hands_the_window_to_one_already_open_leaves_the_server_running(monkeypatch):
+    assert stops_after(monkeypatch, seconds=0.2) == []
+
+
+def stops_after(monkeypatch, seconds: float) -> list[str]:
+    """What happens to the server when the window's browser ends that long after it started."""
+    stopped = []
+    clock = iter([1000.0, 1000.0 + seconds])
+    monkeypatch.setattr(ui, "time", SimpleNamespace(monotonic=lambda: next(clock)))
+    server = SimpleNamespace(shutdown=lambda: stopped.append("stopped"))
+    ui.stop_with(SimpleNamespace(wait=lambda: 0), server)
+    return stopped
 
 
 def test_the_command_says_when_the_app_opened_in_your_browser_instead(tmp_path, served, monkeypatch, capsys):
@@ -74,7 +107,7 @@ def test_ctrl_c_stops_the_app(tmp_path, monkeypatch, capsys):
 
 
 def test_the_command_serves_the_app_until_it_quits(tmp_path, capsys):
-    command = threading.Thread(target=hj, args=(tmp_path, "--no-window", "--port", "0"))
+    command = threading.Thread(target=hj, args=(tmp_path, "--no-window", "--port", "0"), daemon=True)
     command.start()
     port, token = address(capsys)
     connection = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
@@ -89,11 +122,16 @@ def test_the_command_serves_the_app_until_it_quits(tmp_path, capsys):
 
 def address(capsys) -> tuple[int, str]:
     """The port and token the command printed, once it has."""
+    found = ADDRESS.search(printed(capsys, "?token="))
+    return int(found[1]), found[2]
+
+
+def printed(capsys, text: str) -> str:
+    """What the command printed so far, once a whole line with the text is there."""
     out = ""
     for _ in range(600):
         out += capsys.readouterr().out
-        found = ADDRESS.search(out)
-        if found:
-            return int(found[1]), found[2]
+        if any(text in line for line in out.splitlines(keepends=True) if line.endswith("\n")):
+            return out
         time.sleep(0.05)
-    raise AssertionError(f"No address in: {out}")
+    raise AssertionError(f"No {text} in: {out}")

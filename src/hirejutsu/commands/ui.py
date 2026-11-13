@@ -1,9 +1,16 @@
 """ui command: the app, a window with your picks and jobs."""
 
+import threading
+import time
+
 from rich.text import Text
 
 from ..ui.server import UI_DEFAULTS, start
 from ..ui.window import PROFILE_FOLDER, open_window
+
+# A browser that ends within this many seconds only handed the window to one that was open already, which
+# happens when the app is started twice. That browser can't be waited for, so the app goes on.
+HANDED_OVER = 3
 
 
 def register(sub) -> None:
@@ -19,10 +26,13 @@ def ui(app, args) -> int:
     if args.no_window:
         app.console.print(Text(f"The app is at {server.start_url}"))
         app.console.print("Press Ctrl+C to stop it.")
-    elif open_window(server.start_url, app.home / PROFILE_FOLDER):
-        app.console.print("The app is open in a window of its own. Click Quit in it or press Ctrl+C to stop it.")
     else:
-        app.console.print("The app is open in your browser. Click Quit in it or press Ctrl+C to stop it.")
+        browser = open_window(server.start_url, app.home / PROFILE_FOLDER)
+        if browser:
+            threading.Thread(target=stop_with, args=(browser, server), daemon=True).start()
+            app.console.print("The app is open in a window of its own. Close it or press Ctrl+C to stop the app.")
+        else:
+            app.console.print("The app is open in your browser. Click Quit in it or press Ctrl+C to stop the app.")
     try:
         server.serve_forever()
     except KeyboardInterrupt:
@@ -31,3 +41,11 @@ def ui(app, args) -> int:
         server.server_close()
     app.console.print("The app has stopped.")
     return 0
+
+
+def stop_with(browser, server) -> None:
+    """Stop the server when the browser of the app window ends, which it does once the window is closed."""
+    started = time.monotonic()
+    browser.wait()
+    if time.monotonic() - started >= HANDED_OVER:
+        server.shutdown()
