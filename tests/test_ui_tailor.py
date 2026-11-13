@@ -134,11 +134,11 @@ def test_tailoring_an_unknown_job_writes_nothing(client, home):
 def test_the_bank_starts_from_your_resume_as_tailor_init_does(client, home):
     (home / "resume.yaml").unlink()
     (home / "resume.txt").write_text(fixture("resume_sample.txt") + "AWARDS\nHackathon winner\n", encoding="utf-8")
-    assert client.post("/api/bank/start")["lines"] == [
+    assert client.post("/api/bank/start") == {"name": "resume.yaml", "lines": [
         f"Created {home / 'resume.yaml'} from your resume: 4 jobs, 6 bullets, 0 projects and 1 school.",
         "It ends with 1 line from your resume that fit no section, as comments.",
         "Where each line went is a guess, so check the file before you tailor a resume.",
-    ]
+    ]}
     assert load_bank(home / "resume.yaml").work[1].company == "Globex Corp"
     assert client.post("/api/jobs/1/tailor")["files"][0]["name"] == f"Asha_Rao_Resume_Acme_{today()}.docx"
 

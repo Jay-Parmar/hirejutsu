@@ -5,13 +5,15 @@ would open are kept instead.
 """
 
 import queue
+import re
 from datetime import datetime, timezone
 
 import pytest
+from fakes import fixture
 
 from hirejutsu.models import Job
 from hirejutsu.store import Store
-from hirejutsu.ui.api import files, shell
+from hirejutsu.ui.api import files, shell, tailor
 from uiclient import AppClient
 
 sync_api = pytest.importorskip("playwright.sync_api")
@@ -56,7 +58,7 @@ def home(tmp_path):
                                              encoding="utf-8")
     (tmp_path / "resume.yaml").write_text(BANK, encoding="utf-8")
     jobs = [
-        Job("lever", LEVER.rsplit("/", 1)[1], "Backend Engineer", "Acme", LEVER, description="Python, Django and Kafka."),
+        Job("lever", "9a746e68", "Backend Engineer", "Acme", LEVER, description="Python, Django and Kafka."),
         Job("linkedin", "55", "Data Engineer", "Globex", "https://www.linkedin.com/jobs/view/55"),
     ]
     with Store(tmp_path / "hirejutsu.db") as store:
@@ -78,6 +80,7 @@ def opened(monkeypatch):
     monkeypatch.setattr(files, "open_url", lambda url: found.put(("browser", url)))
     monkeypatch.setattr(files, "open_file", lambda path: found.put(("file", path)))
     monkeypatch.setattr(files, "edit_file", lambda path: found.put(("editor", path)))
+    monkeypatch.setattr(tailor, "edit_file", lambda path: found.put(("editor", path)))
     return found
 
 
@@ -184,6 +187,38 @@ def test_a_bank_with_a_mistake_says_what_it_is(page, home, problems):
     expect(page.locator(".made")).to_be_hidden()
     # The browser notes the answer 400 itself.
     problems.clear()
+
+
+def test_without_a_bank_tailor_offers_to_start_it_from_your_resume(page, home, opened):
+    (home / "resume.yaml").unlink()
+    (home / "resume.txt").write_text(fixture("resume_sample.txt"), encoding="utf-8")
+    show_job(page, 1)
+    page.get_by_role("button", name="Tailor resume").click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog.locator("h2")).to_have_text("Start your bullet bank?")
+    expect(dialog.locator("p")).to_have_text(
+        f"Tailoring picks from the bullets in {home / 'resume.yaml'}, which is not there yet. "
+        "Start it from your resume?")
+    dialog.get_by_role("button", name="Start from my resume").click()
+    started = card(page, "Resume and cover note")
+    expect(started.locator("p").last).to_have_text(
+        "Where each line went is a guess, so check the file before you tailor a resume.")
+    expect(started.locator("p").first).to_have_text(re.compile(r"^Created .*resume\.yaml from your resume: 4 jobs"))
+    started.get_by_role("button", name="Open resume.yaml").click()
+    expect(page.locator(".toast span")).to_have_text("Opened resume.yaml in your editor")
+    assert opened.get(timeout=10) == ("editor", home / "resume.yaml")
+    page.get_by_role("button", name="Tailor resume").click()
+    expect(card(page, "Resume and cover note").locator(".files li")).to_have_count(4)
+
+
+def test_a_bank_you_do_not_start_is_not_written(page, home):
+    (home / "resume.yaml").unlink()
+    show_job(page, 1)
+    page.get_by_role("button", name="Tailor resume").click()
+    page.get_by_role("dialog").get_by_role("button", name="Cancel").click()
+    expect(page.get_by_role("button", name="Tailor resume")).to_be_enabled()
+    expect(page.locator(".made")).to_be_hidden()
+    assert not (home / "resume.yaml").exists()
 
 
 def test_in_a_narrow_window_what_tailor_wrote_fits(page):

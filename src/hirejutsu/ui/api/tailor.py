@@ -77,7 +77,7 @@ def start_bank(request: Request) -> dict:
     bank, left = from_resume(read_resume(resume_path(config)))
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(starter_text(bank, left), encoding="utf-8")
-    return {"lines": started(path, bank, left)}
+    return {"name": path.name, "lines": started(path, bank, left)}
 
 
 def started(path: Path, bank: Bank, left: list[str]) -> list[str]:

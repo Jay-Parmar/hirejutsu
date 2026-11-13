@@ -1,7 +1,7 @@
 // Job: one job in full, with what show, explain and fit print about it, and what you do with it.
 import { get, post } from "../api.js";
 import { setStatus } from "../mark.js";
-import { badge, button, card, fill, h, head, linkify, table, toast } from "../parts.js";
+import { ask, badge, button, card, fill, h, head, linkify, table, toast } from "../parts.js";
 
 export async function show(root, { params }) {
   const score = card("Score", note("Scoring the job..."));
@@ -77,11 +77,25 @@ function results() {
 async function tailorResume(job, made) {
   const data = await post(`/api/jobs/${job.id}/tailor`);
   if (data.missing) {
-    toast(`No bullets at ${data.missing} yet`, { error: true });
+    await startBank(data.missing, made);
     return;
   }
   made.put("tailor", card("Resume and cover note", ...lines(data.lines), ...written(data)));
   toast("Wrote a resume and cover note");
+}
+
+// Without a bullet bank, offer to start it from your resume as tailor --init does, then say to check it.
+async function startBank(path, made) {
+  const text = `Tailoring picks from the bullets in ${path}, which is not there yet. Start it from your resume?`;
+  if (!(await ask({ title: "Start your bullet bank?", text, confirm: "Start from my resume" }))) return;
+  const data = await post("/api/bank/start");
+  const open = button(`Open ${data.name}`, () => openBank(data.name));
+  made.put("tailor", card("Resume and cover note", ...lines(data.lines), h("div", { class: "actions" }, open)));
+}
+
+async function openBank(name) {
+  await post("/api/bank/open");
+  toast(`Opened ${name} in your editor`);
 }
 
 function lines(texts) {
