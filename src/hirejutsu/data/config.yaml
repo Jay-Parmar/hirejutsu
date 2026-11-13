@@ -97,7 +97,8 @@ companies:
 
 # How hirejutsu asks the sites it reads.
 http:
-  # Most requests a second to one site, as sites flag clients that ask faster. 0 means no limit.
+  # Most requests a second to one site, as sites flag clients that ask faster. All the boards on
+  # one service, like Workday, count as one site. 0 means no limit.
   per_second: 2
 
 ranking:

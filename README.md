@@ -303,7 +303,8 @@ A source that fails is reported and skipped, the others still run.
 
 hirejutsu goes easy on the sites it reads, as a site that gets many quick requests can block you:
 
-- At most 2 requests a second go to one site. `http.per_second` in the config changes that.
+- At most 2 requests a second go to one site. All the boards on one service, like Workday, count
+  as one site. `http.per_second` in the config changes the pace.
 - A site that answers "too many requests" is tried again after the wait it asks for, up to a
   minute. If it keeps refusing or asks for longer, it is left alone for 15 minutes, or for as long
   as it asks, up to 2 days. Later runs leave it alone too.
