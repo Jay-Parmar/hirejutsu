@@ -181,6 +181,43 @@ def test_a_resume_forms_cannot_read_is_left_for_you(tmp_path):
     assert page.value(1) == ""
 
 
+NOTE = "Dear Hiring Manager,\n\nI would like to apply for the Backend Engineer role at Acme."
+COVER_LETTER = Field(1, ("cover_letter",), "Cover Letter", "file")
+ANYTHING_ELSE = Field(2, ("question_9",), "Additional Information", "textarea")
+
+
+def test_a_box_for_a_cover_letter_gets_the_file(tmp_path):
+    letter = tmp_path / "Asha_Rao_Cover_Note_Acme_2026-11-12.docx"
+    for box in (COVER_LETTER, Field(1, ("cards[a][field0]",), "Please Upload a Cover Letter", "file")):
+        page = FakePage([box, ANYTHING_ELSE])
+        report = fill_form(page, "greenhouse", DETAILS, cover_letter=letter, cover_text=NOTE)
+        assert [item.value for item in page.fields()] == [str(letter), ""]
+        assert (box.label, letter.name) in report.filled
+
+
+def test_without_a_box_for_files_the_cover_letter_is_pasted(tmp_path):
+    for box in (
+        Field(1, ("comments",), "Add a cover letter or anything else you want to share.", "textarea"),
+        Field(1, ("f9d31950",), "Additional Information", "textarea"),
+        Field(1, ("b2c3",), "Cover letter", "textarea"),
+    ):
+        page = FakePage([box, Field(2, ("c3",), "Optional: Additional information about your start date", "textarea")])
+        fill_form(page, "lever", DETAILS, cover_letter=tmp_path / "note.docx", cover_text=NOTE)
+        assert [item.value for item in page.fields()] == [NOTE, ""]
+
+
+def test_without_a_cover_letter_its_box_is_left():
+    page = FakePage([COVER_LETTER, ANYTHING_ELSE])
+    fill_form(page, "lever", DETAILS)
+    assert [item.value for item in page.fields()] == ["", ""]
+
+
+def test_a_cover_letter_forms_cannot_read_is_not_pasted_in_another_box(tmp_path):
+    page = FakePage([COVER_LETTER, ANYTHING_ELSE])
+    fill_form(page, "greenhouse", DETAILS, cover_letter=tmp_path / "note.txt", cover_text=NOTE)
+    assert [item.value for item in page.fields()] == ["", ""]
+
+
 def test_without_a_current_job_the_company_is_left():
     page = FakePage(current_job())
     fill_form(page, "lever", replace(DETAILS, work=[Position("Developer", "Globex", "Mumbai", "2018-07", "2021-03")]))

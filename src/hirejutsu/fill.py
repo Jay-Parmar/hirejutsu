@@ -19,6 +19,11 @@ ASHBY_HOST = "jobs.ashbyhq.com"
 WORKDAY_HOSTS = (".myworkdayjobs.com", ".myworkdaysite.com")
 # Lever and Ashby show the form on a page of its own, after the job's link.
 FORM_PAGES = {"lever": "/apply", "ashby": "/application"}
+# The ids of the box for your resume on Greenhouse and Lever, and on Ashby.
+RESUME = ("resume", "_systemfield_resume")
+# A box that asks for a cover letter. Forms without one take it in the box for anything else to add.
+COVER_LETTER = r".*cover letter"
+ANYTHING_ELSE = r"additional information$"
 
 
 def posting(link: str) -> tuple[str, str] | None:
@@ -59,12 +64,18 @@ def after(path: list[str], name: str) -> str:
     return path[path.index(name) + 1] if name in path[:-1] else ""
 
 
-def fill_form(page, system: str, details: Applicant, resume: Path | None = None) -> Report:
-    """Fill the empty fields hirejutsu knows on a Greenhouse, Lever or Ashby form."""
+def fill_form(
+    page, system: str, details: Applicant, resume: Path | None = None, cover_letter: Path | None = None,
+    cover_text: str = "",
+) -> Report:
+    """Fill the empty fields hirejutsu knows on a Greenhouse, Lever or Ashby form.
+
+    cover_text is the cover letter as text, for a form that asks for it in a box for text.
+    """
     report = Report(f"{NAMES[system]} form")
-    # The resume goes first, as Lever reads it and fills in the fields that are still empty.
-    upload = str(resume) if resume and resume.suffix.lower() in UPLOADS else ""
-    fill_values(page, [Want(upload, ("resume", "_systemfield_resume"), r"resume|cv", kinds=("file",))], report)
+    # The files go first, as Lever reads the resume and fills in the fields that are still empty.
+    fill_values(page, [Want(readable(resume), RESUME, r"resume|cv", kinds=("file",))], report)
+    fill_cover_letter(page, readable(cover_letter), cover_text, report)
     fill_values(page, contact(details, page.fields()), report)
     fill_values(page, current_job(details), report)
     fill_values(page, links(details.links), report)
@@ -73,13 +84,28 @@ def fill_form(page, system: str, details: Applicant, resume: Path | None = None)
     return report
 
 
+def readable(path: Path | None) -> str:
+    """The file as text for a box for files, or "" when there is none or forms cannot read it."""
+    return str(path) if path and path.suffix.lower() in UPLOADS else ""
+
+
+def fill_cover_letter(page, upload: str, text: str, report: Report) -> None:
+    """The cover letter goes in a box for files that asks for one, or else its text in a box for text."""
+    box = Want(upload, ("cover_letter",), COVER_LETTER, kinds=("file",))
+    if not find(page.fields(), box):
+        box = Want(text, ("comments",), f"{COVER_LETTER}|{ANYTHING_ELSE}", kinds=("text", "textarea"))
+    fill_values(page, [box], report)
+
+
 def contact(details: Applicant, fields: list[Field]) -> list[Want]:
     """Where your name, email, phone number and place go."""
     address = details.address
     country = address.get("country", "")
     # Greenhouse asks for the country of the phone number in a box of its own.
     split = bool(country) and find(fields, Want(country, ("country",))) is not None
-    phone = f"{details.phone_code} {details.phone}" if details.phone and details.phone_code and not split else details.phone
+    phone = details.phone
+    if phone and details.phone_code and not split:
+        phone = f"{details.phone_code} {phone}"
     place = ", ".join(filter(None, (address.get("city"), address.get("state"), country)))
     return [
         Want(details.first_name, ("first_name",), r"(legal )?first name"),
