@@ -31,8 +31,9 @@ def test_values_in_a_path_reach_the_handler_with_numbers_as_ints(routes):
     assert routes.find("GET", "/api/companies/lever:acme") == (job, {"key": "lever:acme"})
 
 
-def test_a_number_is_only_digits(routes):
-    for path in ("/api/jobs/abc", "/api/jobs/-1", "/api/jobs/4.2", "/api/jobs/\N{ARABIC-INDIC DIGIT THREE}"):
+def test_a_number_is_only_digits_and_not_too_many(routes):
+    for path in ("/api/jobs/abc", "/api/jobs/-1", "/api/jobs/4.2", "/api/jobs/\N{ARABIC-INDIC DIGIT THREE}",
+                 "/api/jobs/" + "9" * 19):
         with pytest.raises(NotFound):
             routes.find("GET", path)
 

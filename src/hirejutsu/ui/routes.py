@@ -9,7 +9,8 @@ from ..errors import HirejutsuError
 
 # A value in a path, like <key>, or <int:id> for a number.
 VALUE = re.compile(r"<(int:)?(\w+)>")
-NUMBER = "[0-9]+"
+# At most 18 digits, as a longer number is no id the database can hold.
+NUMBER = "[0-9]{1,18}"
 PART = "[^/]+"
 
 
