@@ -5,15 +5,20 @@ import re
 
 import yaml
 
+from .errors import ConfigError, HirejutsuError
+
 # A key at the start of a line, after its indentation: a plain name, or any name in quotes.
 KEY = re.compile(r"""( *)(?:([A-Za-z_][\w-]*)|"([^"\\]*)"|'([^']*)') *:(?=\s|$)""")
+MISSING = object()
 
 
-def update(text: str, changes: dict) -> str:
+def update(text: str, changes: dict, name: str = "the file") -> str:
     """The text with the value at each key path in changes, like ("ranking", "top"), changed on its own lines.
 
-    A key that is missing is added at the end of its section, and a missing section at the end of the text.
+    A key that is missing is added at the end of its section, and a missing section at the end of the text. The
+    new text has to read as the old one with the changes made, or nothing changes. name is the file, for errors.
     """
+    data = load(text, name)
     lines = text.split("\n")
     # A text that ends with a line break keeps ending with one when a key is added at the end.
     ended = lines[-1] == ""
@@ -21,7 +26,55 @@ def update(text: str, changes: dict) -> str:
         lines.pop()
     for path, value in changes.items():
         lines = put(lines, path, value)
-    return "\n".join(lines) + ("\n" if ended else "")
+        set_value(data, path, value, name)
+    new = "\n".join(lines) + ("\n" if ended else "")
+    check(new, data, changes, name)
+    return new
+
+
+def load(text: str, name: str) -> dict:
+    """What a YAML text holds, which has to be a mapping."""
+    try:
+        data = yaml.safe_load(text)
+    except yaml.YAMLError as exc:
+        raise ConfigError(f"Cannot read {name}: {exc}") from exc
+    if data is not None and not isinstance(data, dict):
+        raise ConfigError(f"{name} must contain a mapping at the top level")
+    return data or {}
+
+
+def set_value(data: dict, path: tuple, value, name: str) -> None:
+    """Set the value at a key path of what a YAML text holds, adding the mappings on the way that are missing."""
+    for depth, key in enumerate(path[:-1]):
+        if data.get(key) is None:
+            data[key] = {}
+        data = data[key]
+        if not isinstance(data, dict):
+            raise HirejutsuError(f"Can't change {'.'.join(path)} in {name}: {'.'.join(path[:depth + 1])} "
+                                 "holds a value, not settings")
+    data[path[-1]] = value
+
+
+def value_at(data, path: tuple):
+    """The value at a key path, or MISSING."""
+    for key in path:
+        if not isinstance(data, dict) or key not in data:
+            return MISSING
+        data = data[key]
+    return data
+
+
+def check(text: str, expected: dict, changes: dict, name: str) -> None:
+    """Refuse a text that would not read as expected, which happens to a key this module can't find in a file
+    written in some other way, like the same key twice."""
+    try:
+        found = yaml.safe_load(text) or {}
+    except yaml.YAMLError:
+        found = None
+    if found == expected:
+        return
+    wrong = next((path for path, value in changes.items() if value_at(found, path) != value), next(iter(changes)))
+    raise HirejutsuError(f"Can't change {'.'.join(wrong)} in {name} here. Open {name} to change it.")
 
 
 def put(lines: list[str], path: tuple, value) -> list[str]:

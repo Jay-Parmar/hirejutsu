@@ -1,5 +1,7 @@
+import pytest
 import yaml
 
+from hirejutsu.errors import ConfigError, HirejutsuError
 from hirejutsu.yamlfile import inline, update
 
 CONFIG = """\
@@ -134,3 +136,25 @@ def test_a_missing_key_at_the_top_goes_at_the_end_after_a_blank_line():
     assert update(CONFIG, {("resumes",): ["a.pdf"]}) == CONFIG + "\nresumes: [a.pdf]\n"
     assert update("# Nothing yet\n", {("resume",): "cv.pdf"}) == "# Nothing yet\n\nresume: cv.pdf\n"
     assert update("", {("resume",): "cv.pdf"}) == "resume: cv.pdf\n"
+
+
+def test_nothing_changes_without_changes():
+    assert update(CONFIG, {}) == CONFIG
+
+
+def test_a_change_that_would_not_read_back_as_meant_is_refused():
+    with pytest.raises(HirejutsuError, match=r"^Can't change top in config.yaml here. Open config.yaml to change it.$"):
+        update("top: 1\ntop: 2\n", {("top",): 3}, "config.yaml")
+
+
+def test_a_setting_under_a_value_is_refused():
+    with pytest.raises(HirejutsuError, match=r"^Can't change notify.email.enabled in config.yaml: notify.email holds "
+                                             r"a value, not settings$"):
+        update("notify:\n  email: true\n", {("notify", "email", "enabled"): True}, "config.yaml")
+
+
+def test_a_text_that_does_not_read_as_settings_is_refused():
+    with pytest.raises(ConfigError, match="^Cannot read config.yaml: "):
+        update("ranking: [top\n", {("ranking", "top"): 3}, "config.yaml")
+    with pytest.raises(ConfigError, match="^config.yaml must contain a mapping at the top level$"):
+        update("- top\n", {("top",): 3}, "config.yaml")
