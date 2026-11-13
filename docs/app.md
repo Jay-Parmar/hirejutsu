@@ -24,6 +24,7 @@ JavaScript modules. Nothing is built, installed or loaded from the internet.
 | `src/hirejutsu/ui/static/mark.js` | marking a job, the same from every screen |
 | `src/hirejutsu/ui/static/screens/` | a module for each screen: `today.js`, `job.js`, `jobs.js` |
 | `src/hirejutsu/ui/static/app.css` | the look |
+| `src/hirejutsu/yamlfile.py` | changes keys in a YAML file people edit by hand, keeping its comments |
 
 A request goes through `Handler.answer` in `server.py`: the checks below, then either an API route
 or a file of the front end. Each request gets an `App` of its own, with its own `Store`, as SQLite
@@ -203,3 +204,23 @@ In the front end, `tasks.js` does the rest:
 - While a task runs, the header says how it goes. When it ends, a toast says what it came to and the
   window gets a `focus` event, so a screen that loads again when you come back to the window, like Today,
   shows what the task changed.
+
+## Forms and the files they change
+
+Settings, Your details and the setup change `config.yaml` and `applicant.yaml`, files people also
+edit by hand. A screen with a form works like this:
+
+- `field(item)` in `parts.js` makes a box for a setting the server describes, `{ key, label, kind,
+  value, hint, choices }`, with its label, its hint and a line under it for what is wrong.
+- `changes(form)` gives only the boxes you changed, by key, and the screen posts those, so what was
+  changed in the file meanwhile stays.
+- The route checks every value first. When one is wrong it saves none and answers
+  `{"errors": {key: message}}`, and `mistakes(form, errors)` shows each message next to its box.
+- The route saves with `update_file(path, {("ranking", "top"): 10})` from `yamlfile.py`. It changes
+  only the lines of those keys and keeps the comments, the order and the line endings of the file. A
+  missing key is added at the end of its section. When the new text would not read back as the old
+  one with just these changes, it writes nothing and says to open the file. Never write such a file
+  with `yaml.dump`, which drops every comment in it.
+
+A new user, one whose data folder has no config yet or whose resume can't be read, is sent from
+Today to the setup when `GET /api/setup` says it is needed.
