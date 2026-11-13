@@ -1,16 +1,22 @@
 """People: who you know at the day's picks, with a message asking each to refer you."""
 
-from datetime import datetime
+from dataclasses import asdict
+from datetime import date, datetime
 
 from ... import alumni, referrals
+from ...app import App
 from ...applicant import Applicant, load_applicant
 from ...commands.referrals import people_at
 from ...config import Config
+from ...errors import HirejutsuError
+from ...followups import count
 from ...models import Match
 from ...outreach import search_key
 from ...report import source_label, web_link
 from ...resume import load_profile
+from .. import searches
 from ..routes import ApiError, Request, route
+from ..tasks import Task
 from .jobs import find
 
 
@@ -24,22 +30,26 @@ def referral_asks(request: Request) -> dict:
     applicant = load_applicant(app.config)
     picks = app.store.picks(now.date())
     years = load_profile(app.config).years if picks else None
-    leads = [lead(app, number, match, network, years, applicant.name) for number, match in enumerate(picks, start=1)]
+    searched, found = load_alumni(app.config, now.date())
+    leads = [lead(app, number, match, network, found, years, applicant.name)
+             for number, match in enumerate(picks, start=1)]
     return {
         "date": f"{now:%A}, {now.day} {now:%B}",
         "count": referrals.people_to_ask(sum(len(item["asks"]) for item in leads)),
         "connections": connections(app.config, settings),
         "search": alumni_search(settings, applicant),
+        "searched": searched,
         "unsigned": not applicant.name and any(item["asks"] for item in leads),
         "picks": leads,
     }
 
 
-def lead(app, number: int, match: Match, network: referrals.Network, years: float | None, name: str) -> dict:
-    """A pick with a message for everyone you know there that you did not ask yet, and those you asked."""
+def lead(app, number: int, match: Match, network: referrals.Network, found: dict, years: float | None,
+         name: str) -> dict:
+    """A pick with a message to each person you know or the search found there, and the names of those you asked."""
     job = match.job
     done = referrals.asked(app.store, job.id)
-    people = people_at(job.company, network, {})
+    people = people_at(job.company, network, found)
     return {
         "number": number,
         "id": job.id,
@@ -98,3 +108,39 @@ def alumni_search(settings: dict, applicant: Applicant) -> dict:
         return {"ready": False, "note": "Add your schools and past jobs in Your details for the alumni search."}
     return {"ready": True, "note": f"Looks for people who went to your school or worked where you did, at up to "
                                    f"{settings['max_searches']} of the companies. Each takes a Tavily search."}
+
+
+@route("POST", "/api/referrals/search")
+def search_alumni(request: Request) -> dict:
+    """Start the search for people at the day's picks who went to your school or worked where you did."""
+    return {"task": request.server.tasks.start("Search for alumni", search).view()}
+
+
+def search(app: App, task: Task) -> dict:
+    """The alumni search of hirejutsu referrals, with what it found kept for the day."""
+    now = datetime.now().astimezone()
+    settings = referrals.load_settings(app.config)
+    applicant = load_applicant(app.config)
+    ready = alumni_search(settings, applicant)
+    if not ready["ready"]:
+        raise HirejutsuError(ready["note"] or "The alumni search is off. Turn it on in Settings.")
+    companies = [match.job.company for match in app.store.picks(now.date())]
+    if not companies:
+        return {"summary": "No picks to search."}
+    task.say(f"Looking for alumni at up to {count(settings['max_searches'], 'company', 'companies')}")
+    found = alumni.search(app.client, search_key(settings), companies, alumni.backgrounds(applicant),
+                          settings["max_searches"])
+    searches.save(app.config, "alumni", now, {key: [asdict(person) for person in people]
+                                             for key, people in found.items()})
+    people = sum(len(each) for each in found.values())
+    return {"summary": f"Found {count(people, 'person', 'people')} at the "
+                       f"{count(len(found), 'company', 'companies')} searched."}
+
+
+def load_alumni(config: Config, day: date) -> tuple[str, dict[str, list[referrals.Referrer]]]:
+    """When the alumni search last ran on the day, and the people it found at each company, by company_key."""
+    searched, found = searches.load(config, "alumni", day)
+    try:
+        return searched, {key: [referrals.Referrer(**person) for person in people] for key, people in found.items()}
+    except (TypeError, AttributeError):
+        return "", {}

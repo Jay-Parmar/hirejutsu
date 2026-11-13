@@ -1,10 +1,13 @@
 """What the People screen gets for referrals: who you know at the day's picks, with a message to each."""
 
+import re
+import time
 from datetime import datetime, timezone
 
 import pytest
-from fakes import fixture
+from fakes import FakeClient, fixture
 
+from hirejutsu.app import App
 from hirejutsu.models import Job, Match
 from hirejutsu.store import Store
 from uiclient import AppClient
@@ -35,10 +38,31 @@ def home(tmp_path):
     return tmp_path
 
 
+@pytest.fixture(autouse=True)
+def web(monkeypatch):
+    """The sites the app would read, answered by a fake, so no test reaches the internet."""
+    fake = FakeClient()
+    monkeypatch.setattr(App, "client", property(lambda app: fake))
+    return fake
+
+
 @pytest.fixture
 def client(home):
     with AppClient(home) as client:
         yield client
+        # No task may outlive the fakes.
+        finish(client)
+
+
+def finish(client) -> dict:
+    """The last task as the app sees it, once it has finished."""
+    deadline = time.monotonic() + 10
+    while True:
+        task = client.get("/api/task")["task"]
+        if not task or not task["running"]:
+            return task
+        assert time.monotonic() < deadline, f"{task['name']} did not finish"
+        time.sleep(0.02)
 
 
 def test_referrals_has_each_pick_with_a_message_to_everyone_you_know_there(client):
@@ -160,3 +184,61 @@ def test_the_alumni_search_says_why_it_cannot_run(home, monkeypatch):
     monkeypatch.setenv("TAVILY_API_KEY", "tvly-test")
     assert search(home) == {"ready": False, "note": (
         "Add your schools and past jobs in Your details for the alumni search.")}
+
+
+def search_alumni(client) -> dict:
+    """What the alumni search came to, once it has finished."""
+    assert client.post("/api/referrals/search")["task"]["name"] == "Search for alumni"
+    return finish(client)
+
+
+def test_the_alumni_search_finds_people_from_your_school_in_the_background(client, home, web, monkeypatch):
+    monkeypatch.setenv("TAVILY_API_KEY", "tvly-test")
+    search_with_tavily(home)
+    web.routes["https://api.tavily.com/search"] = fixture("tavily_alumni.json")
+    task = search_alumni(client)
+    assert (task["error"], task["lines"]) == ("", ["Looking for alumni at up to 5 companies"])
+    assert task["result"] == {"summary": "Found 1 person at the 2 companies searched."}
+    assert [call[3]["query"] for call in web.calls] == [
+        'Razorpay Software Private Limited "Rungta College of Engineering and Technology"',
+        'Initech "Rungta College of Engineering and Technology"',
+    ]
+    data = client.get("/api/referrals")
+    assert re.fullmatch(r"\d\d:\d\d", data["searched"])
+    priya, rohan = data["picks"][0]["asks"]
+    assert (rohan["name"], rohan["position"], rohan["how"], rohan["link"]) == (
+        "Rohan Mehta", "Software Engineer", "Went to Rungta College of Engineering and Technology too",
+        "https://in.linkedin.com/in/rohan-mehta-5c6d7e")
+    assert rohan["text"].startswith("Hi Rohan,\n\nLike you, I went to Rungta College of Engineering and Technology.\n")
+    assert data["count"] == "2 people to ask"
+
+
+def test_what_the_alumni_search_found_is_kept_for_the_day(client, home, web, monkeypatch):
+    monkeypatch.setenv("TAVILY_API_KEY", "tvly-test")
+    search_with_tavily(home)
+    web.routes["https://api.tavily.com/search"] = fixture("tavily_alumni.json")
+    search_alumni(client)
+    calls = len(web.calls)
+    with AppClient(home) as again:
+        asks = again.get("/api/referrals")["picks"][0]["asks"]
+    assert [ask["name"] for ask in asks] == ["Priya Sharma", "Rohan Mehta"]
+    assert len(web.calls) == calls
+
+
+def test_the_alumni_search_says_why_it_did_not_run(client, home, web, monkeypatch):
+    monkeypatch.delenv("TAVILY_API_KEY", raising=False)
+    search_with_tavily(home)
+    assert search_alumni(client)["error"] == (
+        "referrals.search is tavily, but TAVILY_API_KEY is not set, so there is no search for alumni.")
+    (home / "config.yaml").write_text("resume: resume.txt\n", encoding="utf-8")
+    assert search_alumni(client)["error"] == "The alumni search is off. Turn it on in Settings."
+    assert web.calls == []
+
+
+def test_a_kept_search_that_cannot_be_read_counts_as_none(client, home):
+    day = datetime.now().astimezone().date().isoformat()
+    (home / "reports").mkdir()
+    (home / "reports" / f"alumni-{day}.json").write_text('{"at": "2026-11-13T09:00:00+05:30", "found": {"x": [1]}}',
+                                                          encoding="utf-8")
+    data = client.get("/api/referrals")
+    assert (data["searched"], [ask["name"] for ask in data["picks"][0]["asks"]]) == ("", ["Priya Sharma"])
