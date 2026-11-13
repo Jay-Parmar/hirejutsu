@@ -267,11 +267,11 @@ words.
 `tailor.bank` in the config moves `resume.yaml` elsewhere. `hirejutsu doctor` counts the jobs and
 bullets in it and points out mistakes, like a bullet with a colon that needs quotes.
 
-## Workday forms
+## Application forms
 
-`hirejutsu workday <job link>` fills a Workday job application with your applicant details, so you
-don't type the long forms by hand. It works on myworkdayjobs.com and other Workday career sites.
-You sign in and submit yourself.
+`hirejutsu fill <job link>` fills a job application on Greenhouse, Lever, Ashby or Workday with your
+applicant details, so you don't type the forms by hand. Most picks from company career pages are on
+one of the four. You check the form and submit it yourself.
 
 It needs the optional extra:
 
@@ -283,10 +283,48 @@ It opens Microsoft Edge, which comes with Windows, so there is no browser to dow
 `workday.browser` to `chrome`, or to `chromium` after `playwright install chromium`.
 
 ```
-hirejutsu workday https://acme.wd5.myworkdayjobs.com/en-US/External/job/Pune/Backend-Engineer_R123
+hirejutsu fill https://jobs.lever.co/acme/9a746e68-0858-4190-9144-54b19a2cbf2c
+hirejutsu fill 42      # a saved job, by its id
+hirejutsu fill -t 3    # today's pick #3
 ```
 
-A run goes like this:
+The link tells which form it is:
+
+- Greenhouse: boards.greenhouse.io, job-boards.greenhouse.io and their eu hosts. A company's own
+  page with `gh_jid` in its link works when it shows the Greenhouse form in a frame.
+- Lever: jobs.lever.co and jobs.eu.lever.co.
+- Ashby: jobs.ashbyhq.com.
+- Workday: myworkdayjobs.com and myworkdaysite.com. For a Workday site at a company's own address,
+  use `hirejutsu workday <job link>`, which takes any link and fills only Workday forms.
+
+A saved Greenhouse job that links to the company's own site opens on the company's Greenhouse board,
+when the company is among yours.
+
+### Greenhouse, Lever and Ashby
+
+These three ask for everything on one page. A browser window opens on the form, hirejutsu fills the
+empty fields it knows and prints what it filled and what it left for you. Check the form, fill in
+the rest, submit it and close the window.
+
+What it fills:
+
+- Your name, email and phone number. The country code goes before the number, or in the country
+  box where the form has one.
+- Your place, picked from the places the form finds for your city.
+- The company and title of your current job, the first job in `applicant.yaml` without an end date.
+- Your LinkedIn, GitHub and website links.
+- Your resume and cover letter, see below. On Lever the resume goes first, as Lever reads it and
+  fills in the fields that are still empty. hirejutsu waits for that and keeps what Lever filled.
+- Questions about your notice period, expected and current salary, whether you may work there,
+  need sponsorship or would relocate, and how you heard about the job, from your `answers`. A
+  question that fits two of them is left for you, and so is a yes or no where the question asks
+  for more, like an address.
+- Voluntary self-identification: only what you filled in under `gender`, `ethnicity`,
+  `veteran_status` and `disability`.
+
+### Workday
+
+Workday asks step by step, after you sign in:
 
 1. A browser window opens on the job. Click Apply, then sign in or create your account there.
 2. Each time a step shows, hirejutsu fills the empty fields it knows and prints what it filled and
@@ -308,24 +346,44 @@ What it fills:
 - Voluntary Disclosures and Self Identify: only what you filled in under `gender`, `ethnicity`,
   `veteran_status` and `disability`.
 
-With `resumes` set, it uploads the version that fits the job best when the link is a job hirejutsu
-saved, and your main resume otherwise. Add `--resume <file>` to upload another one.
+### The files it uploads
+
+When the link is a job hirejutsu saved, `fill` uploads:
+
+- the resume and cover note that `hirejutsu tailor` wrote for the job's company, the newest ones in
+  the `tailored` folder.
+- without those, the version of your resume under `resumes` that fits the job best.
+
+Otherwise it uploads your main resume. `--resume <file>` and `--cover-letter <file>` choose the
+files yourself. It prints which files it uses. Forms take a PDF or DOCX file, so a resume of another
+kind is left for you to upload.
+
+A cover letter goes in the box for a cover letter file. Where a form takes it as text, like Lever's
+box for anything else to add, the text of the letter goes in. Workday gets only the resume.
+
+`hirejutsu workday <job link>` uploads the version that fits a saved job best or your main resume,
+and takes `--resume <file>` too.
+
+### What it never does
 
 It never changes a field that already has a value, never ticks a box that asks you to agree or
-consent, never clicks Save and Continue or Submit, and never signs in, creates an account or
+consent, never clicks Apply, Save and Continue or Submit, and never signs in, creates an account or
 solves a captcha.
 
-The window has a browser profile of its own in the `browser` folder of the data folder, so Workday
-sign ins stay between runs. It never uses your own Edge or Chrome profile.
+The window has a browser profile of its own in the `browser` folder of the data folder, so sign ins
+stay between runs. It never uses your own Edge or Chrome profile.
 
-If hirejutsu misses a field, run it again with `--dump`. The fields of each step (their ids, labels
-and types, never what is in them) are saved to the `logs` folder, and that file shows what to fix.
+If hirejutsu misses a field, run it again with `--dump`. The fields of the form, or of each Workday
+step (their ids, labels and types, never what is in them) are saved to the `logs` folder, and that
+file shows what to fix.
+
+The settings go under `workday` in the config:
 
 | Setting | Default | Meaning |
 |---|---|---|
 | `browser` | `msedge` | `msedge`, `chrome` or `chromium` |
 | `profile_folder` | `browser` | the browser's own profile, a folder inside the data folder |
-| `max_skills` | 10 | most skills from your resume to add |
+| `max_skills` | 10 | most skills from your resume to add to a Workday form |
 
 ## Fetching jobs
 
