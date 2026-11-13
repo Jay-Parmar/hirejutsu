@@ -115,6 +115,17 @@ So far it has these screens:
 - **Schedule**: what `schedule status` shows for the daily run and for the watch, and the end of
   the newest log. Set up either one with the same choices the commands have, see first what it
   would add, or remove it.
+- **Companies**: the career pages hirejutsu reads, built-in and your own, as `companies` lists
+  them, with a filter by ATS and a search box. Star a company to be alerted to every new matching
+  job there, add one from its careers page or a job link, or remove one you added. **Check pages**
+  asks the job board of each company the list shows whether it still lists jobs, and offers to stop
+  fetching the dead ones. **Find companies in saved jobs** adds the boards your saved jobs link to.
+  Adding, checking and finding ask the job boards, so they go on in the background like a run.
+- **Insights**: what works, as `stats` shows it: your response rate, applications per week, jobs
+  by status, which ways of applying get answers, and why you skipped jobs lately, with a setting to
+  try for the clear reasons. Its **Your resume** tab shows what hirejutsu read from your resume, as
+  `resume` does, the skills each other version shows and your bullet bank, `resume.yaml`, with a
+  button to open it or to start it from your resume.
 - **Settings**: the settings people change most, each with its hint from the starter config: what
   you are looking for, ranking and filters, alerts, notifications, and recruiter emails and
   referrals. Saving changes only their lines in `config.yaml`, so its comments and other settings
