@@ -5,9 +5,11 @@ import threading
 from datetime import datetime
 from typing import Callable
 
+from ... import alerts
 from ...app import App
 from ...commands.fetch import FETCH_DEFAULTS, days_ago
 from ...commands.followups import today_part
+from ...commands.report import todays_part
 from ...config import Config
 from ...daily import pick_today
 from ...direct import add_companies
@@ -15,7 +17,7 @@ from ...followups import count
 from ...models import Job
 from ...notify import SENDERS, channel_settings, picks_message, send_all
 from ...pipeline import FetchResult, fetch_all
-from ...report import report_settings, source_label, write_reports
+from ...report import report_settings, save_reports, source_label, write_reports
 from ...resume import load_profile
 from ...sources import load_sources
 from ...store import ACTIVE
@@ -69,6 +71,35 @@ def run(app: App, task: Task, fetching: bool, notify: bool) -> dict:
     picks = [pick(number, match, now.date()) for number, match in enumerate(matches[kept:], start=kept + 1)]
     return outcome(picked(kept, len(added)), picks=picks, companies=companies, files=[str(path) for path in files],
                    sent=sent_to(sent), **found)
+
+
+@route("POST", "/api/watch")
+def watch_now(request: Request) -> dict:
+    """Start what hirejutsu watch does: check the company career pages for new matches."""
+    return {"task": request.server.tasks.start("Check for new jobs", watch).view()}
+
+
+def watch(app: App, task: Task) -> dict:
+    """hirejutsu watch, with a line for each step and what it came to as data."""
+    now = datetime.now().astimezone()
+    profile = load_profile(app.config)
+    formats = report_settings(app.config)["formats"]
+    watched = alerts.load_settings(app.config)["sources"]
+    results = fetch(app, task, [source for source in load_sources(app.config, app.client) if source.name in watched])
+    seen = fetched(app, results)
+    task.say("Looking for new matches")
+    # The jobs this fetch saw for the first time get a first_seen after now.
+    matches = alerts.pick_alerts(app.store, app.config, profile, now, since=now)
+    if not matches:
+        new = sum(result.added for result in results)
+        return outcome(f"No new matches in {count(new, 'new job')}." if new else "No new jobs.", **seen)
+    day = app.store.picks(now.date())
+    first = len(day) - len(matches) + 1
+    task.say("Writing the reports")
+    files = save_reports(day, app.config, now.date(), formats, todays_part(app, now.date()))
+    numbers = f"#{first}" if first == len(day) else f"#{first} to #{len(day)}"
+    picks = [pick(number, match, now.date()) for number, match in enumerate(day[first - 1:], start=first)]
+    return outcome(f"Added to today's picks as {numbers}.", picks=picks, files=[str(path) for path in files], **seen)
 
 
 def outcome(summary: str, **parts) -> dict:
