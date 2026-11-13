@@ -7,9 +7,12 @@ in the tests.
 
 from urllib.parse import parse_qs, urlparse
 
+from .applicant import Applicant
 from .companies import GREENHOUSE_HOSTS
+from .forms import Field, Report, Want, fill_values, find
 from .workday import job_page
 
+NAMES = {"greenhouse": "Greenhouse", "lever": "Lever", "ashby": "Ashby", "workday": "Workday"}
 LEVER_HOSTS = ("jobs.lever.co", "jobs.eu.lever.co")
 ASHBY_HOST = "jobs.ashbyhq.com"
 WORKDAY_HOSTS = (".myworkdayjobs.com", ".myworkdaysite.com")
@@ -53,3 +56,29 @@ def form_page(link: str, system: str) -> str:
 def after(path: list[str], name: str) -> str:
     """The path segment that follows name, as in /acme/jobs/{id}."""
     return path[path.index(name) + 1] if name in path[:-1] else ""
+
+
+def fill_form(page, system: str, details: Applicant) -> Report:
+    """Fill the empty fields hirejutsu knows on a Greenhouse, Lever or Ashby form."""
+    report = Report(f"{NAMES[system]} form")
+    fill_values(page, contact(details, page.fields()), report)
+    # A check box left empty is an answer too, unless the form needs it ticked.
+    report.left = [item for item in page.fields() if not item.value and (item.required or item.kind != "checkbox")]
+    return report
+
+
+def contact(details: Applicant, fields: list[Field]) -> list[Want]:
+    """Where your name, email and phone number go."""
+    country = details.address.get("country", "")
+    # Greenhouse asks for the country of the phone number in a box of its own.
+    split = bool(country) and find(fields, Want(country, ("country",))) is not None
+    phone = f"{details.phone_code} {details.phone}" if details.phone and details.phone_code and not split else details.phone
+    return [
+        Want(details.first_name, ("first_name",), r"(legal )?first name"),
+        Want(details.last_name, ("last_name",), r"(legal )?last name"),
+        # Lever and Ashby ask for the whole name in one box.
+        Want(details.name, ("name", "_systemfield_name"), r"(full )?name$"),
+        Want(details.email, ("email", "_systemfield_email"), r"e-?mail"),
+        Want(country if split else "", ("country",)),
+        Want(phone, ("phone",), r"phone|mobile"),
+    ]
