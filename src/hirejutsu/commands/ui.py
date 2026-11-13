@@ -17,6 +17,7 @@ def register(sub) -> None:
     parser = sub.add_parser("ui", help="open the app: your picks and jobs in a window of their own")
     parser.add_argument("--port", type=int, help="port to listen on (default: ui.port in the config, 8765)")
     parser.add_argument("--no-window", action="store_true", help="only start the app and print its address")
+    parser.add_argument("--log", action="store_true", help="write all output to logs/run-YYYY-MM-DD.log instead")
     parser.set_defaults(func=ui)
 
 

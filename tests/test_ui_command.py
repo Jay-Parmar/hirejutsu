@@ -3,8 +3,10 @@
 import http.client
 import re
 import socket
+import sys
 import threading
 import time
+from datetime import date
 from types import SimpleNamespace
 
 import pytest
@@ -131,6 +133,16 @@ def test_a_port_option_that_is_no_port_is_an_error(tmp_path, served, capsys):
         assert hj(tmp_path, "--no-window", "--port", port) == 2
         assert "The port must be a number from 1 to 65535" in capsys.readouterr().out
     assert served == []
+
+
+def test_log_writes_the_output_to_the_run_log_when_there_is_no_console(tmp_path, served, windows, monkeypatch):
+    # No stdout or stderr, as under pythonw.exe.
+    monkeypatch.setattr(sys, "stdout", None)
+    monkeypatch.setattr(sys, "stderr", None)
+    assert hj(tmp_path, "--port", "0", "--log") == 0
+    sys.stdout.close()
+    log = tmp_path / "logs" / f"run-{date.today().isoformat()}.log"
+    assert "The app is open in a window of its own." in log.read_text(encoding="utf-8")
 
 
 def test_the_server_is_closed_when_the_command_ends(tmp_path, served, capsys):
