@@ -1,4 +1,8 @@
-from hirejutsu.fill import form_page, posting
+from fakes import board_config
+
+from hirejutsu.companies import GREENHOUSE_HOSTS
+from hirejutsu.fill import form_page, posting, saved_link
+from hirejutsu.models import Job
 from hirejutsu.workday import job_page
 
 LEVER_ID = "9a746e68-0858-4190-9144-54b19a2cbf2c"
@@ -7,7 +11,7 @@ WORKDAY = "https://acme.wd5.myworkdayjobs.com/en-US/External/job/Pune/Backend-En
 
 
 def test_greenhouse_job_pages_on_every_host():
-    for host in ("boards.greenhouse.io", "job-boards.greenhouse.io", "boards.eu.greenhouse.io", "job-boards.eu.greenhouse.io"):
+    for host in GREENHOUSE_HOSTS:
         assert posting(f"https://{host}/acme/jobs/4012345?gh_src=abc") == ("greenhouse", "4012345")
 
 
@@ -52,6 +56,24 @@ def test_lever_and_ashby_forms_have_a_page_of_their_own():
     assert form_page(f"https://jobs.ashbyhq.com/acme/{ASHBY_ID}/", "ashby") == (
         f"https://jobs.ashbyhq.com/acme/{ASHBY_ID}/application"
     )
+
+
+def test_a_saved_greenhouse_job_on_the_companys_own_site_opens_on_its_board(tmp_path):
+    config = board_config(tmp_path, "greenhouse", {"acme": "Acme"})
+    for link in ("https://www.acme.com/careers/4012345", "https://www.acme.com/careers/job?gh_jid=4012345"):
+        job = Job("greenhouse", "4012345", "Backend Engineer", "Acme", link)
+        assert saved_link(config, job) == "https://job-boards.greenhouse.io/acme/jobs/4012345"
+
+
+def test_other_saved_jobs_open_on_their_own_link(tmp_path):
+    config = board_config(tmp_path, "greenhouse", {"acme": "Acme"})
+    for job in (
+        Job("greenhouse", "4012345", "Backend Engineer", "Acme", "https://boards.eu.greenhouse.io/acme/jobs/4012345"),
+        Job("greenhouse", "4012345", "Backend Engineer", "Globex", "https://www.globex.com/careers/4012345"),
+        Job("lever", LEVER_ID, "Backend Engineer", "Acme", f"https://jobs.lever.co/acme/{LEVER_ID}"),
+        Job("linkedin", "55", "Backend Engineer", "Acme", "https://www.linkedin.com/jobs/view/55"),
+    ):
+        assert saved_link(config, job) == job.url
 
 
 def test_a_link_to_the_form_page_stays_as_it_is():

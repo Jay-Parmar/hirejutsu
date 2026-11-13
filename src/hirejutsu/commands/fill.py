@@ -7,7 +7,7 @@ from rich.markup import escape
 from .. import browser
 from ..applicant import Applicant, applicant_path, load_applicant
 from ..errors import HirejutsuError
-from ..fill import NAMES, fill_form, form_page, posting, tailored, wait_for_form
+from ..fill import NAMES, fill_form, form_page, posting, saved_link, tailored, wait_for_form
 from ..fit import fits, resume_texts
 from ..forms import UPLOADS, WindowClosed, dump_fields
 from ..models import Job
@@ -64,7 +64,7 @@ def named(app, args) -> tuple[str, Job | None]:
     """The link to open, and the saved job when you gave its id or its number in today's picks."""
     if args.job.isdigit():
         job = find_job(app.store, int(args.job), todays_picks(app.store) if args.today else None)
-        return job.url, job
+        return saved_link(app.config, job), job
     if args.today:
         raise HirejutsuError("With -t, give the number of one of today's picks, like 'hirejutsu fill -t 3'.")
     return (args.job if "://" in args.job else f"https://{args.job}"), None

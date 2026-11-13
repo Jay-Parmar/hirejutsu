@@ -11,9 +11,10 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from .applicant import Applicant
-from .companies import GREENHOUSE_HOSTS
+from .companies import GREENHOUSE_HOSTS, companies_for
 from .config import Config
 from .forms import ANSWERABLE, PAUSE, UPLOADS, Field, Report, Want, answer_key, fill_values, find, settle, words
+from .models import Job
 from .tailor import FOLDER, _file_name
 from .workday import job_page
 
@@ -72,6 +73,18 @@ def form_page(link: str, system: str) -> str:
     if not end or path.endswith(end):
         return link
     return url._replace(path=path + end).geturl()
+
+
+def saved_link(config: Config, job: Job) -> str:
+    """The link to open for a saved job: its own, or for a Greenhouse job its page on the company's board.
+
+    Greenhouse jobs often link to the company's own site, which may show the form in its own way. The board
+    is known when the company is among yours.
+    """
+    if job.source != "greenhouse" or urlparse(job.url).hostname in GREENHOUSE_HOSTS:
+        return job.url
+    board = next((company.slug for company in companies_for(config, "greenhouse") if company.name == job.company), "")
+    return f"https://job-boards.greenhouse.io/{board}/jobs/{job.external_id}" if board else job.url
 
 
 def after(path: list[str], name: str) -> str:

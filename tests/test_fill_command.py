@@ -253,6 +253,19 @@ def test_a_pick_of_today_is_filled_by_its_number(tmp_path, monkeypatch):
     assert page.url == f"{LEVER}/apply"
 
 
+def test_a_saved_greenhouse_job_opens_on_the_companys_board(tmp_path, monkeypatch):
+    page = FakeForm([Field(1, ("first_name",), "First Name")])
+    fake_window(monkeypatch, page)
+    home = make_home(tmp_path)
+    (tmp_path / "companies.yaml").write_text("greenhouse:\n  acme: Acme\n", encoding="utf-8")
+    job = Job("greenhouse", "4012345", "Backend Engineer", "Acme", "https://www.acme.com/careers/4012345")
+    with Store(tmp_path / "hirejutsu.db") as store:
+        store.upsert_jobs([job], datetime.now(timezone.utc))
+    assert main(["--home", home, "fill", "1"]) == 0
+    assert page.url == "https://job-boards.greenhouse.io/acme/jobs/4012345"
+    assert page.value(1) == "Asha"
+
+
 def test_a_number_has_to_be_a_saved_job_or_a_pick(tmp_path, capsys, monkeypatch):
     opened = fake_window(monkeypatch, lever())
     home = with_resumes(tmp_path)
