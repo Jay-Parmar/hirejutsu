@@ -4,7 +4,7 @@ import importlib.util
 import os
 import sys
 
-from . import ai, notify, outreach, referrals, schedule
+from . import ai, http, notify, outreach, referrals, schedule
 from .applicant import applicant_path, load_applicant
 from .bank import load_bank
 from .config import CONFIG_NAME, load_config
@@ -27,7 +27,7 @@ def run_checks(app) -> list[tuple[str, str, str]]:
         return results
     checks = (
         check_resume, check_applicant, check_sources, check_last_fetch, check_schedule, check_notify, check_ai,
-        check_outreach, check_referrals, check_tailor,
+        check_outreach, check_referrals, check_tailor, check_sites,
     )
     for check in checks:
         try:
@@ -186,3 +186,11 @@ def check_tailor(app) -> tuple[str, str, str]:
     jobs = "1 job" if len(bank.work) == 1 else f"{len(bank.work)} jobs"
     count = "1 bullet" if bullets == 1 else f"{bullets} bullets"
     return OK, "tailor", f"{jobs} and {count} in {path.name}"
+
+
+def check_sites(app) -> tuple[str, str, str]:
+    paused = http.Pauses(app.home / http.PAUSES_NAME).current()
+    if not paused:
+        return OK, "sites", "none has asked hirejutsu to slow down"
+    until = ", ".join(f"{site} until {when.astimezone():%d %b %H:%M}" for site, when in paused.items())
+    return WARN, "sites", f"left alone after asking hirejutsu to slow down: {until}"
