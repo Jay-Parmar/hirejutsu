@@ -2,6 +2,7 @@
 
 import threading
 import time
+from urllib.parse import urlsplit
 
 import requests
 from requests.adapters import HTTPAdapter
@@ -10,7 +11,8 @@ from urllib3.util.retry import Retry
 
 from . import __version__
 
-DEFAULTS = {"timeout": 20, "retries": 2, "user_agent": ""}
+# per_second is the most requests a second sent to one site. Sites flag clients that ask faster.
+DEFAULTS = {"timeout": 20, "retries": 2, "user_agent": "", "per_second": 2}
 # The longest wait a server may ask for before a request is tried again. Rate limits can ask for a day,
 # and one board must not hold up the whole fetch for that long.
 MAX_RETRY_AFTER = 60
@@ -52,15 +54,17 @@ class Throttle:
 class Client:
     """Small wrapper around requests with retries and one session per thread."""
 
-    def __init__(self, timeout: float = 20, retries: int = 2, user_agent: str = ""):
+    def __init__(self, timeout: float = 20, retries: int = 2, user_agent: str = "", per_second: float = 2):
         self.timeout = timeout
         self.retries = retries
         self.user_agent = user_agent or f"hirejutsu/{__version__}"
+        self.throttle = Throttle(per_second)
         self._local = threading.local()
 
     @classmethod
     def from_settings(cls, settings: dict) -> "Client":
-        return cls(timeout=settings["timeout"], retries=settings["retries"], user_agent=settings["user_agent"])
+        return cls(timeout=settings["timeout"], retries=settings["retries"], user_agent=settings["user_agent"],
+                   per_second=settings["per_second"])
 
     @property
     def session(self) -> requests.Session:
@@ -81,6 +85,7 @@ class Client:
         return session
 
     def _send(self, method: str, url: str, **kwargs) -> requests.Response:
+        self.throttle.wait(urlsplit(url).netloc.lower())
         response = self.session.request(method, url, timeout=self.timeout, **kwargs)
         response.raise_for_status()
         return response
