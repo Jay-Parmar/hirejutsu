@@ -9,6 +9,7 @@ import pytest
 from hirejutsu.errors import HirejutsuError
 from hirejutsu.store import Store
 from hirejutsu.ui.tasks import Busy, Tasks
+from uiclient import AppClient
 
 
 def finished(task):
@@ -63,6 +64,27 @@ def test_only_one_task_runs_at_a_time(tmp_path):
     finished(first)
     second = finished(tasks.start("Check for new jobs", lambda app, task: {}))
     assert (tasks.last, second.id, second.name) == (second, 2, "Check for new jobs")
+
+
+def test_the_app_says_how_the_task_is_doing(tmp_path):
+    said, go = threading.Event(), threading.Event()
+
+    def work(app, task):
+        task.say("Fetching")
+        said.set()
+        go.wait(10)
+        return {"picks": 1}
+
+    with AppClient(tmp_path) as client:
+        assert client.get("/api/task") == {"task": None}
+        task = client.server.tasks.start("Run now", work)
+        said.wait(10)
+        running = client.get("/api/task")["task"]
+        assert (running["id"], running["name"], running["running"], running["lines"]) == (1, "Run now", True, ["Fetching"])
+        go.set()
+        finished(task)
+        done = client.get("/api/task")["task"]
+        assert (done["running"], done["result"], done["error"]) == (False, {"picks": 1}, "")
 
 
 def test_a_task_that_fails_says_why(tmp_path):

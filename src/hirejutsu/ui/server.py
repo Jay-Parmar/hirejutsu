@@ -20,6 +20,7 @@ from ..errors import ConfigError, HirejutsuError
 from ..store import Store
 from . import api
 from .routes import ApiError, NotAllowed, NotFound, Request, Routes
+from .tasks import Tasks
 
 log = logging.getLogger(__name__)
 
@@ -63,6 +64,7 @@ class Server(ThreadingHTTPServer):
         self.home = home
         self.routes = routes or api.routes()
         self.token = secrets.token_urlsafe(32)
+        self.tasks = Tasks(home)
 
     def server_bind(self) -> None:
         # On Windows, no other program can then listen on the app's port and see its requests.
