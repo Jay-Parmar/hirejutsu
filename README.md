@@ -310,7 +310,8 @@ What it fills:
 
 - Your name, email and phone number. The country code goes before the number, or in the country
   box where the form has one.
-- Your place, picked from the places the form finds for your city.
+- Your place, like Pune, Maharashtra, India. Where the form looks places up, it picks yours from
+  the list.
 - The company and title of your current job, the first job in `applicant.yaml` without an end date.
 - Your LinkedIn, GitHub and website links.
 - Your resume and cover letter, see below. On Lever the resume goes first, as Lever reads it and
@@ -321,6 +322,9 @@ What it fills:
   for more, like an address.
 - Voluntary self-identification: only what you filled in under `gender`, `ethnicity`,
   `veteran_status` and `disability`.
+
+Everything else is left for you, like why you want the job, or the schools and past jobs that some
+Greenhouse forms ask for.
 
 ### Workday
 
