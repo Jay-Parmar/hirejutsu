@@ -22,9 +22,9 @@ export async function start(path, body = {}) {
   update(data.task, !data.task.running);
 }
 
-// Call listen(task, ended) now and each time the task is looked at. task is null before the first one, and
-// ended is true once, when a task seen running has finished. It gives a function that stops listening, for a
-// screen to return from show.
+// Call listen(task, ended) now and each time the task changes. task is null before the first one, and ended
+// is true once, when a task seen running has finished. It gives a function that stops listening, for a screen
+// to return from show.
 export function follow(listen) {
   listeners.add(listen);
   listen(task, false);
