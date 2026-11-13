@@ -4,6 +4,7 @@ import json
 import logging
 import re
 import secrets
+import socket
 from contextlib import contextmanager
 from http import HTTPStatus
 from http.cookies import CookieError, SimpleCookie
@@ -19,6 +20,8 @@ from .routes import ROUTES, ApiError, NotAllowed, NotFound, Request, Routes
 log = logging.getLogger(__name__)
 
 HOST = "127.0.0.1"
+# How many ports, from the one asked for, to try before giving up.
+PORTS_TO_TRY = 20
 # The largest body a request may send, in bytes.
 MAX_BODY = 1_000_000
 SIGN_IN = "Open the app with hirejutsu ui"
@@ -47,12 +50,20 @@ class Server(ThreadingHTTPServer):
     """The app's server, which only listens on this computer, and the session token of this start."""
 
     daemon_threads = True
+    # Windows lets two servers that reuse addresses share a port, so binding a taken port has to fail instead.
+    allow_reuse_address = False
 
     def __init__(self, home: Path, port: int, routes: Routes | None = None):
         super().__init__((HOST, port), Handler)
         self.home = home
         self.routes = routes or ROUTES
         self.token = secrets.token_urlsafe(32)
+
+    def server_bind(self) -> None:
+        # On Windows, no other program can then listen on the app's port and see its requests.
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
 
     @property
     def port(self) -> int:
@@ -194,6 +205,17 @@ class Handler(BaseHTTPRequestHandler):
 
     def log_message(self, format: str, *args) -> None:
         log.debug(format, *args)
+
+
+def start(home: Path, port: int) -> Server:
+    """The app's server on the port, or on the next free one when it is taken."""
+    last = min(port + PORTS_TO_TRY, 65536)
+    for candidate in range(port, last):
+        try:
+            return Server(home, candidate)
+        except OSError:
+            continue
+    raise HirejutsuError(f"No free port from {port} to {last - 1}. Choose another with --port.")
 
 
 @contextmanager

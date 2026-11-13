@@ -1,9 +1,11 @@
 import json
+import socket
 
 import pytest
 
 from hirejutsu.errors import HirejutsuError
 from hirejutsu.store import Store
+from hirejutsu.ui import server
 from hirejutsu.ui.routes import Routes
 from uiclient import AppClient
 
@@ -51,6 +53,39 @@ def client(tmp_path, calls, apps):
 
 def test_the_server_listens_on_this_computer_only(client):
     assert client.server.server_address[0] == "127.0.0.1"
+
+
+def test_the_server_starts_on_the_port_asked_for(tmp_path):
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    started = server.start(tmp_path, port)
+    started.server_close()
+    assert started.port == port
+
+
+def test_a_taken_port_is_left_for_the_next_free_one(tmp_path, client):
+    for taken in (client.server.port, listening_socket()):
+        port = taken if isinstance(taken, int) else taken.getsockname()[1]
+        started = server.start(tmp_path, port)
+        started.server_close()
+        assert port < started.port <= port + 20
+
+
+def test_no_free_port_is_an_error(tmp_path, monkeypatch):
+    def taken(home, port, routes=None):
+        raise OSError("in use")
+
+    monkeypatch.setattr(server, "Server", taken)
+    with pytest.raises(HirejutsuError, match="No free port from 8765 to 8784. Choose another with --port."):
+        server.start(tmp_path, 8765)
+
+
+def listening_socket() -> socket.socket:
+    found = socket.socket()
+    found.bind(("127.0.0.1", 0))
+    found.listen()
+    return found
 
 
 def test_a_route_answers_with_json(client):
