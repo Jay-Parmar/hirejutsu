@@ -1274,7 +1274,6 @@ button.file:hover {
   border-color: transparent;
   border-radius: 4px;
   background: var(--soft);
-  font: var(--text-sm) var(--mono);
   text-align: left;
   overflow-wrap: anywhere;
 }
