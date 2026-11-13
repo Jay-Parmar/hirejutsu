@@ -87,6 +87,22 @@ def test_without_a_country_the_phone_keeps_its_code():
     assert values(page)["Phone"] == "+91 9876543210"
 
 
+def test_the_phone_keeps_its_code_when_the_country_box_does_not_take_your_country():
+    fields = greenhouse()
+    fields[4] = replace(fields[4], options=("Indonesia +62", "United States +1"))
+    page = FakePage(fields)
+    fill_form(page, "greenhouse", DETAILS)
+    assert (values(page)["Country"], values(page)["Phone"]) == ("", "+91 9876543210")
+
+
+def test_a_country_already_picked_keeps_the_code_out_of_the_number():
+    fields = greenhouse()
+    fields[4] = replace(fields[4], value="India +91")
+    page = FakePage(fields)
+    fill_form(page, "greenhouse", DETAILS)
+    assert (values(page)["Country"], values(page)["Phone"]) == ("India +91", "9876543210")
+
+
 def test_fields_that_have_a_value_are_kept():
     fields = lever()
     fields[0] = replace(fields[0], value="Asha R.")

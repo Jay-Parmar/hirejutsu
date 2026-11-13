@@ -26,6 +26,8 @@ WORKDAY_HOSTS = (".myworkdayjobs.com", ".myworkdaysite.com")
 FORM_PAGES = {"lever": "/apply", "ashby": "/application"}
 # The ids of the box for your resume on Greenhouse and Lever, and on Ashby.
 RESUME = ("resume", "_systemfield_resume")
+# The id of the box on Greenhouse for the country of your phone number.
+PHONE_COUNTRY = ("country",)
 # A box that asks for a cover letter. Forms without one take it in the box for anything else to add.
 COVER_LETTER = r".*cover letter"
 ANYTHING_ELSE = r"additional information$"
@@ -125,7 +127,8 @@ def fill_form(
     # The files go first, as Lever reads the resume and fills in the fields that are still empty.
     fill_values(page, [Want(readable(resume), RESUME, r"resume|cv", kinds=("file",))], report)
     fill_cover_letter(page, readable(cover_letter), cover_text, report)
-    fill_values(page, contact(details, page.fields()), report)
+    fill_values(page, contact(details), report)
+    fill_values(page, phone_and_place(details, page.fields()), report)
     fill_values(page, current_job(details), report)
     fill_values(page, links(details.links), report)
     fill_questions(page, details.answers, report)
@@ -148,23 +151,29 @@ def fill_cover_letter(page, upload: str, text: str, report: Report) -> None:
     fill_values(page, [box], report)
 
 
-def contact(details: Applicant, fields: list[Field]) -> list[Want]:
-    """Where your name, email, phone number and place go."""
-    address = details.address
-    country = address.get("country", "")
-    # Greenhouse asks for the country of the phone number in a box of its own.
-    split = bool(country) and find(fields, Want(country, ("country",))) is not None
-    phone = details.phone
-    if phone and details.phone_code and not split:
-        phone = f"{details.phone_code} {phone}"
-    place = ", ".join(filter(None, (address.get("city"), address.get("state"), country)))
+def contact(details: Applicant) -> list[Want]:
+    """Where your name and email go, and the country of your phone number."""
     return [
         Want(details.first_name, ("first_name",), r"(legal )?first name"),
         Want(details.last_name, ("last_name",), r"(legal )?last name"),
         # Lever and Ashby ask for the whole name in one box.
         Want(details.name, ("name", "_systemfield_name"), r"(full )?name$"),
         Want(details.email, ("email", "_systemfield_email"), r"e-?mail"),
-        Want(country if split else "", ("country",)),
+        # Greenhouse asks for the country of the phone number in a box of its own.
+        Want(details.address.get("country", ""), PHONE_COUNTRY),
+    ]
+
+
+def phone_and_place(details: Applicant, fields: list[Field]) -> list[Want]:
+    """Where your phone number and your place go, once the country of the number is filled in."""
+    address = details.address
+    country = find(fields, Want("", PHONE_COUNTRY))
+    phone = details.phone
+    # The country code goes before the number, unless the form holds its country in a box of its own.
+    if phone and details.phone_code and not (country and country.value):
+        phone = f"{details.phone_code} {phone}"
+    place = ", ".join(filter(None, (address.get("city"), address.get("state"), address.get("country"))))
+    return [
         Want(phone, ("phone",), r"phone|mobile"),
         Want(place, ("candidate-location", "location"), r"(current )?location( \(city\))?$"),
     ]
