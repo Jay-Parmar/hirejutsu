@@ -617,9 +617,9 @@ The pack has, in this order:
 - The job: where it is, its link, when you applied, and its history with your notes.
 - What they ask, and your evidence: the skills the job names, required ones first and nice to have
   ones last. Each comes with up to 3 of your bullets in `resume.yaml` that show it, the ones that
-  fit the job best, or else the line of your resume that shows it. Then come 3 to 5 skills to
-  prepare a short story for: the situation, what you did and the result. They are the skills your
-  bullets show best, required ones first.
+  fit the job best, or else the line of your resume that shows it. Then come 3 to 5 short stories
+  to prepare, each built on one of those bullets: the situation, what you did and the result.
+  Stories for required skills come first.
 - Gaps: what they ask that your resume doesn't show, each to prepare an honest answer for: what you
   know of it, or how you would learn it.
 - Topics to revise: the skills the job names, as languages, frameworks and tools, data stores,
