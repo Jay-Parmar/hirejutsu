@@ -30,7 +30,13 @@ async function send(method, path, body, quiet) {
   return data;
 }
 
+// The error to throw for a request that failed. Unless quiet, it shows in a toast, and is marked as shown so
+// that app.js keeps it out of the console when nothing catches it.
 function failure(message, quiet) {
-  if (!quiet) toast(message, { error: true });
-  return new Error(message);
+  const error = new Error(message);
+  if (!quiet) {
+    toast(message, { error: true });
+    error.shown = true;
+  }
+  return error;
 }

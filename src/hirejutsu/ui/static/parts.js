@@ -24,6 +24,11 @@ function shown(children) {
   return children.flat().filter((child) => child !== null && child !== undefined && child !== false && child !== "");
 }
 
+// A button that calls onClick. kind "primary" is for the main action, and disabled greys it out.
+export function button(label, onClick, { kind = null, disabled = false } = {}) {
+  return h("button", { type: "button", class: kind, disabled, onClick }, label);
+}
+
 // A link to another site. A click opens it in your own browser, not in the app window, as app.js arranges.
 export function outside(address, label) {
   return h("a", { href: address, "data-outside": true }, label);

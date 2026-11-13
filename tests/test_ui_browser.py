@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from hirejutsu.errors import HirejutsuError
 from hirejutsu.models import Job, Match
 from hirejutsu.store import Store
 from hirejutsu.ui.api import shell
@@ -131,6 +132,25 @@ def test_a_link_opens_in_your_own_browser_and_not_in_the_window(page, opened):
     expect(page.locator(".toast")).to_have_count(2)
     assert opened == ["https://boards.greenhouse.io/globex"] * 2
     assert page.url.endswith("#/today") and len(page.context.pages) == 1
+
+
+def test_open_shows_the_job_on_its_site_in_your_own_browser(page, opened):
+    page.locator(".pick:nth-child(2)").get_by_role("button", name="Open").click()
+    expect(page.locator(".toast")).to_have_text("Opened #2 in your browser")
+    assert opened == ["https://boards.greenhouse.io/globex/b"]
+    assert len(page.context.pages) == 1
+
+
+def test_a_request_that_fails_says_why_in_a_toast(page, client, monkeypatch, problems):
+    def broken(url):
+        raise HirejutsuError("No browser to open it with")
+
+    monkeypatch.setattr(shell, "open_url", broken)
+    page.locator(".pick:first-child").get_by_role("button", name="Open").click()
+    expect(page.locator(".toast.error")).to_have_text("No browser to open it with")
+    # The browser notes the failed request itself, and that is all.
+    assert [problem for problem in problems if "400" not in problem] == []
+    problems.clear()
 
 
 def test_an_address_without_a_screen_says_so(page):

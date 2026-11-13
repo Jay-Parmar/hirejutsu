@@ -17,6 +17,11 @@ document.addEventListener("click", openOutside);
 // A click with the middle button, which would open a tab in the app window's own browser.
 document.addEventListener("auxclick", openOutside);
 
+// A request that failed has said so in a toast. Other errors nothing catches still reach the console.
+window.addEventListener("unhandledrejection", (event) => {
+  if (event.reason && event.reason.shown) event.preventDefault();
+});
+
 // Mark the link of the screen that shows, or of the screen it belongs to: Jobs for one job.
 function markCurrent(path) {
   for (const link of links) {
@@ -31,6 +36,5 @@ function openOutside(event) {
   const link = event.target.closest("a[data-outside]");
   if (!link) return;
   event.preventDefault();
-  // A failure shows in a toast of its own.
-  post("/api/open", { url: link.href }).then(() => toast("Opened in your browser"), () => {});
+  post("/api/open", { url: link.href }).then(() => toast("Opened in your browser"));
 }
