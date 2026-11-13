@@ -767,7 +767,7 @@ kbd {
   overflow-wrap: anywhere;
 }
 
-/* What the buttons that write files for the job made, a card for each, above the rest. */
+/* What the buttons for the job's resume, form and prep pack made, a card for each, above the rest. */
 .made {
   display: grid;
   gap: 16px;
