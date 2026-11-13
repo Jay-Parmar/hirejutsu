@@ -1,5 +1,6 @@
 """The app in a real browser, on a test data folder. Skipped without Playwright or Microsoft Edge."""
 
+import re
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -97,6 +98,24 @@ def test_the_window_opens_signed_in_on_today_without_the_token_in_its_address(pa
     assert texts(page, ".top .name") == ["hirejutsu"]
     assert texts(page, "#nav a") == ["Today"]
     assert page.locator('#nav a[aria-current="page"]').inner_text() == "Today"
+
+
+def test_the_header_says_when_jobs_were_last_fetched(page, home):
+    expect(page.locator("#status")).to_have_text("No jobs fetched yet")
+    with Store(home / "hirejutsu.db") as store:
+        store.log_fetch("lever", datetime.now(timezone.utc), 2.0, 40, 3)
+    page.evaluate("window.dispatchEvent(new Event('focus'))")
+    expect(page.locator("#status")).to_have_text(re.compile(r"^Jobs fetched (today|yesterday) at \d\d:\d\d$"))
+
+
+def test_the_header_says_when_the_app_is_not_running(page, client, problems):
+    page.wait_for_selector(".pick")
+    client.close()
+    page.keyboard.press("o")
+    expect(page.locator("#status")).to_have_text("Not running")
+    expect(page.locator(".toast.error span")).to_have_text("hirejutsu is not running. Start it again.")
+    # The browser notes the refused connection itself.
+    problems.clear()
 
 
 def test_today_lists_the_picks_with_their_facts(page):
