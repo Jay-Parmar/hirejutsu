@@ -28,9 +28,10 @@ CHANNELS = {"email": "email", "telegram": "Telegram", "discord": "Discord", "sla
 
 @route("POST", "/api/run")
 def run_now(request: Request) -> dict:
-    """Start what hirejutsu run does. With notify false it sends nothing, like run --no-notify."""
-    notify = flag(request, "notify")
-    task = request.server.tasks.start("Run now", lambda app, task: run(app, task, notify))
+    """Start what hirejutsu run does. fetch false is like run --no-fetch, and notify false like --no-notify."""
+    fetching, notify = flag(request, "fetch"), flag(request, "notify")
+    name = "Run now" if fetching else "Pick again"
+    task = request.server.tasks.start(name, lambda app, task: run(app, task, fetching, notify))
     return {"task": task.view()}
 
 
@@ -42,13 +43,13 @@ def flag(request: Request, name: str) -> bool:
     return value
 
 
-def run(app: App, task: Task, notify: bool) -> dict:
+def run(app: App, task: Task, fetching: bool, notify: bool) -> dict:
     """hirejutsu run, with a line for each step and what it came to as data."""
     now = datetime.now().astimezone()
     profile = load_profile(app.config)
     # Like run, a mistake in the report formats stops it before anything is fetched.
     report_settings(app.config)
-    found = fetched(app, fetch(app, task, load_sources(app.config, app.client)))
+    found = fetched(app, fetch(app, task, load_sources(app.config, app.client))) if fetching else {}
     task.say("Picking today's best")
     added = pick_today(app.store, app.config, profile, now)
     matches = app.store.picks(now.date())

@@ -2,7 +2,7 @@
 
 import re
 import time
-from datetime import date
+from datetime import date, datetime, timezone
 
 import pytest
 
@@ -187,10 +187,23 @@ def test_a_channel_that_fails_says_why(client, posts, monkeypatch):
     ]
 
 
-def test_notify_is_true_or_false(client):
-    response = client.send("POST", "/api/run", {"notify": "no"})
-    assert (response.status, response.json) == (400, {"error": "notify must be true or false"})
+def test_notify_and_fetch_are_true_or_false(client):
+    for name, value in (("notify", "no"), ("fetch", 0)):
+        response = client.send("POST", "/api/run", {name: value})
+        assert (response.status, response.json) == (400, {"error": f"{name} must be true or false"})
     assert client.get("/api/task") == {"task": None}
+
+
+def test_pick_again_picks_from_the_jobs_already_saved(client, home):
+    with Store(home / "hirejutsu.db") as store:
+        saved = Job("demo", "9", "Python Engineer 9", "Company 9", "https://x/9", description="python")
+        store.upsert_jobs([saved], datetime.now(timezone.utc))
+    assert client.post("/api/run", {"fetch": False})["task"]["name"] == "Pick again"
+    task = finish(client)
+    assert task["lines"] == ["Picking today's best", "Writing the reports"]
+    assert [pick["title"] for pick in task["result"]["picks"]] == ["Python Engineer 9"]
+    assert task["result"]["sources"] is None
+    assert client.get("/api/status") == {"fetched": "No jobs fetched yet"}
 
 
 def test_a_run_without_a_resume_fails_before_fetching(client, home):
