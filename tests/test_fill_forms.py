@@ -94,3 +94,20 @@ def test_fields_that_have_a_value_are_kept():
     report = fill_form(page, "lever", DETAILS)
     assert page.value(1) == "Asha R."
     assert "Full name" not in [label for label, _ in report.filled]
+
+
+def test_your_place_goes_in_the_location_box():
+    for box in (
+        Field(1, ("location-input", "location", "selectedLocation"), "Current location", "select"),
+        Field(1, ("candidate-location",), "Location (City)", "select"),
+        Field(1, ("a1b2",), "Location"),
+    ):
+        page = FakePage([box, Field(2, ("c3d4",), "Location preference", "select")])
+        fill_form(page, "greenhouse", DETAILS)
+        assert [item.value for item in page.fields()] == ["Pune, Maharashtra, India", ""]
+
+
+def test_a_place_is_only_the_parts_you_gave():
+    page = FakePage([Field(1, ("location",), "Current location", "select")])
+    fill_form(page, "lever", replace(DETAILS, address={"city": "Pune", "country": "India"}))
+    assert page.value(1) == "Pune, India"

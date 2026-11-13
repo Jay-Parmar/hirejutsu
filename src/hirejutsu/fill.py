@@ -68,11 +68,13 @@ def fill_form(page, system: str, details: Applicant) -> Report:
 
 
 def contact(details: Applicant, fields: list[Field]) -> list[Want]:
-    """Where your name, email and phone number go."""
-    country = details.address.get("country", "")
+    """Where your name, email, phone number and place go."""
+    address = details.address
+    country = address.get("country", "")
     # Greenhouse asks for the country of the phone number in a box of its own.
     split = bool(country) and find(fields, Want(country, ("country",))) is not None
     phone = f"{details.phone_code} {details.phone}" if details.phone and details.phone_code and not split else details.phone
+    place = ", ".join(filter(None, (address.get("city"), address.get("state"), country)))
     return [
         Want(details.first_name, ("first_name",), r"(legal )?first name"),
         Want(details.last_name, ("last_name",), r"(legal )?last name"),
@@ -81,4 +83,5 @@ def contact(details: Applicant, fields: list[Field]) -> list[Want]:
         Want(details.email, ("email", "_systemfield_email"), r"e-?mail"),
         Want(country if split else "", ("country",)),
         Want(phone, ("phone",), r"phone|mobile"),
+        Want(place, ("candidate-location", "location"), r"(current )?location( \(city\))?$"),
     ]
