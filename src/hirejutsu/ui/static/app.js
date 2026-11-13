@@ -3,6 +3,7 @@
 import { get, post } from "./api.js";
 import { ask, empty, fill, h, status, toast } from "./parts.js";
 import { route, start, stop } from "./router.js";
+import * as health from "./screens/health.js";
 import * as job from "./screens/job.js";
 import * as jobs from "./screens/jobs.js";
 import * as run from "./screens/run.js";
@@ -17,6 +18,7 @@ const SCREENS = [
   ["/jobs/:id", job],
   ["/run", run, "Run"],
   ["/schedule", schedule, "Schedule"],
+  ["/health", health, "Health"],
 ];
 
 const links = SCREENS.filter(([, , name]) => name).map(([path, , name]) => h("a", { href: `#${path}` }, name));

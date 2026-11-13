@@ -910,3 +910,66 @@ kbd {
   background: var(--soft);
   font: var(--text-xs) / 1.5 var(--mono);
 }
+
+/* Health */
+
+.health {
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  list-style: none;
+}
+
+.health li {
+  display: grid;
+  grid-template-columns: 3.5rem 7rem 1fr;
+  align-items: baseline;
+  gap: 4px 12px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--line);
+  font-size: var(--text-sm);
+}
+
+.health li:first-child {
+  border-top: 0;
+}
+
+.health .badge {
+  justify-self: start;
+}
+
+.health p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.health strong {
+  font-weight: 600;
+}
+
+.badge.ok {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.badge.warn {
+  color: var(--ink);
+}
+
+.badge.fail {
+  box-shadow: inset 0 0 0 1px var(--danger);
+  background: none;
+  color: var(--danger);
+}
+
+@media (max-width: 640px) {
+  .health li {
+    grid-template-columns: auto 1fr;
+  }
+
+  .health li > div {
+    grid-column: 1 / -1;
+  }
+}
