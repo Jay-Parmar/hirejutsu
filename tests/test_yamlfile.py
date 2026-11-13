@@ -158,3 +158,19 @@ def test_a_text_that_does_not_read_as_settings_is_refused():
         update("ranking: [top\n", {("ranking", "top"): 3}, "config.yaml")
     with pytest.raises(ConfigError, match="^config.yaml must contain a mapping at the top level$"):
         update("- top\n", {("top",): 3}, "config.yaml")
+
+
+def test_a_mapping_on_one_line_is_written_again_with_the_change():
+    text = "links: {github: https://github.com/asha}  # mine\nanswers: {}\n"
+    changes = {("links", "linkedin"): "https://www.linkedin.com/in/asha", ("answers", "notice_period"): "30 days"}
+    assert update(text, changes) == (
+        "links: {github: https://github.com/asha, linkedin: https://www.linkedin.com/in/asha}  # mine\n"
+        "answers: {notice_period: 30 days}\n"
+    )
+
+
+def test_a_mapping_on_one_line_keeps_every_change():
+    changes = {("links", "github"): None, ("links", "portfolio"): "https://asha.dev"}
+    assert update("links: {github: x}\n", changes) == "links: {github:, portfolio: https://asha.dev}\n"
+    changes = {("notify", "email", "enabled"): True}
+    assert update("notify: {email: {enabled: false}}\n", changes) == "notify: {email: {enabled: true}}\n"

@@ -25,8 +25,8 @@ def update(text: str, changes: dict, name: str = "the file") -> str:
     if ended:
         lines.pop()
     for path, value in changes.items():
-        lines = put(lines, path, value)
         set_value(data, path, value, name)
+        lines = put(lines, path, value, data)
     new = "\n".join(lines) + ("\n" if ended else "")
     check(new, data, changes, name)
     return new
@@ -77,8 +77,8 @@ def check(text: str, expected: dict, changes: dict, name: str) -> None:
     raise HirejutsuError(f"Can't change {'.'.join(wrong)} in {name} here. Open {name} to change it.")
 
 
-def put(lines: list[str], path: tuple, value) -> list[str]:
-    """The lines with the key at path set to value."""
+def put(lines: list[str], path: tuple, value, data: dict) -> list[str]:
+    """The lines with the key at path set to value. data is what the lines will hold, with the change made."""
     start, end, indent = 0, len(lines), 0
     for depth, key in enumerate(path):
         number = find(lines, start, end, key)
@@ -87,6 +87,9 @@ def put(lines: list[str], path: tuple, value) -> list[str]:
             return added(lines, at, indent if found is None else found, path[depth:], value, apart=depth == 0)
         if depth == len(path) - 1:
             return replaced(lines, number, value)
+        if on_line(lines[number]):
+            # A mapping written on one line, like links: {github: ...}, is written again with the change in it.
+            return replaced(lines, number, value_at(data, path[:depth + 1]))
         start, end, indent = number + 1, value_end(lines, number), indentation(lines[number]) + 2
 
 
@@ -149,6 +152,12 @@ def replaced(lines: list[str], number: int, value) -> list[str]:
     return [*lines[:number], line, *lines[value_end(lines, number):]]
 
 
+def on_line(line: str) -> bool:
+    """True when the value of the key on a line is on that line too."""
+    rest = line[KEY.match(line).end():]
+    return bool(rest[:len(rest) - len(comment(rest))].strip())
+
+
 def comment(rest: str) -> str:
     """The comment at the end of what follows a key on its line, with the spaces before it, or "" for none.
 
@@ -196,9 +205,10 @@ def indentation(line: str) -> int:
 
 
 def inline(value, flow: bool = False) -> str:
-    """A value as YAML on one line: a list as [a, b], text as it is when it reads back the same, else in quotes.
+    """A value as YAML on one line: a list as [a, b], a mapping as {a: b}, text as it is when it reads back the
+    same, else in quotes.
 
-    flow is for a value inside a list, where commas and brackets mean more.
+    flow is for a value inside a list or a mapping on one line, where commas and brackets mean more.
     """
     if value is None:
         return ""
@@ -208,6 +218,9 @@ def inline(value, flow: bool = False) -> str:
         return repr(value)
     if isinstance(value, list):
         return "[" + ", ".join(inline(item, flow=True) for item in value) + "]"
+    if isinstance(value, dict):
+        pairs = (f"{inline(key, flow=True)}: {inline(item, flow=True)}".rstrip() for key, item in value.items())
+        return "{" + ", ".join(pairs) + "}"
     text = str(value)
     if text and text.isprintable() and reads_back(text, flow):
         return text
