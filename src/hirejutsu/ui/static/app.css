@@ -165,3 +165,156 @@ h1 {
     padding: 16px 16px 40px;
   }
 }
+
+/* What screens share: a head with the name of the screen, links and the pieces of parts.js. */
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 16px;
+  margin-bottom: 16px;
+}
+
+.sub {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+a {
+  color: var(--accent);
+}
+
+.empty {
+  padding: 40px 24px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  text-align: center;
+}
+
+.empty h2 {
+  margin: 0 0 4px;
+  font-size: var(--text-lg);
+  font-weight: 650;
+}
+
+.empty p {
+  margin: 4px 0 0;
+  color: var(--muted);
+}
+
+.toasts {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: min(26rem, calc(100vw - 32px));
+}
+
+.toast {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--ink);
+  border-radius: 8px;
+  background: var(--ink);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.16);
+  color: var(--bg);
+  font-size: var(--text-sm);
+}
+
+.toast.error {
+  border-color: var(--danger);
+  border-left-width: 4px;
+  background: var(--panel);
+  color: var(--ink);
+}
+
+/* Today */
+
+.picks {
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  list-style: none;
+}
+
+.pick {
+  display: grid;
+  grid-template-columns: 2rem 1fr auto;
+  gap: 0 12px;
+  padding: 14px 16px 14px 8px;
+  border-top: 1px solid var(--line);
+}
+
+.pick:first-child {
+  border-top: 0;
+}
+
+.pick .number {
+  color: var(--muted);
+  font-size: var(--text-lg);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+  text-align: right;
+}
+
+.pick h2 {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.facts .company {
+  color: var(--ink);
+}
+
+.score {
+  font-size: var(--text-lg);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+  text-align: right;
+}
+
+.score strong {
+  font-weight: 600;
+}
+
+.meter {
+  display: block;
+  width: 3rem;
+  height: 4px;
+  margin: 4px 0 0 auto;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--soft);
+}
+
+.meter span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}

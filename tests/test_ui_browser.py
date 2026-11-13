@@ -1,0 +1,109 @@
+"""The app in a real browser, on a test data folder. Skipped without Playwright or Microsoft Edge."""
+
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from hirejutsu.models import Job, Match
+from hirejutsu.store import Store
+from uiclient import AppClient
+
+sync_api = pytest.importorskip("playwright.sync_api")
+
+# Milliseconds a page may take to show something, with room for a busy PC.
+TIMEOUT = 20000
+
+
+@pytest.fixture(scope="module")
+def browser():
+    with sync_api.sync_playwright() as driver:
+        try:
+            edge = driver.chromium.launch(channel="msedge", headless=True)
+        except sync_api.Error as exc:
+            pytest.skip(f"Cannot open Microsoft Edge: {exc}")
+        yield edge
+        edge.close()
+
+
+@pytest.fixture
+def home(tmp_path):
+    now = datetime.now(timezone.utc)
+    jobs = [
+        Job("lever", "a", "Backend Engineer", "Acme", "https://jobs.lever.co/acme/a", location="Pune", remote=True,
+            posted_at=now - timedelta(days=2), salary_min=1800000, salary_max=2500000, salary_currency="INR",
+            salary_period="year"),
+        Job("greenhouse", "b", "Platform Engineer", "Globex", "https://boards.greenhouse.io/globex/b",
+            location="Bengaluru", posted_at=now - timedelta(days=1)),
+        Job("lever", "c", "Data Engineer", "Initech", "https://jobs.lever.co/initech/c", remote=True),
+    ]
+    with Store(tmp_path / "hirejutsu.db") as store:
+        store.upsert_jobs(jobs, now)
+        store.record_picks(datetime.now().astimezone().date(), [
+            Match(store.get_job(1), 0.82, ["Skills: python, django", "Title close to Backend Engineer"]),
+            Match(store.get_job(2), 0.74, ["Apply on Globex's careers page: https://boards.greenhouse.io/globex."]),
+            Match(store.get_job(3), 0.61, []),
+        ])
+    return tmp_path
+
+
+@pytest.fixture
+def client(home):
+    with AppClient(home) as client:
+        yield client
+
+
+@pytest.fixture
+def problems():
+    """Errors of the page and its console. A test that expects some empties the list."""
+    return []
+
+
+@pytest.fixture
+def page(browser, client, problems):
+    """The app, opened the way its window opens it. Nothing but the app itself may load."""
+    context = browser.new_context()
+    context.set_default_timeout(TIMEOUT)
+    app = f"http://127.0.0.1:{client.server.port}/"
+    context.route("**/*", lambda route: route.continue_() if route.request.url.startswith(app) else route.abort())
+    page = context.new_page()
+    page.on("pageerror", lambda error: problems.append(str(error)))
+    page.on("console", lambda message: problems.append(message.text) if message.type == "error" else None)
+    page.goto(client.server.start_url)
+    yield page
+    context.close()
+    assert problems == []
+
+
+def texts(page, selector: str) -> list[str]:
+    return [text.strip() for text in page.locator(selector).all_inner_texts()]
+
+
+def test_the_window_opens_signed_in_on_today_without_the_token_in_its_address(page, client):
+    page.wait_for_selector(".pick")
+    assert page.url == f"http://127.0.0.1:{client.server.port}/#/today"
+    assert page.title() == "hirejutsu"
+    assert texts(page, ".top .name") == ["hirejutsu"]
+    assert texts(page, "#nav a") == ["Today"]
+    assert page.locator('#nav a[aria-current="page"]').inner_text() == "Today"
+
+
+def test_today_lists_the_picks_with_their_facts(page):
+    page.wait_for_selector(".pick")
+    day = datetime.now().astimezone()
+    assert texts(page, "h1") == ["Today"]
+    assert texts(page, ".head .sub span") == [f"{day:%A}, {day.day} {day:%B}", "3 picks"]
+    assert texts(page, ".pick .number") == ["1", "2", "3"]
+    assert texts(page, ".pick h2") == ["Backend Engineer", "Platform Engineer", "Data Engineer"]
+    assert texts(page, ".pick:first-child .facts span") == [
+        "Acme", "Pune", "Remote", "INR 18,00,000 - 25,00,000 / year", "posted 2 days ago", "via Lever career pages",
+    ]
+    assert texts(page, ".pick:last-child .facts span") == ["Initech", "Remote", "via Lever career pages"]
+    assert texts(page, ".pick .score strong") == ["0.82", "0.74", "0.61"]
+
+
+def test_an_address_without_a_screen_says_so(page):
+    page.goto(page.url.replace("#/today", "#/nowhere"))
+    page.wait_for_selector(".empty")
+    assert texts(page, ".empty h2") == ["There is no such screen"]
+    page.locator(".empty a").click()
+    page.wait_for_selector(".pick")
