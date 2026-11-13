@@ -11,7 +11,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from .applicant import Applicant
-from .companies import GREENHOUSE_HOSTS, companies_for
+from .companies import GREENHOUSE_HOSTS, _after, companies_for
 from .config import Config
 from .forms import ANSWERABLE, PAUSE, UPLOADS, Field, Report, Want, answer_key, fill_values, find, settle, words
 from .models import Job
@@ -50,7 +50,7 @@ def posting(link: str) -> tuple[str, str] | None:
     query = parse_qs(url.query)
     if host in GREENHOUSE_HOSTS:
         # Job pages are /{board}/jobs/{id}, and embedded forms /embed/job_app?token={id}.
-        found = "greenhouse", query.get("token", [""])[0] if path[:1] == ["embed"] else after(path, "jobs")
+        found = "greenhouse", query.get("token", [""])[0] if path[:1] == ["embed"] else _after(path, "jobs")
     elif "gh_jid" in query:
         # A company's own careers page with a Greenhouse form in it.
         found = "greenhouse", query["gh_jid"][0]
@@ -85,11 +85,6 @@ def saved_link(config: Config, job: Job) -> str:
         return job.url
     board = next((company.slug for company in companies_for(config, "greenhouse") if company.name == job.company), "")
     return f"https://job-boards.greenhouse.io/{board}/jobs/{job.external_id}" if board else job.url
-
-
-def after(path: list[str], name: str) -> str:
-    """The path segment that follows name, as in /acme/jobs/{id}."""
-    return path[path.index(name) + 1] if name in path[:-1] else ""
 
 
 def tailored(config: Config, details: Applicant, company: str) -> tuple[Path | None, Path | None]:
@@ -141,7 +136,7 @@ def fill_form(
 
 
 def readable(path: Path | None) -> str:
-    """The file as text for a box for files, or "" when there is none or forms cannot read it."""
+    """The path of a file to upload, or "" when there is none or it is of a kind forms cannot read."""
     return str(path) if path and path.suffix.lower() in UPLOADS else ""
 
 

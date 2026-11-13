@@ -135,7 +135,7 @@ def letter_text(letter: Path | None) -> str:
         return ""
     copy = letter.with_suffix(".txt")
     try:
-        return copy.read_text(encoding="utf-8").strip() if copy.exists() else read_text(letter).strip()
+        return read_text(copy if copy.exists() else letter).strip()
     except HirejutsuError:
         return ""
 
