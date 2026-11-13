@@ -7,7 +7,7 @@ from fakes import FakeClient, board_config, fixture
 from hirejutsu.alerts import load_settings
 from hirejutsu.app import App
 from hirejutsu.cli import main
-from hirejutsu.companies import Company, detect, find_boards
+from hirejutsu.companies import Company, builtin, detect, find_boards
 from hirejutsu.config import Config
 from hirejutsu.contacts import company_domain
 from hirejutsu.direct import careers_page
@@ -195,6 +195,13 @@ def test_oracle_jobs_get_alerts_and_recruiter_emails(tmp_path):
 def test_the_oracle_cloud_is_not_the_company_site():
     url = "https://eeho.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/jobsearch/job/1"
     assert company_domain(Job("oracle", "1", "Engineer", "Oracle", url)) == ""
+
+
+def test_builtin_boards_name_a_host_and_a_site():
+    boards = [company for company in builtin() if company.ats == "oracle"]
+    assert JPMC in boards
+    for board in boards:
+        assert detect(careers_page(board)) == ("oracle", board.slug)
 
 
 @pytest.mark.parametrize("board, page", [

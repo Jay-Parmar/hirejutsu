@@ -707,3 +707,12 @@ keka:
 zohorecruit:
   stage.zohorecruit.in: STAGE
   careers.zohorecruit.in: Zoho
+oracle:
+  egug.fa.us2.oraclecloud.com/CX_1: American Express
+  eofe.fa.us2.oraclecloud.com/BNY-Careers: BNY
+  fa-ewgu-saasfaprod1.fa.ocs.oraclecloud.com/CX_2001: Chubb
+  fa-euxc-saasfaprod1.fa.ocs.oraclecloud.com/CX_1: Citco
+  ebxr.fa.us2.oraclecloud.com/CX_1: DTCC
+  hdid.fa.us2.oraclecloud.com/CX_1: Jefferies
+  jpmc.fa.oraclecloud.com/CX_1001: JPMorgan Chase
+  fa-ewmy-saasfaprod1.fa.ocs.oraclecloud.com/CX_1: Verisk
