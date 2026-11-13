@@ -13,6 +13,7 @@ from ..forms import UPLOADS, WindowClosed
 from ..models import Job
 from ..resume import load_profile, read_text, resume_path
 from ..workday import load_settings
+from .track import find_job, todays_picks
 from .workday import show, wait_closed
 
 # The systems that ask for the whole application on one page.
@@ -23,7 +24,8 @@ def register(sub) -> None:
     parser = sub.add_parser(
         "fill", help="fill a Greenhouse, Lever or Ashby application in a browser window, you check and submit"
     )
-    parser.add_argument("job", metavar="LINK", help="the job's link on Greenhouse, Lever or Ashby")
+    parser.add_argument("job", metavar="JOB", help="the job's link on Greenhouse, Lever or Ashby, or a saved job's id")
+    parser.add_argument("-t", "--today", action="store_true", help="JOB is a number in today's picks (the # column)")
     parser.add_argument("--resume", metavar="FILE", help="upload this resume, a file in the data folder or a full path")
     parser.add_argument(
         "--cover-letter", metavar="FILE", help="upload this cover letter, a file in the data folder or a full path"
@@ -38,19 +40,29 @@ def fill(app, args) -> int:
         return 1
     details = load_applicant(app.config)
     settings = load_settings(app.config)
-    link = args.job if "://" in args.job else f"https://{args.job}"
+    link, job = named(app, args)
     found = posting(link)
     if found is None or found[0] not in ONE_PAGE:
         raise HirejutsuError(
-            "This link is not a job on Greenhouse, Lever or Ashby. For a Workday form, use 'hirejutsu workday <link>'."
+            f"{link} is not a job on Greenhouse, Lever or Ashby. For a Workday form, use 'hirejutsu workday <link>'."
         )
     system = found[0]
-    resume, letter = choose_files(app, args, details, saved_job(app, found))
+    resume, letter = choose_files(app, args, details, job or saved_job(app, found))
     link = form_page(link, system)
     app.console.print(f"Opening {escape(link)} in {browser.NAMES[settings['browser']]}.")
     with browser.open_window(settings, form=True) as page:
         page.goto(link)
         return fill_page(app, page, system, details, resume, letter)
+
+
+def named(app, args) -> tuple[str, Job | None]:
+    """The link to open, and the saved job when you gave its id or its number in today's picks."""
+    if args.job.isdigit():
+        job = find_job(app.store, int(args.job), todays_picks(app.store) if args.today else None)
+        return job.url, job
+    if args.today:
+        raise HirejutsuError("With -t, give the number of one of today's picks, like 'hirejutsu fill -t 3'.")
+    return (args.job if "://" in args.job else f"https://{args.job}"), None
 
 
 def saved_job(app, found: tuple[str, str]) -> Job | None:

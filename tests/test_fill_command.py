@@ -9,7 +9,7 @@ from fakes import FakePage
 from hirejutsu import browser
 from hirejutsu.cli import main
 from hirejutsu.forms import Field, WindowClosed
-from hirejutsu.models import Job
+from hirejutsu.models import Job, Match
 from hirejutsu.store import Store
 
 DETAILS = "first_name: Asha\nlast_name: Rao\nemail: asha@example.com\nphone: 9876543210\n"
@@ -97,8 +97,9 @@ def test_closing_the_window_before_the_form_shows(tmp_path, capsys, monkeypatch)
 
 def test_a_link_that_is_no_form_hirejutsu_fills_is_refused(tmp_path, capsys, monkeypatch):
     opened = fake_window(monkeypatch, lever())
-    assert main(["--home", make_home(tmp_path), "fill", "https://www.linkedin.com/jobs/view/123"]) == 2
-    assert "not a job on Greenhouse, Lever or Ashby" in capsys.readouterr().out
+    assert main(["--home", make_home(tmp_path), "fill", "www.linkedin.com/jobs/view/123"]) == 2
+    out = capsys.readouterr().out
+    assert "https://www.linkedin.com/jobs/view/123 is not a job on Greenhouse, Lever or Ashby" in out
     assert opened == []
 
 
@@ -226,6 +227,51 @@ def test_without_a_resume_the_rest_is_still_filled(tmp_path, capsys, monkeypatch
     assert main(["--home", make_home(tmp_path), "fill", LEVER]) == 0
     assert (page.value(1), page.value(2)) == ("", "Asha Rao")
     assert "The resume upload is left for you." in capsys.readouterr().out
+
+
+def test_a_saved_job_is_filled_by_its_id(tmp_path, capsys, monkeypatch):
+    page = with_upload()
+    fake_window(monkeypatch, page)
+    assert main(["--home", with_resumes(tmp_path), "fill", "1"]) == 0
+    assert page.url == f"{LEVER}/apply"
+    assert Path(page.value(1)).name == "platform.docx"
+    assert "the version that fits Platform Engineer at Acme best" in capsys.readouterr().out
+
+
+def test_a_pick_of_today_is_filled_by_its_number(tmp_path, monkeypatch):
+    page = with_upload()
+    fake_window(monkeypatch, page)
+    home = with_resumes(tmp_path)
+    other = Job("linkedin", "55", "Data Engineer", "Globex", "https://www.linkedin.com/jobs/view/55")
+    with Store(tmp_path / "hirejutsu.db") as store:
+        store.upsert_jobs([other], datetime.now(timezone.utc))
+        picks = [Match(store.get_job(2), 0.6), Match(store.get_job(1), 0.5)]
+        store.record_picks(datetime.now().astimezone().date(), picks)
+    assert main(["--home", home, "fill", "-t", "2"]) == 0
+    assert page.url == f"{LEVER}/apply"
+
+
+def test_a_number_has_to_be_a_saved_job_or_a_pick(tmp_path, capsys, monkeypatch):
+    opened = fake_window(monkeypatch, lever())
+    home = with_resumes(tmp_path)
+    assert main(["--home", home, "fill", "99"]) == 2
+    assert "No job with id 99" in capsys.readouterr().out
+    assert main(["--home", home, "fill", "-t", "1"]) == 2
+    assert "hirejutsu run" in capsys.readouterr().out
+    assert main(["--home", home, "fill", "-t", LEVER]) == 2
+    assert "With -t, give the number of one of today's picks" in capsys.readouterr().out
+    assert opened == []
+
+
+def test_a_saved_job_on_another_site_is_refused_with_its_link(tmp_path, capsys, monkeypatch):
+    opened = fake_window(monkeypatch, lever())
+    home = make_home(tmp_path)
+    job = Job("linkedin", "55", "Data Engineer", "Globex", "https://www.linkedin.com/jobs/view/55")
+    with Store(tmp_path / "hirejutsu.db") as store:
+        store.upsert_jobs([job], datetime.now(timezone.utc))
+    assert main(["--home", home, "fill", "1"]) == 2
+    assert "https://www.linkedin.com/jobs/view/55 is not a job on Greenhouse, Lever or Ashby" in capsys.readouterr().out
+    assert opened == []
 
 
 def test_fill_needs_applicant_details(tmp_path, capsys, monkeypatch):
