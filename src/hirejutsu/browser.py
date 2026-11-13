@@ -291,20 +291,20 @@ class FormPage(Tab):
     def choose(self, control, field: Field, value: str) -> bool:
         """Pick the option that is the value, in a dropdown or in a box that lists options as you type."""
         if not field.options:
-            return self.search(control, value)
+            return self.search(control, field, value)
         index = best_option(value, list(field.options))
         if index is None:
             return False
         control.select_option(label=field.options[index])
         return True
 
-    def search(self, control, value: str) -> bool:
+    def search(self, control, field: Field, value: str) -> bool:
         """Type into a box that lists matching options as you type, and click the one that is the value."""
         # Key by key, as Lever looks places up on each key. Only the first part, so a place is found by its city.
         control.press_sequentially(re.split(r"[,(]", value)[0].strip() or value)
         picked = False
         try:
-            options = self.listed()
+            options = self.listed(field)
             index = best_option(value, options)
             if index is None:
                 # A list can name a place with more parts than you gave, like its state.
@@ -319,11 +319,11 @@ class FormPage(Tab):
                 control.fill("")
             control.blur()
 
-    def listed(self) -> list[str]:
-        """The options a box lists, once they stop changing. A list is drawn again as its options load."""
+    def listed(self, field: Field) -> list[str]:
+        """The options the box of a field lists, once they stop changing. A list is drawn again as its options load."""
         last = None
         for _ in range(int(OPTIONS_WAIT * 4)):
-            options = self.run("options") or []
+            options = self.run("options", field.ref) or []
             if options and options == last:
                 return options
             last = options

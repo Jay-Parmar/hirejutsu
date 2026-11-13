@@ -193,6 +193,15 @@ def test_a_greenhouse_form_is_filled_in_the_browser(window):
     assert window.tab.evaluate("document.body.dataset.submitted") is None
 
 
+def test_an_option_is_picked_in_the_list_of_its_own_box(window):
+    page = open_page(window, "greenhouse.html")
+    # Another list on the page that shows the same answer.
+    other = "<ul role=listbox><li role=option>No</li></ul>"
+    window.tab.evaluate(f"document.body.insertAdjacentHTML('afterbegin', '{other}')")
+    fill_form(page, "greenhouse", Applicant(answers={"needs_sponsorship": "No"}))
+    assert by_label(page)["Will you now or in the future require visa sponsorship?"].value == "No"
+
+
 def test_a_box_with_no_option_for_your_answer_is_left_empty(window, monkeypatch):
     monkeypatch.setattr(browser, "OPTIONS_WAIT", 1)
     page = open_page(window, "greenhouse.html")

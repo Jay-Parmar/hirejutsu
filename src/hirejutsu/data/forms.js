@@ -150,11 +150,14 @@
     return found;
   }
 
-  // The options a box lists as you type, marked so one can be clicked.
-  function options() {
+  // The options the box of a field lists as you type, marked so one can be clicked. A page can draw the
+  // list outside the box, so when the box shows none, every option the page shows counts.
+  function options(ref) {
     unmark('data-hirejutsu-option');
-    const listed = [...document.querySelectorAll(OPTIONS)].filter((option) => shown(option) && !option.closest(OTHER));
-    return listed.map((option, index) => {
+    const listed = (root) => within(root, OPTIONS).filter(shown);
+    const box = document.querySelector(`[data-hirejutsu-field="${ref}"]`);
+    const own = box ? listed(box) : [];
+    return (own.length ? own : listed(document)).map((option, index) => {
       option.setAttribute('data-hirejutsu-option', index);
       return clean(option.textContent);
     });

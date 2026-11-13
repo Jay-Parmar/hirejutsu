@@ -1,6 +1,7 @@
 from types import SimpleNamespace
 
 from hirejutsu import browser
+from hirejutsu.forms import Field
 
 
 class FakeError(Exception):
@@ -77,13 +78,13 @@ def searching(options):
 
 def test_what_was_typed_is_cleared_when_the_list_has_no_match():
     page, control = searching(["Male", "Female"]), FakeControl()
-    assert page.search(control, "Nonbinary") is False
+    assert page.search(control, Field(0), "Nonbinary") is False
     assert control.done == ["type Nonbinary", "fill ''", "blur"]
     assert page.frame.clicked == []
 
 
 def test_a_picked_option_is_kept_when_the_box_is_left():
     page, control = searching(["Pune, Maharashtra, India"]), FakeControl()
-    assert page.search(control, "Pune, India") is True
+    assert page.search(control, Field(0), "Pune, India") is True
     assert control.done == ["type Pune", "blur"]
     assert page.frame.clicked == ['[data-hirejutsu-option="0"]']
