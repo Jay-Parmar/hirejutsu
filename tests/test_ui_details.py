@@ -1,6 +1,7 @@
 """What the Your details screen gets and saves: applicant.yaml, for application forms and recruiter emails."""
 
 import pytest
+import yaml
 
 from hirejutsu.applicant import template
 from uiclient import AppClient
@@ -149,3 +150,59 @@ def test_only_the_details_of_the_screen_are_taken(client):
     assert client.post("/api/details", {"values": {"answers.years_of_python": "6"}}) == {
         "saved": ["answers.years_of_python"],
     }
+
+
+def test_jobs_and_schools_are_saved_whole_when_they_changed(home, client):
+    jobs = [
+        {"title": "Senior Backend Engineer", "company": "Acme", "location": "Pune", "start": "2021-04", "end": "",
+         "description": "Built the payments API.\nLed a team of 3."},
+        {"title": "Developer", "company": "Globex", "start": "2018-07", "end": "2021-03"},
+        {"title": "", "company": " "},
+    ]
+    assert client.post("/api/details", {"values": {}, "work": jobs}) == {"saved": ["work"]}
+    text = saved(home)
+    assert yaml.safe_load(text)["work"] == [
+        {"title": "Senior Backend Engineer", "company": "Acme", "location": "Pune", "start": "2021-04", "end": None,
+         "description": "Built the payments API.\nLed a team of 3."},
+        {"title": "Developer", "company": "Globex", "location": None, "start": "2018-07", "end": "2021-03",
+         "description": None},
+    ]
+    before, after = DETAILS.split("work:\n")
+    assert text.startswith(before) and text.endswith(after[after.index("education:"):])
+
+
+def test_jobs_and_schools_as_they_were_are_not_written(home, client):
+    work, education = client.get("/api/details")["lists"]
+    body = {"values": {}, "work": work["entries"], "education": education["entries"]}
+    assert client.post("/api/details", body) == {"saved": []}
+    assert saved(home) == DETAILS
+
+
+def test_a_job_or_school_without_what_it_needs_comes_back_with_what_is_wrong(home, client):
+    answer = client.post("/api/details", {"values": {}, "work": [{}, {"title": "Developer", "start": "July 2018"}],
+                                          "education": [{"degree": "B.E.", "end": "2018"}]})
+    assert answer == {"errors": {
+        "work.1.company": "Add the company",
+        "work.1.start": "Use the year, or the year and month like 2021-04",
+        "education.0.school": "Add the school",
+    }}
+    assert saved(home) == DETAILS
+
+
+def test_jobs_and_schools_come_as_lists_of_text(client):
+    for body, error in (({"values": {}, "work": {"title": "X"}}, "Send work as a list"),
+                        ({"values": {}, "education": [{"school": 5}]},
+                         "Send each entry of education as text, with the keys of the screen"),
+                        ({"values": {}, "work": [{"salary": "10"}]},
+                         "Send each entry of work as text, with the keys of the screen")):
+        response = client.send("POST", "/api/details", body)
+        assert (response.status, response.json) == (400, {"error": error})
+
+
+def test_the_first_job_takes_the_place_of_the_empty_one_in_the_starter_file(tmp_path):
+    with AppClient(tmp_path) as client:
+        client.post("/api/details", {"values": {}, "work": [{"title": "Developer", "company": "Globex"}]})
+    text = saved(tmp_path)
+    job = "  - title: Developer\n    company: Globex\n    location:\n    start:\n    end:\n    description:\n"
+    assert f"work:\n{job}" in text
+    assert text.count("- title:") == 1

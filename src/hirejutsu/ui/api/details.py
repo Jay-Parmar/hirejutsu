@@ -44,6 +44,9 @@ FOUND = {"linkedin": "links.linkedin", "github": "links.github"}
 PHONE = re.compile(r"[\d ().-]{6,20}")
 CODE = re.compile(r"\+?\d{1,4}")
 NAME = re.compile(r"[A-Za-z_][\w-]*")
+# What an entry of each list needs, and what a date of one looks like: the year, or the year and month.
+NEEDED = {"work": ("title", "company"), "education": ("school",)}
+DATE = re.compile(r"\d{4}(-\d{2})?")
 
 
 @route("GET", "/api/details")
@@ -69,8 +72,9 @@ def details(request: Request) -> dict:
 
 @route("POST", "/api/details")
 def save(request: Request) -> dict:
-    """Save the details in values that changed, by key like links.github. When one is wrong none is saved, and the
-    answer has what is wrong with each, by key."""
+    """Save the details in values that changed, by key like links.github, and the jobs and schools sent in work and
+    education when they changed. When one is wrong none is saved, and the answer has what is wrong with each, by key,
+    like work.0.title for the title of the first job."""
     sent = request.body.get("values")
     if not isinstance(sent, dict) or not all(isinstance(value, str) for value in sent.values()):
         raise ApiError("Send your details as text")
@@ -80,11 +84,19 @@ def save(request: Request) -> dict:
     values = {key: value.strip() for key, value in sent.items()}
     checked = {key: mistake(key, value) for key, value in values.items()}
     errors = {key: problem for key, problem in checked.items() if problem}
+    lists = {}
+    for key, _, _, fields in LISTS:
+        if key in request.body:
+            lists[key], wrong = sent_entries(request.body[key], key, [name for name, _ in fields])
+            errors.update(wrong)
     if errors:
         return {"errors": errors}
     path = applicant_path(request.app.config)
     data = yaml.safe_load(path.read_text(encoding="utf-8") if path.exists() else template()) or {}
     changes = {tuple(key.split(".")): value or None for key, value in values.items() if current(data, key) != value}
+    for key, _, _, fields in LISTS:
+        if key in lists and lists[key] != filled(data, key, [name for name, _ in fields]):
+            changes[(key,)] = [{name: value or None for name, value in entry.items()} for entry in lists[key]]
     if changes:
         if not path.exists():
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -145,8 +157,7 @@ def listed(key: str, name: str, add: str, keys: list, data: dict, hints: dict) -
         "key": key, "name": name, "add": add, "hint": hints.get(key, ""),
         "fields": [{"key": field, "label": label, "kind": "long" if field == "description" else "text"}
                    for field, label in keys],
-        "entries": [{field: text(entry.get(field)) for field, _ in keys} for entry in data.get(key) or []
-                    if isinstance(entry, dict) and any(text(value) for value in entry.values())],
+        "entries": filled(data, key, [field for field, _ in keys]),
     }
 
 
@@ -157,3 +168,32 @@ def found(config: Config) -> dict:
     except HirejutsuError:
         return {}
     return {FOUND.get(key, key): value for key, value in found_in_resume(resume).items()}
+
+
+def sent_entries(sent, key: str, names: list[str]) -> tuple[list[dict], dict]:
+    """The jobs or schools sent, with every key of an entry in order, and what is wrong with them by key, like
+    work.0.title for the title of the first job. Entries left empty are left out."""
+    if not isinstance(sent, list) or not all(isinstance(entry, dict) for entry in sent):
+        raise ApiError(f"Send {key} as a list")
+    entries, errors = [], {}
+    for number, entry in enumerate(sent):
+        if any(name not in names or not isinstance(value, str) for name, value in entry.items()):
+            raise ApiError(f"Send each entry of {key} as text, with the keys of the screen")
+        values = {name: entry.get(name, "").strip() for name in names}
+        if not any(values.values()):
+            continue
+        for name in NEEDED[key]:
+            if not values[name]:
+                errors[f"{key}.{number}.{name}"] = f"Add the {name}"
+        for name in ("start", "end"):
+            if values[name] and not DATE.fullmatch(values[name]):
+                errors[f"{key}.{number}.{name}"] = "Use the year, or the year and month like 2021-04"
+        entries.append(values)
+    return entries, errors
+
+
+def filled(data: dict, key: str, names: list[str]) -> list[dict]:
+    """The filled in jobs or schools in what applicant.yaml holds, each with every key of an entry, as text."""
+    entries = data.get(key) if isinstance(data.get(key), list) else []
+    return [{name: text(entry.get(name)) for name in names} for entry in entries
+            if isinstance(entry, dict) and any(text(value) for value in entry.values())]
