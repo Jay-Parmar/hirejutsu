@@ -24,6 +24,10 @@ def register(sub) -> None:
         "fill", help="fill a Greenhouse, Lever or Ashby application in a browser window, you check and submit"
     )
     parser.add_argument("job", metavar="LINK", help="the job's link on Greenhouse, Lever or Ashby")
+    parser.add_argument("--resume", metavar="FILE", help="upload this resume, a file in the data folder or a full path")
+    parser.add_argument(
+        "--cover-letter", metavar="FILE", help="upload this cover letter, a file in the data folder or a full path"
+    )
     parser.set_defaults(func=fill)
 
 
@@ -41,7 +45,7 @@ def fill(app, args) -> int:
             "This link is not a job on Greenhouse, Lever or Ashby. For a Workday form, use 'hirejutsu workday <link>'."
         )
     system = found[0]
-    resume, letter = choose_files(app, details, saved_job(app, found))
+    resume, letter = choose_files(app, args, details, saved_job(app, found))
     link = form_page(link, system)
     app.console.print(f"Opening {escape(link)} in {browser.NAMES[settings['browser']]}.")
     with browser.open_window(settings, form=True) as page:
@@ -55,36 +59,49 @@ def saved_job(app, found: tuple[str, str]) -> Job | None:
     return next((job for job in jobs if found in (posting(job.url), (job.source, job.external_id))), None)
 
 
-def choose_files(app, details: Applicant, job: Job | None) -> tuple[Path | None, Path | None]:
+def choose_files(app, args, details: Applicant, job: Job | None) -> tuple[Path | None, Path | None]:
     """The resume and cover letter to upload, and says which ones.
 
-    What hirejutsu tailor wrote for the company of the saved job comes first.
+    A file you chose comes first, then what hirejutsu tailor wrote for the company of the saved job. Without
+    either, the resume is the version that fits the job best, or else your resume.
     """
-    resume, letter = tailored(app.config, details, job.company) if job else (None, None)
-    if resume:
-        app.console.print(f"Resume: {escape(resume.name)}, tailored for {escape(job.company)}")
+    written = tailored(app.config, details, job.company) if job else (None, None)
+    resume, why = chosen(app, args.resume, "Resume"), ""
+    letter, note = chosen(app, args.cover_letter, "Cover letter"), ""
+    if not resume and written[0]:
+        resume, why = written[0], f", tailored for {job.company}"
+    if not resume:
+        resume, why = best_resume(app, job)
+    if not letter and written[1]:
+        letter, note = written[1], f", tailored for {job.company}"
+    if resume and resume.suffix.lower() not in UPLOADS:
+        app.console.print(f"Forms take a PDF or DOCX resume, so {escape(resume.name)} is left for you to upload.")
+    elif resume:
+        app.console.print(f"Resume: {escape(resume.name + why)}")
     if letter:
-        app.console.print(f"Cover letter: {escape(letter.name)}, tailored for {escape(job.company)}")
-    return resume or choose_resume(app, job), letter
+        app.console.print(f"Cover letter: {escape(letter.name + note)}")
+    return resume, letter
 
 
-def choose_resume(app, job: Job | None) -> Path | None:
-    """The resume to upload: the version that fits the saved job best, or else your resume. Says which one."""
+def chosen(app, name: str | None, what: str) -> Path | None:
+    """The file you chose with an option, in the data folder or at a full path. It has to be there."""
+    path = app.config.path(name) if name else None
+    if path and not path.exists():
+        raise HirejutsuError(f"{what} not found at {path}")
+    return path
+
+
+def best_resume(app, job: Job | None) -> tuple[Path | None, str]:
+    """The version of your resume that fits the saved job best, or else your resume, and why it is the one."""
     try:
         profile = load_profile(app.config)
     except HirejutsuError as exc:
         app.console.print(f"{escape(str(exc))} The resume upload is left for you.")
-        return None
-    resume, why = resume_path(app.config), ""
+        return None, ""
     resumes = resume_texts(app.config, profile, strict=False)
     if job and len(resumes) > 1:
-        resume = fits(job, resumes, profile.skills)[0].path
-        why = f", the version that fits {job.title} at {job.company} best"
-    if resume.suffix.lower() in UPLOADS:
-        app.console.print(f"Resume: {escape(resume.name + why)}")
-    else:
-        app.console.print(f"Forms take a PDF or DOCX resume, so {escape(resume.name)} is left for you to upload.")
-    return resume
+        return fits(job, resumes, profile.skills)[0].path, f", the version that fits {job.title} at {job.company} best"
+    return resume_path(app.config), ""
 
 
 def letter_text(letter: Path | None) -> str:

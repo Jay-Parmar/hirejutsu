@@ -178,6 +178,37 @@ def test_the_cover_note_is_pasted_where_the_form_takes_it_as_text(tmp_path, monk
     assert page.value(1) == NOTE.strip()
 
 
+def test_resume_and_cover_letter_choose_the_files_by_hand(tmp_path, capsys, monkeypatch):
+    page = FakeForm([Field(1, ("resume",), "Resume/CV", "file"), Field(2, ("cover_letter",), "Cover Letter", "file")])
+    fake_window(monkeypatch, page)
+    home = with_tailored(tmp_path)
+    write_docx(tmp_path / "other.docx", "Asha Rao")
+    write_docx(tmp_path / "letter.docx", "Dear Acme")
+    letter = str(tmp_path / "letter.docx")
+    assert main(["--home", home, "fill", LEVER, "--resume", "other.docx", "--cover-letter", letter]) == 0
+    assert (Path(page.value(1)).name, Path(page.value(2)).name) == ("other.docx", "letter.docx")
+    out = capsys.readouterr().out
+    assert "Resume: other.docx\n" in out
+    assert "Cover letter: letter.docx\n" in out
+
+
+def test_a_cover_letter_you_chose_as_text_is_pasted(tmp_path, monkeypatch):
+    page = FakeForm([Field(1, ("b2c3",), "Cover letter", "textarea")])
+    fake_window(monkeypatch, page)
+    home = make_home(tmp_path)
+    (tmp_path / "letter.txt").write_text("Dear Acme,\n\nI would like to apply.\n", encoding="utf-8")
+    assert main(["--home", home, "fill", LEVER, "--cover-letter", "letter.txt"]) == 0
+    assert page.value(1) == "Dear Acme,\n\nI would like to apply."
+
+
+def test_a_chosen_file_that_is_not_there_stops_before_the_window_opens(tmp_path, capsys, monkeypatch):
+    page = lever()
+    fake_window(monkeypatch, page)
+    assert main(["--home", make_home(tmp_path), "fill", LEVER, "--cover-letter", "gone.pdf"]) == 2
+    assert "Cover letter not found at" in capsys.readouterr().out
+    assert page.url == ""
+
+
 def test_a_resume_forms_cannot_read_is_left_for_you(tmp_path, capsys, monkeypatch):
     page = with_upload()
     fake_window(monkeypatch, page)
