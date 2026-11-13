@@ -19,10 +19,11 @@ function parts(data, load) {
     return empty("Nothing to do today", "Picks to apply to, people to ask and follow-ups due show here.");
   }
   const apply = jobs(data.apply, (job) => `#${job.number} `);
+  const asks = jobs(data.asks, (ask) => `${ask.person} for `);
   return [
     data.unsigned && unsigned(),
     data.apply.length > 0 && card("Apply", apply, more("#/today", "Mark them on Today")),
-    data.asks.length > 0 && card("Ask for a referral", jobs(data.asks, (ask) => `${ask.person} for `)),
+    data.asks.length > 0 && card("Ask for a referral", asks, more("#/people", "See the messages on People")),
     data.due.length > 0 && card("Follow up", h("ul", { class: "due" }, data.due.map((due) => dueItem(due, load)))),
     data.quiet.length > 0 && card("No reply", jobs(data.quiet)),
   ];

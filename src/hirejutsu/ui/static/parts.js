@@ -19,9 +19,9 @@ export function fill(element, ...children) {
   return element;
 }
 
-// The children worth adding: lists are flattened, and null, false and "" are left out.
+// The children worth adding: lists, and lists in them, are flattened, and null, false and "" are left out.
 function shown(children) {
-  return children.flat().filter((child) => child !== null && child !== undefined && child !== false && child !== "");
+  return children.flat(Infinity).filter((child) => ![null, undefined, false, ""].includes(child));
 }
 
 // A button that calls onClick. kind "primary" is for the main action, pressed is true or false for a button

@@ -1309,3 +1309,35 @@ button.file:hover {
 .step + .step {
   margin-top: 12px;
 }
+
+/* People */
+
+.person {
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+
+.card h2 + .person {
+  padding-top: 4px;
+  border-top: 0;
+}
+
+.person h3 {
+  margin: 0;
+  font-size: var(--text-md);
+}
+
+.card .how,
+.card .asked {
+  color: var(--muted);
+}
+
+.card .asked {
+  margin-top: 8px;
+}
+
+.nobody {
+  margin: 0 0 16px;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
