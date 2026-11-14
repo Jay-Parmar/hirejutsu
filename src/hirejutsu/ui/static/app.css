@@ -1004,6 +1004,31 @@ body > .empty {
   text-align: right;
 }
 
+/* In a narrow window a pick is its ring and what is said about it, with its status under that. */
+@media (max-width: 640px) {
+  .pick {
+    grid-template-columns: 44px 1fr;
+    gap: 0 12px;
+    padding: 16px 14px;
+  }
+
+  .pick .number {
+    display: none;
+  }
+
+  .pick .score,
+  .pick .enso {
+    width: 44px;
+    height: 44px;
+  }
+
+  .pick .aside {
+    grid-column: 2;
+    margin-top: 8px;
+    text-align: left;
+  }
+}
+
 .keys {
   display: flex;
   flex-wrap: wrap;
