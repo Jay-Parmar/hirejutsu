@@ -1156,6 +1156,19 @@ kbd {
   font-weight: 650;
 }
 
+/* The score of a job, large, in its ring. */
+.score.big {
+  width: 76px;
+  height: 76px;
+  margin: 2px 0 10px;
+}
+
+.score.big .total {
+  position: absolute;
+  margin: 0;
+  font: 650 1.0625rem / 1 var(--font-display);
+}
+
 .checks .failed {
   color: var(--danger);
 }

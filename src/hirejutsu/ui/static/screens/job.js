@@ -1,5 +1,6 @@
 // Job: one job in full, with what show, explain and fit print about it, and what you do with it.
 import { get, post } from "../api.js";
+import { enso } from "../icons.js";
 import { setStatus } from "../mark.js";
 import { ask, badge, button, card, fill, h, head, linkify, table, toast } from "../parts.js";
 import { follow, start } from "../tasks.js";
@@ -47,7 +48,7 @@ function actions(job, load, tools) {
     "div",
     { class: "actions" },
     // A job whose link is not a web link has "#" for it and nothing to open.
-    button("Open", () => open(job), { kind: "primary", disabled: job.url === "#" }),
+    button("Open", () => open(job), { kind: "primary", disabled: job.url === "#", icon: "open" }),
     tools.tailor,
     tools.form,
     tools.prep,
@@ -59,10 +60,10 @@ function actions(job, load, tools) {
 // The buttons that make something for the job: a resume and cover note tailored to it, its application form
 // filled in a browser window of its own, for a form hirejutsu fills, and its interview prep pack.
 function makers(job, made) {
-  const tailor = button("Tailor resume", () => busy(tailor, () => tailorResume(job, made)));
-  const form = job.form ? button("Fill application", () => start(`/api/jobs/${job.id}/fill`)) : null;
+  const tailor = button("Tailor resume", () => busy(tailor, () => tailorResume(job, made)), { icon: "tailor" });
+  const form = job.form ? button("Fill application", () => start(`/api/jobs/${job.id}/fill`), { icon: "fill" }) : null;
   if (form) form.title = `Fill the ${job.form} form in a browser window of its own, for you to check and submit`;
-  const prep = button("Write prep pack", () => busy(prep, () => writePrep(job, made)));
+  const prep = button("Write prep pack", () => busy(prep, () => writePrep(job, made)), { icon: "prep" });
   return { tailor, form, prep };
 }
 
@@ -231,7 +232,8 @@ function scoreParts(match) {
   });
   const reasons = match.reasons.map((reason) => h("li", {}, linkify(reason)));
   return [
-    h("p", { class: "total" }, match.score.toFixed(2)),
+    h("div", { class: "score big" }, enso(match.score, { size: 76 }),
+      h("p", { class: "total" }, match.score.toFixed(2))),
     table(columns, match.parts),
     h("h3", {}, "Filters"),
     h("ul", { class: "checks" }, checks),
