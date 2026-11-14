@@ -1,4 +1,5 @@
 // The pieces screens are built from.
+import { icon as drawn } from "./icons.js";
 
 // An element with attributes and children, like h("a", { href: "#/jobs" }, "Jobs"). An attribute that is null
 // or false is left out, onClick and the like listen for events, and text is added as text, never as HTML.
@@ -19,16 +20,17 @@ export function fill(element, ...children) {
   return element;
 }
 
-// The children worth adding: lists are flattened, and null, false and "" are left out.
+// The children worth adding: lists, and lists in them, are flattened, and null, false and "" are left out.
 function shown(children) {
-  return children.flat().filter((child) => child !== null && child !== undefined && child !== false && child !== "");
+  return children.flat(Infinity).filter((child) => ![null, undefined, false, ""].includes(child));
 }
 
 // A button that calls onClick. kind "primary" is for the main action, pressed is true or false for a button
-// that shows a choice, and disabled greys it out.
-export function button(label, onClick, { kind = null, pressed = null, disabled = false } = {}) {
+// that shows a choice, disabled greys it out and icon names an icon from icons.js to show before the label.
+export function button(label, onClick, { kind = null, pressed = null, disabled = false, icon = null } = {}) {
   const state = pressed === null ? null : String(pressed);
-  return h("button", { type: "button", class: kind, "aria-pressed": state, disabled, onClick }, label);
+  return h("button", { type: "button", class: kind, "aria-pressed": state, disabled, onClick }, icon && drawn(icon),
+    label);
 }
 
 // The top of a screen: its name, and a few short facts on the right. A fact is text or an element, like a badge.
@@ -86,9 +88,10 @@ export function empty(title, ...lines) {
 }
 
 // Asks before something is done, in a dialog of the app's own. It gives true, or false when you cancel.
-// With field, the label of a box to type in, it gives the text typed, or null when you cancel.
-export function ask({ title, text = "", confirm = "OK", field = "" }) {
-  const box = field && h("input", { type: "text", autocomplete: "off" });
+// With field, the label of a box to type in, it gives the text typed, or null when you cancel. The box starts
+// with value in it.
+export function ask({ title, text = "", confirm = "OK", field = "", value = "" }) {
+  const box = field && h("input", { type: "text", autocomplete: "off", value });
   const buttons = h(
     "div",
     { class: "buttons" },
@@ -130,6 +133,37 @@ export function toast(message, { error = false, undo = null } = {}) {
   setTimeout(() => item.remove(), error ? 8000 : 5000);
 }
 
+// Puts text on the clipboard, to paste where you send it, and says so in a toast.
+export async function copy(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    toast("Could not copy. Select the text and copy it yourself.", { error: true });
+    return;
+  }
+  toast("Copied");
+}
+
+// A short text, like an email address or a subject, that a click copies.
+export function copyable(text) {
+  const named = { type: "button", class: "copyable", title: "Copy", "aria-label": `Copy ${text}` };
+  return h("button", { ...named, onClick: () => copy(text) }, text);
+}
+
+// A message for you to send: who it goes to and its subject when it has them, then its text, a button that copies
+// it, named like "Copy email", and the buttons in actions.
+export function draft({ to = "", subject = "", text }, name, ...actions) {
+  const lines = [to && ["To", to], subject && ["Subject", subject]].filter(Boolean);
+  const facts = lines.flatMap(([label, value]) => [h("dt", {}, label), h("dd", {}, copyable(value))]);
+  return h(
+    "div",
+    { class: "draft" },
+    facts.length > 0 && h("dl", {}, facts),
+    h("pre", {}, text),
+    h("div", { class: "actions" }, button(`Copy ${name}`, () => copy(text)), actions),
+  );
+}
+
 // Calls the handler of each key pressed, like keys({ j: next, k: previous }), unless you are typing in a box,
 // a dialog is open or Ctrl, Alt or the Windows key is held. It gives a function that stops listening, for a
 // screen to return from show.
@@ -150,4 +184,65 @@ export function keys(handlers) {
 // Shows text in the status area of the header.
 export function status(text) {
   document.getElementById("status").textContent = text;
+}
+
+// How many boxes fields have made, so each gets an id its label and notes can point to.
+let boxes = 0;
+
+// A field of a form for a setting or a detail the server describes: { key, label, kind, value, hint, choices }.
+// kind is text, list, number, whole, long for text over lines, choice or toggle. The box remembers the value it
+// started with, for changes(), and under it is a line for what is wrong with it, for mistakes().
+export function field(item) {
+  const box = input(item);
+  const id = `box-${++boxes}`;
+  Object.assign(box, { id, name: item.key });
+  box.dataset.start = valueOf(box);
+  box.setAttribute("aria-describedby", `${id}-hint ${id}-wrong`);
+  const label = h("label", { for: id }, item.label);
+  const notes = [h("p", { class: "hint", id: `${id}-hint` }, item.hint), h("p", { class: "wrong", id: `${id}-wrong` })];
+  if (item.kind === "toggle") return h("div", { class: "field toggle" }, box, label, notes);
+  return h("div", { class: item.kind === "long" ? "field long" : "field" }, label, box, notes);
+}
+
+// The box of a field: a check box for a toggle, a list to choose from for a choice, else a box to type in.
+function input(item) {
+  if (item.kind === "toggle") return h("input", { type: "checkbox", checked: item.value });
+  if (item.kind === "choice") {
+    const options = item.choices.map(([value, name]) => h("option", { value, selected: value === item.value }, name));
+    return h("select", {}, options);
+  }
+  const box = item.kind === "long" ? h("textarea", { rows: "3" }) : h("input", { type: "text", autocomplete: "off" });
+  if (item.kind === "number") box.inputMode = "decimal";
+  if (item.kind === "whole") box.inputMode = "numeric";
+  box.value = item.value || "";
+  return box;
+}
+
+// What a box holds, as the server takes it: true or false for a check box, else its text.
+function valueOf(box) {
+  return box.type === "checkbox" ? box.checked : box.value;
+}
+
+// The values of the boxes in an element that you changed since they were shown, by key.
+export function changes(element) {
+  const changed = {};
+  for (const box of element.querySelectorAll("[data-start]")) {
+    if (String(valueOf(box)) !== box.dataset.start) changed[box.name] = valueOf(box);
+  }
+  return changed;
+}
+
+// Shows what the server found wrong with the boxes in an element next to each, by key, and moves to the first.
+// It gives true when something was wrong.
+export function mistakes(element, errors) {
+  let first = null;
+  for (const box of element.querySelectorAll("[data-start]")) {
+    const wrong = errors[box.name] || "";
+    document.getElementById(`${box.id}-wrong`).textContent = wrong;
+    if (wrong) box.setAttribute("aria-invalid", "true");
+    else box.removeAttribute("aria-invalid");
+    if (wrong && !first) first = box;
+  }
+  if (first) first.focus();
+  return first !== null;
 }

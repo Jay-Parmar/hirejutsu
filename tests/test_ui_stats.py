@@ -1,0 +1,132 @@
+"""What the What works part of Insights gets: how your applications went, as hirejutsu stats shows it."""
+
+from datetime import date, datetime, timedelta, timezone
+
+import pytest
+
+from hirejutsu.models import Job, Match
+from hirejutsu.referrals import asked_note
+from hirejutsu.skips import skipped_note
+from hirejutsu.store import Store
+from uiclient import AppClient
+
+NOW = datetime.now(timezone.utc)
+
+
+def days_ago(days):
+    return NOW - timedelta(days=days)
+
+
+def apply(store, name, source="lever", answer=None, days=10, company=None):
+    """Save a job and apply to it days ago. An answer comes two days later."""
+    store.upsert_jobs([Job(source, name, f"Engineer {name}", company or name, f"https://x/{name}")], days_ago(days))
+    job_id = max(job.id for job in store.find_jobs())
+    store.set_status(job_id, "applied", at=days_ago(days))
+    if answer:
+        store.set_status(job_id, answer, at=days_ago(days - 2))
+    return job_id
+
+
+@pytest.fixture
+def store(tmp_path):
+    with Store(tmp_path / "hirejutsu.db") as store:
+        yield store
+
+
+@pytest.fixture
+def client(tmp_path):
+    with AppClient(tmp_path) as client:
+        yield client
+
+
+def monday(day: date) -> str:
+    start = day - timedelta(days=day.weekday())
+    return f"{start.day} {start:%b}"
+
+
+def test_stats_before_any_application(client):
+    data = client.get("/api/stats")
+    assert data["statuses"] == [{"status": status, "jobs": 0} for status in
+                                ("new", "saved", "applied", "interview", "offer", "rejected", "skipped")]
+    assert [week["applied"] for week in data["weeks"]] == [0] * 8
+    assert data["weeks"][-1]["week"] == monday(date.today())
+    assert (data["applied"], data["rate"], data["picks"], data["top"]) == (0, "", 0, [])
+    assert (data["answers"], data["median"], data["skips"], data["recent"]) == ([], "", [], 30)
+
+
+def test_stats_counts_the_jobs_of_each_status_and_the_applications_of_each_week(client, store):
+    apply(store, "a", days=0)
+    apply(store, "b", answer="interview", days=7)
+    apply(store, "c", days=7)
+    store.upsert_jobs([Job("lever", "d", "Engineer d", "d", "https://x/d")], NOW)
+    data = client.get("/api/stats")
+    assert {row["status"]: row["jobs"] for row in data["statuses"]} == {
+        "new": 1, "saved": 0, "applied": 2, "interview": 1, "offer": 0, "rejected": 0, "skipped": 0,
+    }
+    assert [week["applied"] for week in data["weeks"]] == [0, 0, 0, 0, 0, 0, 2, 1]
+    assert data["weeks"][-2]["week"] == monday(date.today() - timedelta(days=7))
+
+
+def test_stats_gives_the_response_rate_the_picks_shown_and_the_top_companies(client, store):
+    for number in range(3):
+        apply(store, f"acme{number}", company="Acme", answer="offer" if number == 0 else None)
+    apply(store, "globex", company="Globex", answer="rejected")
+    store.record_picks(date.today(), [Match(store.get_job(1), 0.7)])
+    data = client.get("/api/stats")
+    assert (data["applied"], data["rate"]) == (4, "25%")
+    assert data["response"] == "1 of 4 applications got an interview or offer"
+    assert data["picks"] == 1
+    assert data["top"] == ["Acme (3)", "Globex (1)"]
+
+
+def test_stats_shows_what_gets_answers_with_a_rate_for_groups_big_enough(client, store):
+    for number, answer in enumerate(["interview", "offer", "rejected", None, None, None]):
+        apply(store, f"page{number}", "greenhouse", answer)
+    for number, answer in enumerate(["interview", None, None, None]):
+        job_id = apply(store, f"board{number}", "remoteok", answer)
+        store.add_note(job_id, asked_note("Priya Sharma"), at=days_ago(10))
+    channels, timing = client.get("/api/stats")["answers"]
+    assert channels == [
+        {"label": "on a career page", "jobs": 6, "answers": 3, "rate": "50%", "share": 0.5},
+        {"label": "on a job board", "jobs": 4, "answers": 1, "rate": "too few to tell", "share": None},
+        {"label": "with a referral ask", "jobs": 4, "answers": 1, "rate": "too few to tell", "share": None},
+    ]
+    assert timing == [{"label": "within a day of posting", "jobs": 10, "answers": 4, "rate": "40%", "share": 0.4}]
+
+
+def test_stats_shows_what_gets_answers_by_the_score_of_the_pick(client, store):
+    for number in range(5):
+        job_id = apply(store, f"high{number}", answer="interview" if number < 2 else None)
+        store.record_picks(days_ago(10).date(), [Match(store.get_job(job_id), 0.72)])
+    assert client.get("/api/stats")["answers"][-1] == [
+        {"label": "to picks scoring 0.70 and up", "jobs": 5, "answers": 2, "rate": "40%", "share": 0.4},
+    ]
+
+
+def test_stats_gives_the_median_days_until_an_answer(client, store):
+    for number, wait in enumerate([2, 4, 9, 12, 30]):
+        job_id = apply(store, f"job{number}", days=40)
+        store.set_status(job_id, "interview", at=days_ago(40 - wait))
+    assert client.get("/api/stats")["median"] == "Median days until an answer: 9 (from 5 answers)"
+
+
+def test_the_median_of_a_few_answers_is_too_few_to_tell(client, store):
+    apply(store, "a", answer="interview")
+    assert client.get("/api/stats")["median"] == "Median days until an answer: 2 (from 1 answer, too few to tell)"
+
+
+def skip(store, name: str, reason: str) -> None:
+    store.upsert_jobs([Job("lever", name, f"Engineer {name}", f"Company {name}", f"https://x/{name}")], NOW)
+    job_id = max(job.id for job in store.find_jobs())
+    store.set_status(job_id, "skipped")
+    store.add_note(job_id, skipped_note(reason))
+
+
+def test_stats_gives_the_reasons_you_skipped_for_with_a_setting_to_try(client, store):
+    for number in range(3):
+        skip(store, f"senior{number}", "too senior")
+    for number, reason in enumerate(["pay", "night shifts", "travel", "contract", "agency", "fintech"]):
+        skip(store, f"other{number}", reason)
+    rows = client.get("/api/stats")["skips"]
+    assert rows[0] == {"reason": "too senior", "skips": 3, "tip": "try ranking.max_years_over: 2"}
+    assert len(rows) == 5 and all(row["skips"] == 1 and row["tip"] == "" for row in rows[1:])

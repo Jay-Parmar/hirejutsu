@@ -19,7 +19,9 @@ from ..config import Config
 from ..errors import ConfigError, HirejutsuError
 from ..store import Store
 from . import api
+from .files import Files
 from .routes import ApiError, NotAllowed, NotFound, Request, Routes
+from .tasks import Tasks
 
 log = logging.getLogger(__name__)
 
@@ -29,6 +31,9 @@ HOST = "127.0.0.1"
 PORTS_TO_TRY = 20
 # The largest body a request may send, in bytes.
 MAX_BODY = 1_000_000
+# A resume chosen in the setup may be up to 5 MB, which as base64 text is a third longer.
+MAX_UPLOAD = 7_000_000
+UPLOADS = ("/api/setup/resume",)
 SIGN_IN = "Open the app with hirejutsu ui"
 STATIC = Path(__file__).parent / "static"
 TYPES = {
@@ -57,12 +62,16 @@ class Server(ThreadingHTTPServer):
     daemon_threads = True
     # Windows lets two servers that reuse addresses share a port, so binding a taken port has to fail instead.
     allow_reuse_address = False
+    # Windows refuses a connection once 5 wait, and the window opens 6 at a time to load its scripts.
+    request_queue_size = 64
 
     def __init__(self, home: Path, port: int, routes: Routes | None = None):
         super().__init__((HOST, port), Handler)
         self.home = home
         self.routes = routes or api.routes()
         self.token = secrets.token_urlsafe(32)
+        self.tasks = Tasks(home)
+        self.files = Files()
 
     def server_bind(self) -> None:
         # On Windows, no other program can then listen on the app's port and see its requests.
@@ -134,7 +143,7 @@ class Handler(BaseHTTPRequestHandler):
             length = -1
         if length < 0:
             raise ApiError("Bad Content-Length")
-        if length > MAX_BODY:
+        if length > (MAX_UPLOAD if urlsplit(self.path).path in UPLOADS else MAX_BODY):
             raise TooBig("Too much data")
         return self.rfile.read(length)
 

@@ -1,0 +1,221 @@
+// Insights: what works, as hirejutsu stats shows it, and what hirejutsu read from your resume, as hirejutsu resume
+// shows it, with your bullet bank, each on a tab of its own.
+import { get, post } from "../api.js";
+import { badge, button, card, fill, h, head, table, toast } from "../parts.js";
+
+// The tabs: the part of Insights each shows, which the address keeps, and its name.
+const TABS = [
+  ["", "What works"],
+  ["resume", "Your resume"],
+];
+const ANSWERS = [
+  ["Applied", (group) => group.label],
+  ["Jobs", (group) => group.jobs, "number"],
+  ["Answers", (group) => group.answers, "number"],
+  ["Rate", (group) => rate(group), "short"],
+];
+const STATUSES = [
+  ["Status", (row) => badge(row.status)],
+  ["Jobs", (row) => row.jobs, "number"],
+];
+const SKIPS = [
+  ["Reason", (row) => row.reason],
+  ["Skips", (row) => row.skips, "number"],
+  ["Setting to try", (row) => row.tip],
+];
+
+export async function show(root, { query }) {
+  if (query.get("part") === "resume") await showResume(root);
+  else await showWorks(root);
+}
+
+// The tabs, with the one that shows marked.
+function tabs(current) {
+  const links = TABS.map(([part, name]) => {
+    const address = part ? `#/insights?part=${part}` : "#/insights";
+    return h("a", { href: address, "aria-current": part === current && "page" }, name);
+  });
+  return h("nav", { class: "tabs", "aria-label": "Insights" }, links);
+}
+
+// What works: how your applications went, by status, by week and by what gets answers, and why you skip jobs.
+async function showWorks(root) {
+  const data = await get("/api/stats");
+  fill(
+    root,
+    head("Insights", data.applied === 1 ? "1 application" : `${data.applied} applications`),
+    tabs(""),
+    h(
+      "div",
+      { class: "columns" },
+      applications(data),
+      card("Jobs by status", table(STATUSES, data.statuses)),
+      data.answers.length > 0 && answers(data),
+      weeks(data),
+      data.skips.length > 0 && skips(data),
+    ),
+  );
+}
+
+// How many of your applications got an interview or offer, the picks shown, where you applied most and how long
+// answers took.
+function applications(data) {
+  const response = data.applied > 0
+    ? [h("p", { class: "total" }, data.rate, h("span", {}, " response rate")), h("p", {}, data.response)]
+    : [h("p", { class: "none" }, "No applications yet. Mark the jobs you apply to on Today or on their own screen.")];
+  return card(
+    "Applications",
+    ...response,
+    h("p", {}, `Picks shown: ${data.picks}`),
+    data.top.length > 0 && h("p", {}, `Top companies: ${data.top.join(", ")}`),
+    data.median && h("p", {}, data.median),
+  );
+}
+
+// Which ways of applying get answers: where and how you applied, how soon and at what score, each part under a line.
+function answers(data) {
+  const about = "An answer is an interview, offer or rejection. Fewer than 5 applications are too few to tell.";
+  const found = card("What gets answers", h("p", { class: "about" }, about), parts(data.answers));
+  return h("div", { class: "wide" }, found);
+}
+
+// A table of ANSWERS whose rows come in parts, with a line between two parts.
+function parts(groups) {
+  const titles = ANSWERS.map(([title, , kind]) => h("th", { class: kind, scope: "col" }, title));
+  const bodies = groups.map((rows) => {
+    return h("tbody", {}, rows.map((row) => h("tr", {}, ANSWERS.map(([, cell, kind]) => {
+      return h("td", { class: kind }, cell(row));
+    }))));
+  });
+  return h("div", { class: "table" }, h("table", { class: "parts" }, h("thead", {}, h("tr", {}, titles)), bodies));
+}
+
+// The answer rate of a group with a bar for it, or that the group is too small to tell.
+function rate(group) {
+  if (group.share === null) return h("span", { class: "few" }, group.rate);
+  return [bar(group.share), ` ${group.rate}`];
+}
+
+// How many jobs you applied to each week of the last eight, with a bar against the busiest week.
+function weeks(data) {
+  const most = Math.max(1, ...data.weeks.map((week) => week.applied));
+  const columns = [
+    ["Week of", (week) => week.week, "short"],
+    ["Applied", (week) => week.applied, "number"],
+    ["", (week) => bar(week.applied / most)],
+  ];
+  return card("Applications per week", table(columns, data.weeks));
+}
+
+// A bar that is full at 1.
+function bar(share) {
+  const part = h("span", {});
+  part.style.width = `${Math.round(share * 100)}%`;
+  return h("span", { class: "share" }, part);
+}
+
+// The reasons you gave for skipping jobs lately, with a setting to try for the clear ones.
+function skips(data) {
+  const about = `Why you skipped jobs in the last ${data.recent} days. hirejutsu never changes your settings itself.`;
+  return card(
+    "Skip reasons",
+    h("p", { class: "about" }, about),
+    table(SKIPS, data.skips),
+    h("p", { class: "more" }, "Change them in ", h("a", { href: "#/settings" }, "Settings"), "."),
+  );
+}
+
+// Your resume: the skills, titles, years and places hirejutsu has from it, the other versions of it and your bank.
+async function showResume(root) {
+  const data = await get("/api/resume");
+  const bank = h("div", {});
+  fill(
+    root,
+    head("Insights", data.read.file),
+    tabs("resume"),
+    h("div", { class: "columns" }, read(data.read), versions(data.versions), bank),
+  );
+  fill(bank, bankCard(bank, data.bank));
+}
+
+// What hirejutsu read from your resume, as hirejutsu resume shows it, or why it can't read it.
+function read(found) {
+  if (found.problem) {
+    const fix = h("p", { class: "more" }, "Choose your resume in the ", h("a", { href: "#/setup" }, "setup"), ".");
+    return h("div", { class: "wide" }, card("What hirejutsu read", h("p", { class: "none" }, found.problem), fix));
+  }
+  const skills = found.skills.map((skill) => h("li", {}, skill));
+  const facts = [
+    ["Resume", `${found.path} (${found.characters} characters)`],
+    [`Skills (${found.skills.length})`, skills.length > 0 ? h("ul", { class: "skills" }, skills) : "none found"],
+    ["Titles", found.titles.join(", ") || "none found"],
+    ["Years of experience", found.years],
+    ["Places", found.places.join(", ") || "none"],
+  ];
+  const few = h("p", { class: "more" }, "Few skills were found. Add yours as Extra skills in ", settings(), ".");
+  return h(
+    "div",
+    { class: "wide" },
+    card(
+      "What hirejutsu read",
+      h("dl", { class: "details" }, facts.flatMap(([label, value]) => [h("dt", {}, label), h("dd", {}, value)])),
+      found.few && few,
+      h("p", { class: "about more" }, "What you set in ", settings(), " counts first: target titles, extra skills, "
+        + "years and places."),
+    ),
+  );
+}
+
+// A link to Settings, where the target titles, extra skills, years and places are.
+function settings() {
+  return h("a", { href: "#/settings" }, "Settings");
+}
+
+// The other versions of your resume under resumes in the config, each with the skills it shows.
+function versions(found) {
+  const about = "Each pick names the version that fits it best, and Fill application uploads that one.";
+  const none = "None. List them under resumes in config.yaml, like [backend.pdf, data.pdf].";
+  const items = found.files.map((file) => {
+    const skills = file.skills.length === 1 ? "1 skill" : `${file.skills.length} skills`;
+    const shows = file.skills.length > 0 ? `${skills}: ${file.skills.join(", ")}` : "no skills found";
+    return h("li", {}, h("strong", {}, file.name), `: ${file.problem || shows}`);
+  });
+  const list = items.length > 0 ? h("ul", { class: "versions" }, items) : h("p", { class: "none" }, none);
+  const shown = found.problem ? h("p", { class: "none" }, found.problem) : list;
+  return card("Other versions", h("p", { class: "about" }, about), shown);
+}
+
+// Your bullet bank, which Tailor resume picks from: what is in it and a button that opens it, or a button that starts
+// it from your resume, as tailor --init does. said is what starting it said.
+function bankCard(element, bank, said = []) {
+  const about = "Tailor resume on a job's screen picks the bullets that fit the job from your bank.";
+  const content = [h("p", { class: "about" }, about), ...said.map((line) => h("p", {}, line))];
+  if (bank.problem) content.push(h("p", { class: "none" }, bank.problem));
+  if (bank.there) {
+    content.push(bank.line && h("p", {}, bank.line));
+    content.push(h("div", { class: "actions" }, button(`Open ${bank.name}`, () => openBank(bank.name))));
+  } else if (bank.name) {
+    const begin = button("Start from my resume", () => startBank(element, bank, begin));
+    content.push(h("p", {}, `No ${bank.name} yet. Start it from your resume, then check where each line went.`));
+    content.push(h("div", { class: "actions" }, begin));
+  }
+  return card("Bullet bank", ...content);
+}
+
+// Start the bank from your resume. The button is off until the answer comes, so a second click writes nothing.
+async function startBank(element, bank, control) {
+  control.disabled = true;
+  let data;
+  try {
+    data = await post("/api/bank/start");
+  } finally {
+    control.disabled = false;
+  }
+  fill(element, bankCard(element, { ...bank, there: true }, data.lines));
+  toast(`Started ${data.name} from your resume`);
+}
+
+async function openBank(name) {
+  await post("/api/bank/open");
+  toast(`Opened ${name} in your editor`);
+}

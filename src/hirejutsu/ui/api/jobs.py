@@ -2,9 +2,12 @@
 
 from datetime import datetime
 
+from ...app import App
 from ...commands.fit import resume_line, title_line, years_line
 from ...commands.track import TRACKED, changed_at, local, note_reason, place, tracked_jobs
 from ...daily import candidates, ranking_settings
+from ...errors import HirejutsuError
+from ...fill import NAMES, posting, saved_link
 from ...fit import OTHER, fits, resume_texts
 from ...models import Job
 from ...ranking import breakdown
@@ -60,7 +63,25 @@ def details(request: Request) -> dict:
         "history": [{"at": local(at, "%Y-%m-%d %H:%M"), "status": status or "", "note": note}
                     for status, at, note in request.app.store.history(job.id)],
         "statuses": list(STATUSES),
+        "form": form(request.app, job),
     }
+
+
+def form(app: App, job: Job) -> str:
+    """The name of the form the job's application is on, like Lever, or "" when hirejutsu fill can't fill it."""
+    found = form_link(app, job)[1]
+    return NAMES[found[0]] if found else ""
+
+
+def form_link(app: App, job: Job) -> tuple[str, tuple[str, str] | None]:
+    """The link hirejutsu fill opens for the job, and what posting says of it: the form and the job's id there."""
+    try:
+        link = saved_link(app.config, job)
+    except HirejutsuError:
+        # A companies file that can't be read still leaves the job's own link.
+        link = job.url
+    # Only a web link opens in the window, as only those open from the app.
+    return link, posting(link) if web_link(link) != "#" else None
 
 
 @route("GET", "/api/jobs/<int:id>/match")

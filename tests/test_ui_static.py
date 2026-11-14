@@ -50,8 +50,9 @@ def test_every_file_the_front_end_names_is_there():
 
 
 def test_the_front_end_loads_nothing_from_the_internet():
+    # url(#brush) names something on the page itself, which loads nothing.
     for file in front_end_files():
-        assert not re.search(r"https?://|url\(|@import", file.read_text(encoding="utf-8")), file.name
+        assert not re.search(r"https?://|url\((?!#)|@import", file.read_text(encoding="utf-8")), file.name
 
 
 def test_the_front_end_has_dialogs_of_its_own_only():

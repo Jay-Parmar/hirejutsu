@@ -7,11 +7,10 @@ from fakes import FakePage
 from hirejutsu.applicant import Applicant, Position, School
 from hirejutsu.config import Config
 from hirejutsu.errors import ConfigError
+from hirejutsu.forms import WindowClosed, best_option
 from hirejutsu.workday import (
     Field,
     Want,
-    WindowClosed,
-    best_option,
     fill_step,
     find,
     load_settings,

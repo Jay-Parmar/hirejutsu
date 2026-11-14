@@ -458,7 +458,7 @@ def save(resume: Resume, note: str, config: Config, day: date) -> list[Path]:
 
 def new_paths(folder: Path, applicant: Applicant, company: str, day: date) -> list[Path]:
     """The four files to write, numbered from 2 when files of those names exist, so none is overwritten."""
-    resume, note = (_file_name(applicant, kind, company, day) for kind in ("Resume", "Cover_Note"))
+    resume, note = (file_name(applicant, kind, company, day) for kind in ("Resume", "Cover_Note"))
     for number in count(1):
         end = f"_{number}" if number > 1 else ""
         paths = [folder / f"{resume}{end}.docx", folder / f"{resume}{end}.md",
@@ -467,7 +467,7 @@ def new_paths(folder: Path, applicant: Applicant, company: str, day: date) -> li
             return paths
 
 
-def _file_name(applicant: Applicant, kind: str, company: str, day: date) -> str:
+def file_name(applicant: Applicant, kind: str, company: str, day: date) -> str:
     """A name like Asha_Rao_Resume_Acme_2026-11-12, with an underscore for spaces and punctuation."""
     parts = [applicant.first_name, applicant.last_name, kind, company, day.isoformat()]
     return "_".join(filter(None, (re.sub(r"[^\w-]+", "_", part).strip("_") for part in parts)))

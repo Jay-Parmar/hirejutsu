@@ -1,13 +1,14 @@
 // Today: the day's picks and what you do with each, by button or by key.
 import { get, post } from "../api.js";
+import { enso } from "../icons.js";
 import { setStatus } from "../mark.js";
 import { badge, button, card, empty, fill, h, head, keys, linkify, toast } from "../parts.js";
 
-// The status each button gives a pick, the name of the button and what the toast then says about the pick.
+// The status each button gives a pick, the name and icon of the button and what the toast then says about the pick.
 const MARKS = [
-  ["applied", "Applied", "marked as applied"],
-  ["skipped", "Skip", "skipped"],
-  ["saved", "Later", "saved for later"],
+  ["applied", "Applied", "marked as applied", "check"],
+  ["skipped", "Skip", "skipped", "skip"],
+  ["saved", "Later", "saved for later", "later"],
 ];
 // The keys and what each does, as the line under the picks says it.
 const KEYS = [
@@ -57,12 +58,13 @@ async function load(screen) {
   screen.picks = data.picks;
   screen.items = data.picks.map((pick, index) => pickItem(screen, pick, index));
   const count = data.picks.length === 1 ? "1 pick" : `${data.picks.length} picks`;
+  const full = h("p", { class: "more" }, h("a", { href: "#/followups" }, "See the full list on Follow-ups"));
   fill(
     screen.root,
     head("Today", data.date, count),
-    data.todo.length && card("To do", h("ul", {}, data.todo.map((line) => h("li", {}, line)))),
+    data.todo.length > 0 && card("To do", h("ul", {}, data.todo.map((line) => h("li", {}, line))), full),
     data.picks.length ? h("ol", { class: "picks" }, screen.items) : noPicks(),
-    data.picks.length && keysLine(),
+    data.picks.length > 0 && keysLine(),
   );
   select(screen, screen.selected);
 }
@@ -71,13 +73,12 @@ function keysLine() {
   return h("p", { class: "keys" }, KEYS.map(([key, does]) => h("span", {}, h("kbd", {}, key), ` ${does}`)));
 }
 
-// How to get the day's picks when there are none yet. For now that is a command.
+// How to get the day's picks when there are none yet: a run, from the Run screen.
 function noPicks() {
   return empty(
     "No picks for today yet",
-    "To fetch jobs and pick today's best, run this in a terminal or double-click run-jobs.bat:",
-    h("p", {}, h("code", {}, "hirejutsu run")),
-    "The picks show here when you come back to this window.",
+    h("p", {}, "To fetch jobs and pick today's best, ", h("a", { href: "#/run" }, "go to Run"), " and click Run now."),
+    "The picks show here once the run ends.",
   );
 }
 
@@ -87,8 +88,9 @@ function pickItem(screen, pick, index) {
     "li",
     { class: marked ? "pick marked" : "pick", onClick: () => select(screen, index) },
     h("span", { class: "number" }, pick.number),
+    score(pick.score),
     h("div", {}, title(pick), facts(pick), reasons(pick), actions(screen, pick, index)),
-    h("div", { class: "aside" }, score(pick.score), marked && badge(pick.status)),
+    h("div", { class: "aside" }, marked && badge(pick.status)),
   );
 }
 
@@ -122,9 +124,11 @@ function actions(screen, pick, index) {
     "div",
     { class: "actions" },
     // A job whose link is not a web link has "#" for it and nothing to open.
-    button("Open", () => queue(screen, () => open(pick)), { kind: "primary", disabled: pick.url === "#" }),
-    MARKS.map(([status, name]) => {
-      return button(name, () => queue(screen, () => mark(screen, index, status)), { pressed: pick.status === status });
+    button("Open", () => queue(screen, () => open(pick)),
+      { kind: "primary", disabled: pick.url === "#", icon: "open" }),
+    MARKS.map(([status, name, , drawing]) => {
+      const pressed = pick.status === status;
+      return button(name, () => queue(screen, () => mark(screen, index, status)), { pressed, icon: drawing });
     }),
   );
 }
@@ -163,12 +167,11 @@ async function mark(screen, index, status) {
 // Give a pick back the status it had before it was marked, after a slip of the hand.
 async function restore(screen, pick) {
   await post(`/api/jobs/${pick.id}/status`, { status: pick.status });
+  window.dispatchEvent(new Event("marked"));
   await load(screen);
 }
 
-// The score as a number and as a bar that is full at 1.
+// The score as a number inside a ring that goes as far round as the score, full at 1.
 function score(value) {
-  const bar = h("span", {});
-  bar.style.width = `${Math.round(value * 100)}%`;
-  return h("div", { class: "score" }, h("strong", {}, value.toFixed(2)), h("span", { class: "meter" }, bar));
+  return h("div", { class: "score" }, enso(value, { size: 52 }), h("strong", {}, value.toFixed(2)));
 }

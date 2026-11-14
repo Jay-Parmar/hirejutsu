@@ -5,14 +5,13 @@ from pathlib import Path
 from rich.markup import escape
 
 from .. import browser
-from ..applicant import applicant_path, load_applicant
+from ..applicant import Applicant, applicant_path, load_applicant
 from ..errors import HirejutsuError
 from ..fit import fits, resume_texts
 from ..models import Job, Profile
 from ..resume import load_profile, resume_path
-from ..workday import (
-    PAUSE, STEPS, UPLOADS, Report, WindowClosed, fill_step, job_page, load_settings, save_fields, steps,
-)
+from ..forms import PAUSE, UPLOADS, Report, WindowClosed
+from ..workday import STEPS, fill_step, job_page, load_settings, save_fields, steps
 
 # Longest value shown when telling what was filled.
 SHOWN = 60
@@ -41,22 +40,28 @@ def workday(app, args) -> int:
     app.console.print(f"Opening {escape(link)} in {browser.NAMES[settings['browser']]}.")
     with browser.open_window(settings) as page:
         page.goto(link)
-        app.console.print("Click Apply and sign in yourself. hirejutsu fills each step when it shows.")
-        reports: list[Report] = []
-        try:
-            for step in steps(page):
-                if step in STEPS:
-                    reports.append(fill_step(page, step, details, skills, resume))
-                    show(app, reports[-1])
-                if args.dump:
-                    saved = save_fields(page, step, page.url, app.config.logs_dir)
-                    app.console.print(f"Saved the fields of {escape(step)} to {saved}")
-        except WindowClosed:
-            app.console.print(f"The window was closed. {summary(reports)}")
-            return 0
-        app.console.print(f"{summary(reports)} Check the Review step and submit it yourself.")
-        app.console.print("hirejutsu stops when you close the window.")
-        wait_closed(page)
+        return fill_steps(app, page, details, skills, resume, args.dump)
+
+
+def fill_steps(app, page, details: Applicant, skills: list[str], resume: Path | None, dump: bool) -> int:
+    """Fill each step of a Workday application as it shows, until the Review step or until the window closes."""
+    app.console.print("Click Apply and sign in yourself. hirejutsu fills each step when it shows.")
+    reports: list[Report] = []
+    try:
+        for step in steps(page):
+            if step in STEPS:
+                reports.append(fill_step(page, step, details, skills, resume))
+                show(app, reports[-1])
+                app.console.print("  Check the page, then click Save and Continue yourself.")
+            if dump:
+                saved = save_fields(page, step, page.url, app.config.logs_dir)
+                app.console.print(f"Saved the fields of {escape(step)} to {saved}")
+    except WindowClosed:
+        app.console.print(f"The window was closed. {summary(reports)}")
+        return 0
+    app.console.print(f"{summary(reports)} Check the Review step and submit it yourself.")
+    app.console.print("hirejutsu stops when you close the window.")
+    wait_closed(page)
     return 0
 
 
@@ -102,7 +107,7 @@ def saved_job(app, link: str) -> Job | None:
 
 
 def show(app, report: Report) -> None:
-    """What was filled on a step, and what was left."""
+    """What was filled on a step or form, and what was left."""
     fields = "field" if len(report.filled) == 1 else "fields"
     app.console.print(f"[bold]{escape(report.step)}[/bold]: filled {len(report.filled)} {fields}")
     for label, value in report.filled:
@@ -112,7 +117,6 @@ def show(app, report: Report) -> None:
     if report.left:
         left = [(item.label or "a field without a label") + (" (required)" if item.required else "") for item in report.left]
         app.console.print(f"  Left for you: {escape(', '.join(left))}")
-    app.console.print("  Check the page, then click Save and Continue yourself.")
 
 
 def summary(reports: list[Report]) -> str:

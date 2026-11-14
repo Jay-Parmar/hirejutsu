@@ -4,8 +4,8 @@ Finds the best job openings for your resume every morning, so you can apply to t
 
 hirejutsu reads jobs from company career pages and job boards, scores them against your resume and
 shows you the 10 best each day. Everything stays on your computer, and it never logs in or applies
-anywhere for you. On Workday career sites it can type your details into the application form in a
-browser window you control, and you sign in and submit.
+anywhere for you. On Workday, Greenhouse, Lever and Ashby it can type your details into the
+application form in a browser window you control, and you sign in and submit.
 
 - 629 company career pages on Greenhouse, Lever, Ashby, Workday and 11 more applicant tracking
   systems, many of them hiring in India, plus any company you add
@@ -26,7 +26,7 @@ browser window you control, and you sign in and submit.
 - Shows which ways of applying get answers and stops wasting picks on companies that never reply
 - Finds who to write to at the companies and drafts the emails, for you to send yourself
 - Shows who you know at each company from your LinkedIn connections and drafts referral asks
-- Fills Workday application forms with your details, for you to check and submit
+- Fills Workday, Greenhouse, Lever and Ashby application forms, for you to check and submit
 - Runs by itself every morning and can send the picks by email, Telegram, Discord, Slack or ntfy
 - Checks career pages every few hours and tells you about new matches, so you can apply early
 - Goes easy on the sites it reads: a steady pace for each, and a pause when one asks to slow down
@@ -44,7 +44,8 @@ setup.bat
 ```
 
 `setup.bat` creates a `.venv` folder, installs hirejutsu into it and creates the data folder
-`C:\Users\<you>\.hirejutsu`. Copy your resume there, then:
+`C:\Users\<you>\.hirejutsu`. The app can do the rest of the setup with you: double-click
+`run-ui.bat`. Or copy your resume into the data folder, then:
 
 ```
 .venv\Scripts\activate
@@ -75,7 +76,12 @@ It opens in a window of its own, without tabs or an address bar: Microsoft Edge 
 with a browser profile of its own, kept in the `app-browser` folder of the data folder, so it never
 touches the profile you browse with. Without Edge or Chrome it opens in your default browser.
 
-So far it has three screens:
+Its screens are on the left, in three groups: the day's work, finding jobs, and you and the app.
+Beside Today is how many of its picks you still have to go through, and at the foot is what the app
+is doing. Press Ctrl+K anywhere to go to a screen by typing part of its name, or to search the jobs.
+The app follows your system's light or dark theme.
+
+So far it has these screens:
 
 - **Today**: the day's picks with their score and reasons, under a short list of what to do today.
   Open a pick on its site in your own browser, then mark it applied, skip it, with a reason if you
@@ -83,17 +89,72 @@ So far it has three screens:
   and `l` mark the selected one, `o` opens it and Enter shows it in full.
 - **Job**: one job in full, with its details and description, how it scored and which filters it
   passed, which of its skills your resume shows and which it doesn't, and its history and notes.
-  Set its status or add a note here.
+  Set its status or add a note here. **Tailor resume** writes a resume and cover note for it, as
+  `tailor` does, and shows the skills it matched, what the resume doesn't show and the files, each
+  opened with a click, or their folder. Without `resume.yaml` it offers to start it from your
+  resume, for you to check. **Write prep pack** writes the job's interview prep pack, as `prep`
+  does, and opens it in your browser. For a job on Greenhouse, Lever, Ashby or Workday, **Fill
+  application** fills its form in a browser window of its own, as `fill` does, and shows each step
+  here and in the header until you close that window. A run from the app waits until then, as the
+  app does one of these at a time.
 - **Jobs**: the jobs you marked, with a status filter and a search box.
+- **People**: what `referrals` and `outreach` draft for the day's picks. Under **Referrals**, who
+  you know at each company, from `Connections.csv` and `people.yaml`, with a message asking each of
+  them to refer you. Without `Connections.csv` it says how to get it from LinkedIn. Under
+  **Recruiter emails**, who to write to at each company, surest first, with the email. A click
+  copies a message, an address or a subject, and **Asked** or **Sent** notes that you sent it, so
+  it is not drafted again. **Find recruiters** reads each company's site for hiring addresses and,
+  with the recruiter search on, looks for its recruiters. **Search for alumni** looks for people
+  from your schools and past jobs. Both go on in the background, and what they found is kept for
+  the day in `reports/outreach-YYYY-MM-DD.json` and `alumni-YYYY-MM-DD.json`, so it shows again
+  without searching again.
+- **Follow-ups**: the day's to-do list, as `followups` makes it: the picks to apply to, the people
+  to ask, each follow-up due with its message to copy, and the applications that went to no reply.
+  Click **Followed up** once you sent one. Today's short to-do list links here.
+- **Run**: does what `hirejutsu run` does at the press of a button, and sends the new picks to your
+  notify channels unless you untick that. It shows each source as it is fetched, then what each one
+  found and how many were new, the sites being left alone after asking to slow down, the postings
+  taken down and the new picks, with a link to Today. It can also pick again without fetching, or
+  check for new jobs the way `watch` does. A run goes on while you use the other screens, and the
+  header says how it goes.
+- **Schedule**: what `schedule status` shows for the daily run and for the watch, and the end of
+  the newest log. Set up either one with the same choices the commands have, see first what it
+  would add, or remove it.
+- **Companies**: the career pages hirejutsu reads, built-in and your own, as `companies` lists
+  them, with a filter by ATS and a search box. Star a company to be alerted to every new matching
+  job there, add one from its careers page or a job link, or remove one you added. **Check pages**
+  asks the job board of each company the list shows whether it still lists jobs, and offers to stop
+  fetching the dead ones. **Find companies in saved jobs** adds the boards your saved jobs link to.
+  Adding, checking and finding ask the job boards, so they go on in the background like a run.
+- **Insights**: what works, as `stats` shows it: your response rate, applications per week, jobs
+  by status, which ways of applying get answers, and why you skipped jobs lately, with a setting to
+  try for the clear reasons. Its **Your resume** tab shows what hirejutsu read from your resume, as
+  `resume` does, the skills each other version shows and your bullet bank, `resume.yaml`, with a
+  button to open it or to start it from your resume.
+- **Settings**: the settings people change most, each with its hint from the starter config: what
+  you are looking for, ranking and filters, alerts, notifications, and recruiter emails and
+  referrals. Saving changes only their lines in `config.yaml`, so its comments and other settings
+  stay as they are. A setting that is wrong says why next to it. Passwords and tokens stay in
+  environment variables, and Settings only says whether each is set. **Open config.yaml** opens the
+  file in your editor.
+- **Your details**: `applicant.yaml`, for forms and emails: your name, email, phone, address,
+  links, answers to common questions, jobs and schools. New details can start from your resume.
+- **Health**: the checks `doctor` makes and what to fix, with a link to the screen that fixes it
+  where there is one. Check again once you fixed something, or send a test message to your notify
+  channels.
+- **Setup**: opens instead of Today while the data folder has no config or your resume can't be
+  read. Choose your resume, which is copied into the data folder, say what you are looking for and
+  check your details for forms and emails. It ends with how to get your first picks.
 
-Jobs are still fetched and picked by `hirejutsu run`, `run-jobs.bat` or the schedule. The app shows
-new picks when you come back to its window.
+Today shows the new picks as soon as a run from the app ends. Picks from `hirejutsu run`,
+`run-jobs.bat` or the schedule show when you come back to the app's window.
 
-The app stops when you close its window or press Ctrl+C in the terminal. In your default browser,
-click Quit in the app instead. It only listens on this computer, on port 8765 or the next free one
-(`ui.port` in the config, or `--port`), and only answers its own window. `hirejutsu ui --no-window`
-starts it without a window and prints the address to open. If `run-ui.bat` opens nothing, the
-reason is at the end of the newest file in the `logs` folder of the data folder.
+The app stops when you close its window or press Ctrl+C in the terminal, and so does a run it is
+doing. In your default browser, click Quit in the app instead. It only listens on this computer, on
+port 8765 or the next free one (`ui.port` in the config, or `--port`), and only answers its own
+window. `hirejutsu ui --no-window` starts it without a window and prints the address to open. If
+`run-ui.bat` opens nothing, the reason is at the end of the newest file in the `logs` folder of the
+data folder.
 
 To add a screen to the app, see [docs/app.md](docs/app.md).
 
@@ -267,11 +328,11 @@ words.
 `tailor.bank` in the config moves `resume.yaml` elsewhere. `hirejutsu doctor` counts the jobs and
 bullets in it and points out mistakes, like a bullet with a colon that needs quotes.
 
-## Workday forms
+## Application forms
 
-`hirejutsu workday <job link>` fills a Workday job application with your applicant details, so you
-don't type the long forms by hand. It works on myworkdayjobs.com and other Workday career sites.
-You sign in and submit yourself.
+`hirejutsu fill <job link>` fills a job application on Greenhouse, Lever, Ashby or Workday with your
+applicant details, so you don't type the forms by hand. Most picks from company career pages are on
+one of the four. You check the form and submit it yourself.
 
 It needs the optional extra:
 
@@ -283,10 +344,52 @@ It opens Microsoft Edge, which comes with Windows, so there is no browser to dow
 `workday.browser` to `chrome`, or to `chromium` after `playwright install chromium`.
 
 ```
-hirejutsu workday https://acme.wd5.myworkdayjobs.com/en-US/External/job/Pune/Backend-Engineer_R123
+hirejutsu fill https://jobs.lever.co/acme/9a746e68-0858-4190-9144-54b19a2cbf2c
+hirejutsu fill 42      # a saved job, by its id
+hirejutsu fill -t 3    # today's pick #3
 ```
 
-A run goes like this:
+The link tells which form it is:
+
+- Greenhouse: boards.greenhouse.io, job-boards.greenhouse.io and their eu hosts. A company's own
+  page with `gh_jid` in its link works when it shows the Greenhouse form in a frame.
+- Lever: jobs.lever.co and jobs.eu.lever.co.
+- Ashby: jobs.ashbyhq.com.
+- Workday: myworkdayjobs.com and myworkdaysite.com. For a Workday site at a company's own address,
+  use `hirejutsu workday <job link>`, which takes any link and fills only Workday forms.
+
+A saved Greenhouse job that links to the company's own site opens on the company's Greenhouse board,
+when the company is among yours.
+
+### Greenhouse, Lever and Ashby
+
+These three ask for everything on one page. A browser window opens on the form, hirejutsu fills the
+empty fields it knows and prints what it filled and what it left for you. Check the form, fill in
+the rest, submit it and close the window.
+
+What it fills:
+
+- Your name, email and phone number. The country code goes before the number, or in the country
+  box where the form has one.
+- Your place, like Pune, Maharashtra, India. Where the form looks places up, it picks yours from
+  the list.
+- The company and title of your current job, the first job in `applicant.yaml` without an end date.
+- Your LinkedIn, GitHub and website links.
+- Your resume and cover letter, see below. On Lever the resume goes first, as Lever reads it and
+  fills in the fields that are still empty. hirejutsu waits for that and keeps what Lever filled.
+- Questions about your notice period, expected and current salary, whether you may work there,
+  need sponsorship or would relocate, and how you heard about the job, from your `answers`. A
+  question that fits two of them is left for you, and so is a yes or no where the question asks
+  for more, like an address.
+- Voluntary self-identification: only what you filled in under `gender`, `ethnicity`,
+  `veteran_status` and `disability`.
+
+Everything else is left for you, like why you want the job, or the schools and past jobs that some
+Greenhouse forms ask for.
+
+### Workday
+
+Workday asks step by step, after you sign in:
 
 1. A browser window opens on the job. Click Apply, then sign in or create your account there.
 2. Each time a step shows, hirejutsu fills the empty fields it knows and prints what it filled and
@@ -308,24 +411,44 @@ What it fills:
 - Voluntary Disclosures and Self Identify: only what you filled in under `gender`, `ethnicity`,
   `veteran_status` and `disability`.
 
-With `resumes` set, it uploads the version that fits the job best when the link is a job hirejutsu
-saved, and your main resume otherwise. Add `--resume <file>` to upload another one.
+### The files it uploads
+
+When the link is a job hirejutsu saved, `fill` uploads:
+
+- the resume and cover note that `hirejutsu tailor` wrote for the job's company, the newest ones in
+  the `tailored` folder.
+- without those, the version of your resume under `resumes` that fits the job best.
+
+Otherwise it uploads your main resume. `--resume <file>` and `--cover-letter <file>` choose the
+files yourself. It prints which files it uses. Forms take a PDF or DOCX file, so a resume of another
+kind is left for you to upload.
+
+A cover letter goes in the box for a cover letter file. Where a form takes it as text, like Lever's
+box for anything else to add, the text of the letter goes in. Workday gets only the resume.
+
+`hirejutsu workday <job link>` uploads the version that fits a saved job best or your main resume,
+and takes `--resume <file>` too.
+
+### What it never does
 
 It never changes a field that already has a value, never ticks a box that asks you to agree or
-consent, never clicks Save and Continue or Submit, and never signs in, creates an account or
+consent, never clicks Apply, Save and Continue or Submit, and never signs in, creates an account or
 solves a captcha.
 
-The window has a browser profile of its own in the `browser` folder of the data folder, so Workday
-sign ins stay between runs. It never uses your own Edge or Chrome profile.
+The window has a browser profile of its own in the `browser` folder of the data folder, so sign ins
+stay between runs. It never uses your own Edge or Chrome profile.
 
-If hirejutsu misses a field, run it again with `--dump`. The fields of each step (their ids, labels
-and types, never what is in them) are saved to the `logs` folder, and that file shows what to fix.
+If hirejutsu misses a field, run it again with `--dump`. The fields of the form, or of each Workday
+step (their ids, labels and types, never what is in them) are saved to the `logs` folder, and that
+file shows what to fix.
+
+The settings go under `workday` in the config:
 
 | Setting | Default | Meaning |
 |---|---|---|
 | `browser` | `msedge` | `msedge`, `chrome` or `chromium` |
 | `profile_folder` | `browser` | the browser's own profile, a folder inside the data folder |
-| `max_skills` | 10 | most skills from your resume to add |
+| `max_skills` | 10 | most skills from your resume to add to a Workday form |
 
 ## Fetching jobs
 
@@ -988,7 +1111,7 @@ ai:
 | `ui` | open the app: today's picks, each job in full and the jobs you marked, in a window of its own |
 | `init`, `config --edit`, `doctor` | create the data folder, edit the config, check the setup |
 | `resume`, `applicant` | show what was read from your resume, and your details for forms and emails |
-| `workday <link>` | fill a Workday application in a browser window, for you to check and submit |
+| `fill <link>`, `workday <link>` | fill a Greenhouse, Lever, Ashby or Workday application in a browser window, for you to check and submit |
 | `tailor <id>`, `tailor --init` | write a resume and cover note for one job from your own bullets |
 | `sources`, `fetch`, `companies` | list sources, download jobs, manage company career pages |
 | `run`, `today`, `top` | pick today's jobs, show them again, rank without recording |
@@ -1024,9 +1147,9 @@ Nothing is sent anywhere unless you turn it on:
 - AI drafts (`outreach.ai`) send your resume text and the job to the AI provider.
 - The alumni search (`referrals.search`) sends company, school and employer names to Tavily in its
   search queries. `Connections.csv` and `people.yaml` stay on your computer either way.
-- `hirejutsu workday` types your details into a Workday form in a browser window you control, so
-  they only go to the Workday site you apply on. You sign in and submit yourself. That window's
-  browser profile, with your Workday sign ins, lives in the data folder.
+- `hirejutsu fill` and `hirejutsu workday` type your details into an application form in a browser
+  window you control, so they only go to the site you apply on. You sign in and submit yourself.
+  That window's browser profile, with your sign ins, lives in the data folder.
 
 ## Development
 

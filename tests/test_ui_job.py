@@ -84,6 +84,41 @@ def test_a_job_leaves_out_what_is_not_known(client):
     assert (data["url"], data["history"], data["since"]) == ("#", [], "")
 
 
+def test_a_job_names_the_form_fill_fills_for_it(client):
+    assert client.get("/api/jobs/1")["form"] == "Lever"
+    assert client.get("/api/jobs/2")["form"] == ""
+
+
+def test_the_form_is_the_one_on_the_link_fill_opens(home):
+    (home / "companies.yaml").write_text("greenhouse:\n  acme: Acme\n", encoding="utf-8")
+    workday = "https://acme.wd5.myworkdayjobs.com/External/job/Pune/Engineer_R1"
+    jobs = [
+        Job("greenhouse", "4012345", "Backend Engineer", "Acme", "https://www.acme.com/careers/4012345"),
+        Job("greenhouse", "77", "Backend Engineer", "Hooli", "https://www.hooli.example/careers/77"),
+        Job("workday", "acme:R1", "Engineer", "Acme", workday),
+        Job("ashby", "a1", "Engineer", "Acme", "https://jobs.ashbyhq.com/acme/a1"),
+        Job("linkedin", "55", "Engineer", "Globex", "https://www.linkedin.com/jobs/view/55"),
+        Job("remoteok", "56", "Engineer", "Initech", "file:///C:/careers.html?gh_jid=56"),
+    ]
+    with Store(home / "hirejutsu.db") as store:
+        store.upsert_jobs(jobs, NOW)
+    with AppClient(home) as client:
+        forms = [client.get(f"/api/jobs/{number}")["form"] for number in range(3, 9)]
+    assert forms == ["Greenhouse", "", "Workday", "Ashby", "", ""]
+
+
+def test_a_companies_file_that_cannot_be_read_still_leaves_the_jobs_own_link(home):
+    (home / "companies.yaml").write_text("greenhouse: [\n", encoding="utf-8")
+    jobs = [
+        Job("greenhouse", "4012345", "Backend Engineer", "Acme", "https://www.acme.com/careers/4012345"),
+        Job("greenhouse", "4012346", "Backend Engineer", "Acme", "https://www.acme.com/careers?gh_jid=4012346"),
+    ]
+    with Store(home / "hirejutsu.db") as store:
+        store.upsert_jobs(jobs, NOW)
+    with AppClient(home) as client:
+        assert [client.get(f"/api/jobs/{number}")["form"] for number in (3, 4)] == ["", "Greenhouse"]
+
+
 def test_an_unknown_job_is_not_found(client):
     for path in ("/api/jobs/99", "/api/jobs/99/match"):
         response = client.send("GET", path)

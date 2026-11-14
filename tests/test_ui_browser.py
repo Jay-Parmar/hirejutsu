@@ -110,13 +110,60 @@ def texts(page, selector: str) -> list[str]:
     return [text.strip() for text in page.locator(selector).all_inner_texts()]
 
 
+def loose_text(locator) -> list[str]:
+    """Text right in an element, outside the elements in it, like a 0 left by an empty list."""
+    return locator.evaluate("(element) => [...element.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE)"
+                            ".map((node) => node.textContent)")
+
+
 def test_the_window_opens_signed_in_on_today_without_the_token_in_its_address(page, client):
     page.wait_for_selector(".pick")
     assert page.url == f"http://127.0.0.1:{client.server.port}/#/today"
     assert page.title() == "hirejutsu"
     assert texts(page, ".top .name") == ["hirejutsu"]
-    assert texts(page, "#nav a") == ["Today", "Jobs"]
+    assert texts(page, "#nav a") == ["Today", "Jobs", "People", "Follow-ups", "Run", "Schedule", "Companies",
+                                     "Insights", "Settings", "Your details", "Health"]
     assert page.locator('#nav a[aria-current="page"]').inner_text() == "Today"
+
+
+def test_beside_today_is_how_many_of_its_picks_are_still_new(page):
+    today = page.locator("#nav a").first
+    expect(today).to_have_attribute("data-count", "3")
+    page.locator(".pick").first.get_by_role("button", name="Applied").click()
+    expect(today).to_have_attribute("data-count", "2")
+
+
+def test_ctrl_k_goes_to_a_screen_by_part_of_its_name(page):
+    page.wait_for_selector(".pick")
+    page.keyboard.press("Control+k")
+    box = page.get_by_role("textbox", name="Go to")
+    expect(box).to_be_focused()
+    box.fill("sched")
+    expect(page.get_by_role("option")).to_have_text(["Schedule", 'Search jobs for "sched"'])
+    page.keyboard.press("Enter")
+    expect(page.locator("h1")).to_have_text("Schedule")
+    expect(page.locator("dialog")).to_have_count(0)
+
+
+def test_ctrl_k_searches_the_jobs_for_what_is_typed(page):
+    page.wait_for_selector(".pick")
+    page.keyboard.press("Control+k")
+    page.keyboard.type("globex")
+    expect(page.get_by_role("option")).to_have_text(['Search jobs for "globex"'])
+    page.keyboard.press("Enter")
+    expect(page.locator("h1")).to_have_text("Jobs")
+    expect(page.get_by_label("Search")).to_have_value("globex")
+
+
+def test_escape_closes_ctrl_k_and_the_keys_work_again(page):
+    page.wait_for_selector(".pick")
+    page.keyboard.press("Control+k")
+    expect(page.get_by_role("dialog", name="Go to")).to_be_visible()
+    expect(page.locator(".pick.selected .number")).to_have_text("1")
+    page.keyboard.press("Escape")
+    expect(page.locator("dialog")).to_have_count(0)
+    page.keyboard.press("j")
+    expect(page.locator(".pick.selected .number")).to_have_text("2")
 
 
 def test_the_header_says_when_jobs_were_last_fetched(page, home):
@@ -177,7 +224,7 @@ def test_today_lists_the_picks_with_their_facts(page):
 def test_today_starts_with_what_to_do_and_keeps_it_up_to_date(page):
     page.wait_for_selector(".pick")
     assert texts(page, ".card h2") == ["To do"]
-    assert texts(page, ".card li") == ["Apply to 3 picks: #1, #2 and #3", "Run hirejutsu followups for the full list."]
+    assert texts(page, ".card li") == ["Apply to 3 picks: #1, #2 and #3"]
     page.keyboard.press("a")
     expect(page.locator(".card li").first).to_have_text("Apply to 2 picks: #2 and #3")
     page.keyboard.press("l")
@@ -185,13 +232,21 @@ def test_today_starts_with_what_to_do_and_keeps_it_up_to_date(page):
     expect(page.locator(".card")).to_have_count(0)
 
 
+def test_what_to_do_leads_to_the_full_list_on_follow_ups(page):
+    page.locator(".card").get_by_role("link", name="See the full list on Follow-ups").click()
+    expect(page.locator("h1")).to_have_text("Follow-ups")
+    assert texts(page, ".card h2") == ["Apply"]
+    assert page.locator('#nav a[aria-current="page"]').inner_text() == "Follow-ups"
+
+
 def test_a_day_without_picks_says_how_to_get_them(page, home):
     with Store(home / "hirejutsu.db") as store, store.conn:
         store.conn.execute("DELETE FROM picks")
     page.reload()
     expect(page.locator(".empty h2")).to_have_text("No picks for today yet")
-    expect(page.locator(".empty code")).to_have_text("hirejutsu run")
+    expect(page.get_by_role("link", name="go to Run")).to_have_attribute("href", "#/run")
     expect(page.locator(".keys")).to_have_count(0)
+    assert loose_text(page.locator(".screen")) == []
     for key in "jkaslo":
         page.keyboard.press(key)
     expect(page.locator(".toast")).to_have_count(0)
@@ -446,6 +501,8 @@ def test_a_job_without_skills_says_so(page):
     fit = card(page, "Fit")
     expect(fit.locator("p").nth(1)).to_have_text("No skills found in the job.")
     assert texts(fit, "h3") == []
+    assert loose_text(fit) == []
+    assert loose_text(card(page, "Score")) == []
 
 
 def test_a_job_that_cannot_be_scored_says_why_in_its_cards(page, home, problems):
@@ -565,6 +622,13 @@ def test_in_a_narrow_window_the_jobs_keep_their_columns_and_scroll_sideways(mark
     assert rows.first.locator("td").nth(2).evaluate(lines) == 1, "the date is on one line"
     frame = page.locator(".table").bounding_box()
     assert frame["width"] <= 430 and page.locator("table").bounding_box()["width"] > frame["width"]
+
+
+def test_in_a_narrow_window_each_screen_name_stays_on_one_line_and_the_row_scrolls(page):
+    page.set_viewport_size({"width": 430, "height": 800})
+    heights = {link.inner_text(): link.bounding_box()["height"] for link in page.locator("#nav a").all()}
+    assert heights["Your details"] == heights["Today"]
+    assert page.locator("#nav").evaluate("nav => nav.scrollWidth > nav.clientWidth")
 
 
 def test_slash_goes_to_the_search_box(marked, page):

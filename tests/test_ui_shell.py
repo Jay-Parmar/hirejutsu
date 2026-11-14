@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from hirejutsu.models import Job, Match
 from hirejutsu.store import Store
 from hirejutsu.ui.api import shell
 from uiclient import AppClient
@@ -16,7 +17,17 @@ def client(tmp_path):
 
 
 def test_the_status_says_when_no_jobs_were_fetched(client):
-    assert client.get("/api/status") == {"fetched": "No jobs fetched yet"}
+    assert client.get("/api/status") == {"fetched": "No jobs fetched yet", "left": 0}
+
+
+def test_the_status_counts_the_picks_of_the_day_still_new(tmp_path, client):
+    now = datetime.now(timezone.utc)
+    jobs = [Job("lever", key, f"Engineer {key}", "Acme", f"https://x/{key}") for key in "abc"]
+    with Store(tmp_path / "hirejutsu.db") as store:
+        store.upsert_jobs(jobs, now)
+        store.record_picks(datetime.now().astimezone().date(), [Match(store.get_job(n), 0.5, []) for n in (1, 2, 3)])
+        store.set_status(2, "applied")
+    assert client.get("/api/status")["left"] == 2
 
 
 def test_the_status_says_when_jobs_were_last_fetched(tmp_path, client):
