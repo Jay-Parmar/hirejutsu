@@ -1,22 +1,36 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="opening">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="token" content="$token">
+<meta name="theme-color" content="#e4eae7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#131c19" media="(prefers-color-scheme: dark)">
 <title>hirejutsu</title>
 <link rel="icon" href="/icon.svg">
 <link rel="stylesheet" href="/app.css">
 <script type="module" src="/app.js"></script>
 </head>
 <body>
+<svg class="defs" width="0" height="0" aria-hidden="true">
+<filter id="brush" x="-15%" y="-15%" width="130%" height="130%">
+<feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="2" seed="7" result="grain"/>
+<feDisplacementMap in="SourceGraphic" in2="grain" scale="1.7" xChannelSelector="R" yChannelSelector="G"/>
+</filter>
+</svg>
+<aside class="side">
 <header class="top">
+<span class="seal" id="seal" aria-hidden="true"></span>
 <span class="name">hirejutsu</span>
-<span class="status" id="status" role="status"></span>
 </header>
-<nav class="side" id="nav" aria-label="Screens">
+<nav id="nav" aria-label="Screens"></nav>
+<div class="foot">
+<span class="status" id="status" role="status"></span>
+<div class="row">
 <button type="button" class="quit" id="quit">Quit</button>
-</nav>
+</div>
+</div>
+</aside>
 <main id="content" tabindex="-1"></main>
 <div class="toasts" id="toasts" aria-live="polite"></div>
 </body>

@@ -1,6 +1,7 @@
-// The page shell: the navigation on the left, the screen it leads to, the status area, links to other sites
-// and Quit.
+// The page shell: the seal and the navigation on the left, the screen it leads to, the status area, links to
+// other sites and Quit.
 import { get, post } from "./api.js";
+import { enso, icon } from "./icons.js";
 import { ask, empty, fill, h, status, toast } from "./parts.js";
 import { route, start, stop } from "./router.js";
 import * as companies from "./screens/companies.js";
@@ -18,25 +19,36 @@ import * as setup from "./screens/setup.js";
 import * as today from "./screens/today.js";
 import { check, follow, running } from "./tasks.js";
 
-// Each screen: its path, the module that shows it and, for a screen in the navigation, its name there.
+// Each screen: its path, the module that shows it and, for a screen in the navigation, its name and icon there.
 const SCREENS = [
-  ["/today", today, "Today"],
-  ["/jobs", jobs, "Jobs"],
+  ["/today", today, "Today", "today"],
+  ["/jobs", jobs, "Jobs", "jobs"],
   ["/jobs/:id", job],
-  ["/people", people, "People"],
-  ["/followups", followups, "Follow-ups"],
-  ["/run", run, "Run"],
-  ["/schedule", schedule, "Schedule"],
-  ["/companies", companies, "Companies"],
-  ["/insights", insights, "Insights"],
-  ["/settings", settings, "Settings"],
-  ["/details", details, "Your details"],
-  ["/health", health, "Health"],
+  ["/people", people, "People", "people"],
+  ["/followups", followups, "Follow-ups", "followups"],
+  ["/run", run, "Run", "run"],
+  ["/schedule", schedule, "Schedule", "schedule"],
+  ["/companies", companies, "Companies", "companies"],
+  ["/insights", insights, "Insights", "insights"],
+  ["/settings", settings, "Settings", "settings"],
+  ["/details", details, "Your details", "details"],
+  ["/health", health, "Health", "health"],
   ["/setup", setup],
 ];
+// The screens that start a group in the navigation: the day's work, then finding jobs, then you and the app.
+const GROUPS = ["/run", "/settings"];
 
-const links = SCREENS.filter(([, , name]) => name).map(([path, , name]) => h("a", { href: `#${path}` }, name));
-document.getElementById("nav").prepend(...links);
+const nav = document.getElementById("nav");
+const links = [];
+for (const [path, , name, mark] of SCREENS.filter(([, , name]) => name)) {
+  if (GROUPS.includes(path)) nav.append(h("span", { class: "gap", role: "separator" }));
+  links.push(h("a", { href: `#${path}` }, icon(mark), name));
+  nav.append(links.at(-1));
+}
+document.getElementById("seal").append(enso(0.92, { size: 30 }));
+document.getElementById("quit").prepend(icon("quit"));
+// The rings draw themselves once, as the app opens.
+setTimeout(() => document.documentElement.classList.remove("opening"), 1800);
 // The task as last seen, for Quit to name one that would stop with the app.
 let seen = null;
 
