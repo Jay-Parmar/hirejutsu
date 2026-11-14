@@ -126,6 +126,13 @@ def test_the_window_opens_signed_in_on_today_without_the_token_in_its_address(pa
     assert page.locator('#nav a[aria-current="page"]').inner_text() == "Today"
 
 
+def test_beside_today_is_how_many_of_its_picks_are_still_new(page):
+    today = page.locator("#nav a").first
+    expect(today).to_have_attribute("data-count", "3")
+    page.locator(".pick").first.get_by_role("button", name="Applied").click()
+    expect(today).to_have_attribute("data-count", "2")
+
+
 def test_the_header_says_when_jobs_were_last_fetched(page, home):
     expect(page.locator("#status")).to_have_text("No jobs fetched yet")
     with Store(home / "hirejutsu.db") as store:

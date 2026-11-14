@@ -63,6 +63,8 @@ document.addEventListener("auxclick", openOutside);
 follow(showTask);
 showFetched();
 window.addEventListener("focus", showFetched);
+// A job marked on a screen changes the count beside Today.
+window.addEventListener("marked", showFetched);
 document.getElementById("quit").addEventListener("click", quit);
 
 // A request that failed has said so in a toast. Other errors nothing catches still reach the console.
@@ -87,10 +89,15 @@ function markCurrent(path) {
 }
 
 // Say in the status area when jobs were last fetched, now and each time you come back to the window, unless
-// a task runs. When the app is not running, api.js says that there instead.
+// a task runs, and beside Today how many of its picks are still new. When the app is not running, api.js says
+// that in the status area instead.
 function showFetched() {
   check();
-  get("/api/status", { quiet: true }).then((data) => running() || status(data.fetched), () => {});
+  get("/api/status", { quiet: true }).then((data) => {
+    if (!running()) status(data.fetched);
+    if (data.left > 0) links[0].dataset.count = data.left;
+    else delete links[0].dataset.count;
+  }, () => {});
 }
 
 // While a task runs, the status area says how it goes. Once it ends, a toast says what it came to, and the

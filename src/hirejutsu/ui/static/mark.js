@@ -12,5 +12,6 @@ export async function setStatus(job, status, name) {
     if (change.reason === null) return false;
   }
   await post(`/api/jobs/${job.id}/status`, change);
+  window.dispatchEvent(new Event("marked"));
   return true;
 }

@@ -163,6 +163,7 @@ async function mark(screen, index, status) {
 // Give a pick back the status it had before it was marked, after a slip of the hand.
 async function restore(screen, pick) {
   await post(`/api/jobs/${pick.id}/status`, { status: pick.status });
+  window.dispatchEvent(new Event("marked"));
   await load(screen);
 }
 
