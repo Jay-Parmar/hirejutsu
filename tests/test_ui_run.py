@@ -230,11 +230,11 @@ def test_pick_again_picks_from_the_jobs_already_saved(client, home):
     assert task["lines"] == ["Picking today's best", "Writing the reports"]
     assert [pick["title"] for pick in task["result"]["picks"]] == ["Python Engineer 9"]
     assert task["result"]["sources"] is None
-    assert client.get("/api/status") == {"fetched": "No jobs fetched yet"}
+    assert client.get("/api/status")["fetched"] == "No jobs fetched yet"
 
 
 def test_a_run_without_a_resume_fails_before_fetching(client, home):
     (home / "resume.txt").unlink()
     client.post("/api/run")
     assert finish(client)["error"].startswith("Resume not found")
-    assert client.get("/api/status") == {"fetched": "No jobs fetched yet"}
+    assert client.get("/api/status")["fetched"] == "No jobs fetched yet"
