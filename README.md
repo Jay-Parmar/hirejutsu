@@ -76,6 +76,11 @@ It opens in a window of its own, without tabs or an address bar: Microsoft Edge 
 with a browser profile of its own, kept in the `app-browser` folder of the data folder, so it never
 touches the profile you browse with. Without Edge or Chrome it opens in your default browser.
 
+Its screens are on the left, in three groups: the day's work, finding jobs, and you and the app.
+Beside Today is how many of its picks you still have to go through, and at the foot is what the app
+is doing. Press Ctrl+K anywhere to go to a screen by typing part of its name, or to search the jobs.
+The app follows your system's light or dark theme.
+
 So far it has these screens:
 
 - **Today**: the day's picks with their score and reasons, under a short list of what to do today.
