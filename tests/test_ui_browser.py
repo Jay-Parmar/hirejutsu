@@ -133,6 +133,39 @@ def test_beside_today_is_how_many_of_its_picks_are_still_new(page):
     expect(today).to_have_attribute("data-count", "2")
 
 
+def test_ctrl_k_goes_to_a_screen_by_part_of_its_name(page):
+    page.wait_for_selector(".pick")
+    page.keyboard.press("Control+k")
+    box = page.get_by_role("textbox", name="Go to")
+    expect(box).to_be_focused()
+    box.fill("sched")
+    expect(page.get_by_role("option")).to_have_text(["Schedule", 'Search jobs for "sched"'])
+    page.keyboard.press("Enter")
+    expect(page.locator("h1")).to_have_text("Schedule")
+    expect(page.locator("dialog")).to_have_count(0)
+
+
+def test_ctrl_k_searches_the_jobs_for_what_is_typed(page):
+    page.wait_for_selector(".pick")
+    page.keyboard.press("Control+k")
+    page.keyboard.type("globex")
+    expect(page.get_by_role("option")).to_have_text(['Search jobs for "globex"'])
+    page.keyboard.press("Enter")
+    expect(page.locator("h1")).to_have_text("Jobs")
+    expect(page.get_by_label("Search")).to_have_value("globex")
+
+
+def test_escape_closes_ctrl_k_and_the_keys_work_again(page):
+    page.wait_for_selector(".pick")
+    page.keyboard.press("Control+k")
+    expect(page.get_by_role("dialog", name="Go to")).to_be_visible()
+    expect(page.locator(".pick.selected .number")).to_have_text("1")
+    page.keyboard.press("Escape")
+    expect(page.locator("dialog")).to_have_count(0)
+    page.keyboard.press("j")
+    expect(page.locator(".pick.selected .number")).to_have_text("2")
+
+
 def test_the_header_says_when_jobs_were_last_fetched(page, home):
     expect(page.locator("#status")).to_have_text("No jobs fetched yet")
     with Store(home / "hirejutsu.db") as store:

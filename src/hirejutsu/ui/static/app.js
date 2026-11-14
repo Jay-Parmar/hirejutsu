@@ -1,7 +1,8 @@
 // The page shell: the seal and the navigation on the left, the screen it leads to, the status area, links to
-// other sites and Quit.
+// other sites, Quit and Ctrl+K to go anywhere.
 import { get, post } from "./api.js";
 import { enso, icon } from "./icons.js";
+import { palette } from "./palette.js";
 import { ask, empty, fill, h, status, toast } from "./parts.js";
 import { route, start, stop } from "./router.js";
 import * as companies from "./screens/companies.js";
@@ -47,6 +48,8 @@ for (const [path, , name, mark] of SCREENS.filter(([, , name]) => name)) {
 }
 document.getElementById("seal").append(enso(0.92, { size: 30 }));
 document.getElementById("quit").prepend(icon("quit"));
+palette([...SCREENS.filter(([, , name]) => name).map(([path, , name, mark]) => [path, name, mark]),
+  ["/setup", "Setup", "setup"]]);
 // The rings draw themselves once, as the app opens.
 setTimeout(() => document.documentElement.classList.remove("opening"), 1800);
 // The task as last seen, for Quit to name one that would stop with the app.

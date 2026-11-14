@@ -1966,3 +1966,63 @@ button.file:hover {
   overflow-wrap: anywhere;
 }
 
+/* Ctrl+K: a box near the top of the window to go to a screen or search the jobs. */
+
+dialog.palette {
+  width: min(36rem, calc(100vw - 32px));
+  margin-top: 14vh;
+  padding: 0;
+  overflow: hidden;
+}
+
+.palette .find {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.palette .find .icon {
+  color: var(--muted);
+}
+
+.palette .find input {
+  flex: 1;
+  min-height: 48px;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  font-size: var(--text-lg);
+}
+
+.palette .choices {
+  max-height: min(24rem, 60vh);
+  margin: 0;
+  padding: 6px;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.palette li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 12px;
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.palette li .icon {
+  color: var(--muted);
+}
+
+.palette li[aria-selected="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.palette li[aria-selected="true"] .icon {
+  color: var(--accent);
+}
