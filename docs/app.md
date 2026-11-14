@@ -1,0 +1,160 @@
+# The app
+
+How the hirejutsu app is put together, and how to add a screen or an API route to it.
+
+`hirejutsu ui` starts a web server on this computer and opens it in a window of its own: Microsoft
+Edge or Google Chrome in app mode, with a browser profile of its own in the `app-browser` folder of
+the data folder. The server is Python's standard library and the front end is plain HTML, CSS and
+JavaScript modules. Nothing is built, installed or loaded from the internet.
+
+## Where things are
+
+| File | What it holds |
+|---|---|
+| `src/hirejutsu/commands/ui.py` | the `ui` command: starts the server, opens the window, stops with it |
+| `src/hirejutsu/ui/server.py` | the server: the security rules, the page and its files, API requests |
+| `src/hirejutsu/ui/routes.py` | the route registry: `route`, the `Request` a handler gets, the errors |
+| `src/hirejutsu/ui/api/` | the API, a module for each screen: `today.py`, `jobs.py`, `shell.py` |
+| `src/hirejutsu/ui/window.py` | finds Edge or Chrome and opens the app window |
+| `src/hirejutsu/ui/static/index.html` | the page shell: header, navigation, content |
+| `src/hirejutsu/ui/static/app.js` | the list of screens, the navigation, the status area, Quit |
+| `src/hirejutsu/ui/static/router.js` | shows the screen for the address after the `#` |
+| `src/hirejutsu/ui/static/api.js` | `get` and `post`, which send the token and show errors |
+| `src/hirejutsu/ui/static/parts.js` | the pieces screens are built from |
+| `src/hirejutsu/ui/static/mark.js` | marking a job, the same from every screen |
+| `src/hirejutsu/ui/static/screens/` | a module for each screen: `today.js`, `job.js`, `jobs.js` |
+| `src/hirejutsu/ui/static/app.css` | the look |
+
+A request goes through `Handler.answer` in `server.py`: the checks below, then either an API route
+or a file of the front end. Each request gets an `App` of its own, with its own `Store`, as SQLite
+connections can't be shared between threads. The store is closed when the request is answered.
+
+## Add an API route
+
+Put the handler in a module in `src/hirejutsu/ui/api/`. Any module there is picked up, like the
+sources.
+
+```python
+"""Companies: the career pages hirejutsu reads."""
+
+from ...companies import load_companies
+from ..routes import ApiError, Request, route
+
+
+@route("GET", "/api/companies")
+def companies(request: Request) -> dict:
+    """The companies hirejutsu reads, for the Companies screen."""
+    found = load_companies(request.app.config)
+    return {"companies": [{"key": company.key, "name": company.name} for company in found]}
+
+
+@route("POST", "/api/companies/<key>/star")
+def star(request: Request) -> dict:
+    """Alert on every new matching job at a company."""
+    if not request.text("name").strip():
+        raise ApiError("Name the company")
+    ...
+    return {}
+```
+
+- A handler gets a `Request`: `request.app` is the `App` (with `config` and `store`),
+  `request.params` has the values in the path (`<int:id>` gives a number, `<key>` text),
+  `request.query` the query, `request.body` the JSON object sent, and `request.text(name)` a text
+  field of the body, or "" when it is missing.
+- Return plain data: dicts, lists, text and numbers. It is sent as JSON. Format dates and amounts
+  on the server, with the helpers the reports use, so every screen shows them the same way.
+- Build the data from the modules the commands use (`store`, `ranking`, `fit`, `followups`,
+  `report`), never from what a command prints. When the logic only exists in a command's printing
+  code, add a small data function next to the route.
+- For a mistake of the user raise `ApiError("what is wrong")`, or `NotFound` for something that is
+  not there. A `HirejutsuError` from the other modules is sent as its message. Anything else is
+  answered with "Something went wrong" and its trace goes to the console or log, never to the page.
+
+## The rules a route must follow
+
+The server only listens on 127.0.0.1 and checks every request before a route sees it:
+
+1. The Host header is `127.0.0.1:<port>` or `localhost:<port>`, against DNS rebinding.
+2. The request has the session cookie. The token in it is made at each start, comes once in the
+   address the window opens, and is then kept in an HttpOnly, SameSite=Strict cookie.
+3. A POST also has the token in its `X-Hirejutsu-Token` header and the app itself as its Origin.
+4. No answer has CORS headers, and the page loads only the app's own files.
+
+That keeps other sites out only if the routes do their part:
+
+- A GET only reads. Anything that changes the database, a file or the config, or that does
+  something on the PC like opening a link, is a POST. Watch for functions that write while they
+  read: `followups.make_todo` notes applications that got no reply, so `today.py` calls it in a way
+  that notes none.
+- Don't add another way in: no route that skips the checks, no CORS headers, no token in an answer.
+- Check what a request names before acting on it. `/api/open` opens only http and https links, as
+  the system would also run a program given its path. A route must not read or write a file whose
+  name comes from the request.
+- Everything from a job post is text someone else wrote: titles, descriptions, links, reasons.
+  Send it as it is and let the front end add it as text, which `h` in `parts.js` always does.
+- Keep errors short and free of traces.
+
+## Add a screen
+
+1. Write `src/hirejutsu/ui/static/screens/<name>.js`. It exports `show`, which fills `root`:
+
+```js
+// Companies: the career pages hirejutsu reads.
+import { get } from "../api.js";
+import { empty, fill, head, table } from "../parts.js";
+
+const COLUMNS = [
+  ["Company", (company) => company.name],
+  ["Key", (company) => company.key],
+];
+
+export async function show(root) {
+  const data = await get("/api/companies");
+  const list = data.companies.length ? table(COLUMNS, data.companies) : empty("No companies yet");
+  fill(root, head("Companies", `${data.companies.length} companies`), list);
+}
+```
+
+2. Add it to `SCREENS` in `app.js`: `["/companies", companies, "Companies"]`. The third part is its
+   name in the navigation. Leave it out for a screen that is reached from another one, like
+   `["/jobs/:id", job]`, whose `show` gets `{ params: { id }, query }`.
+3. Add its styles at the end of `app.css`, under a comment with its name.
+
+What to know when writing one:
+
+- `parts.js` has the pieces: `h` for elements, `fill`, `head`, `card`, `table`, `badge`, `button`,
+  `empty`, `toast`, `ask` for a question in a dialog, `keys`, `linkify` and `outside` for links to
+  other sites, and `status` for the header. Use them before writing new ones.
+- `get` and `post` from `api.js` return the JSON answered. A request that fails shows why in a
+  toast and throws. The router then says the screen did not load, so a screen needs no error
+  handling of its own. Pass `{ quiet: true }` to show the error yourself, as `job.js` does in its
+  Score and Fit cards.
+- For keys, return `keys({ j: next, k: previous })` from `show`. The router calls what `show`
+  returns when the screen is left, so return a function that also undoes anything else you set up.
+- Never use `alert`, `confirm` or `prompt`. Results go in a `toast`, questions in `ask`.
+- A link to another site is made with `outside` or `linkify`. It opens in the user's own browser,
+  where they are signed in to job sites, not in the app window.
+- Keep what the screen needs to come back to in the address, as `jobs.js` keeps its filter and
+  search, so Back shows the same thing.
+- Text is short and plain, like the README.
+
+## The look
+
+Calm and practical: system fonts, neutral colours and one accent, no decoration. `app.css` starts
+with the variables to use: `--bg`, `--panel`, `--ink`, `--muted`, `--line`, `--soft`, `--accent`,
+`--accent-soft` and `--danger` for colours, each with a dark value that follows the system, and
+`--text-xs` to `--text-xl` for sizes. Spacing is in steps of 4px. A filled `primary` button is for
+the one main action of a screen or dialog. Every screen has to work from a full screen down to a
+narrow window, and with the keyboard alone.
+
+## Tests
+
+- `tests/uiclient.py` has `AppClient`: a running server on a test data folder and requests to it
+  with the headers the app window sends. `client.get(path)` and `client.post(path, body)` return
+  the JSON, and `client.send(method, path, body, Cookie=None)` sends a request with a header changed
+  or left out, for the security tests.
+- Test a route like `tests/test_ui_jobs.py` does, and a screen like `tests/test_ui_browser.py`:
+  in headless Microsoft Edge through Playwright, skipped where either is missing. Its `page`
+  fixture fails a test when the page logs an error, and no test opens a real browser window.
+- `tests/test_ui_static.py` checks the front end rules: every file it names exists, nothing comes
+  from the internet, no browser dialogs and no long dashes.

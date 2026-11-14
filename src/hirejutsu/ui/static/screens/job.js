@@ -1,0 +1,154 @@
+// Job: one job in full, with what show, explain and fit print about it, and what you do with it.
+import { get, post } from "../api.js";
+import { setStatus } from "../mark.js";
+import { badge, button, card, fill, h, head, linkify, table, toast } from "../parts.js";
+
+export async function show(root, { params }) {
+  const score = card("Score", note("Scoring the job..."));
+  const fit = card("Fit", note("Reading your resume..."));
+  // Shows the job, at first and again after each change to it. The score and fit stay as they are, as a
+  // status or a note changes neither.
+  const load = async () => {
+    const job = await get(`/api/jobs/${params.id}`);
+    fill(
+      root,
+      h("p", { class: "back" }, h("a", { href: "#/today", onClick: goBack }, "Back")),
+      head(job.title, job.company, badge(job.status)),
+      actions(job, load),
+      h("div", { class: "columns" }, details(job), timeline(job, load), score, fit, description(job)),
+    );
+  };
+  await load();
+  showMatch(params.id, score, fit);
+}
+
+// Open the job on its site, and give it any status.
+function actions(job, load) {
+  const options = job.statuses.map((status) => h("option", { selected: status === job.status }, status));
+  const choice = h("select", {}, options);
+  const set = async () => {
+    if (choice.value === job.status || !(await setStatus(job, choice.value, "this job"))) return;
+    await load();
+    toast(`Marked as ${choice.value}`);
+  };
+  return h(
+    "div",
+    { class: "actions" },
+    // A job whose link is not a web link has "#" for it and nothing to open.
+    button("Open", () => open(job), { kind: "primary", disabled: job.url === "#" }),
+    h("label", {}, "Status", choice),
+    button("Set status", set),
+  );
+}
+
+// Show the job on its site in your own browser, to read it and apply there.
+async function open(job) {
+  await post("/api/open", { url: job.url });
+  toast("Opened in your browser");
+}
+
+// Back is the screen you came from. A window that opened on the job has none, so there it is Today.
+function goBack(event) {
+  if (window.history.length > 1) {
+    event.preventDefault();
+    window.history.back();
+  }
+}
+
+function details(job) {
+  const facts = job.facts.flatMap(([label, value]) => [h("dt", {}, label), h("dd", {}, linkify(value))]);
+  return card("Details", h("dl", { class: "details" }, facts));
+}
+
+// Each change of status and each note, oldest first, and a box to add a note.
+function timeline(job, load) {
+  const entries = job.history.map((entry) => {
+    return h(
+      "li",
+      {},
+      h("time", {}, entry.at),
+      entry.status && badge(entry.status),
+      entry.note && h("span", { class: "note" }, entry.note),
+    );
+  });
+  const list = entries.length ? h("ol", { class: "history" }, entries) : note("Nothing yet.");
+  return card("History and notes", list, noteForm(job, load));
+}
+
+function noteForm(job, load) {
+  const box = h("textarea", { rows: "2", "aria-label": "Note", placeholder: "Write a note" });
+  const add = async (event) => {
+    event.preventDefault();
+    await post(`/api/jobs/${job.id}/notes`, { text: box.value });
+    await load();
+    toast("Note added");
+  };
+  return h("form", { class: "note-form", onSubmit: add }, box, h("button", { type: "submit" }, "Add note"));
+}
+
+function description(job) {
+  const text = job.description ? linkify(job.description) : "No description saved.";
+  return h("div", { class: "wide" }, card("Description", h("div", { class: "description" }, text)));
+}
+
+// Fill the Score and Fit cards. Scoring a job against your resume takes a moment, so the rest shows first.
+async function showMatch(id, score, fit) {
+  let match;
+  try {
+    match = await get(`/api/jobs/${id}/match`, { quiet: true });
+  } catch (error) {
+    // Without a resume, for one, there is nothing to score with. Both cards say why.
+    put(score, note(error.message));
+    put(fit, note(error.message));
+    return;
+  }
+  put(score, scoreParts(match));
+  put(fit, fitParts(match));
+}
+
+// Put new content in a card, under its title.
+function put(part, content) {
+  fill(part, part.firstElementChild, content);
+}
+
+// A line in a card that stands in for content: that it is on its way, or why there is none.
+function note(text) {
+  return h("p", { class: "none" }, text);
+}
+
+// What explain prints: the score, the parts it is made of with their weights, the filters and the reasons.
+function scoreParts(match) {
+  const columns = [
+    ["Part", (part) => part.name],
+    ["Score", (part) => part.score.toFixed(2), "number"],
+    ["Weight", (part) => part.weight.toFixed(2), "number"],
+  ];
+  const checks = match.checks.map(({ name, problem }) => {
+    return problem ? h("li", { class: "failed" }, `${name}: failed, ${problem}`) : h("li", {}, `${name}: passed`);
+  });
+  return [
+    h("p", { class: "total" }, match.score.toFixed(2)),
+    table(columns, match.parts),
+    h("h3", {}, "Filters"),
+    h("ul", { class: "checks" }, checks),
+    match.reasons.length && h("h3", {}, "Reasons"),
+    match.reasons.length && h("ul", { class: "reasons" }, match.reasons.map((reason) => h("li", {}, linkify(reason)))),
+  ];
+}
+
+// What fit prints: the job's skills your resume shows, each with the line that shows it, and the ones it doesn't.
+function fitParts(match) {
+  const shown = match.shown.map(({ skill, line }) => h("li", {}, h("strong", {}, skill), `: ${line}`));
+  const missing = match.missing.map(({ skill, part }) => h("li", {}, part ? `${skill} (${part})` : skill));
+  const none = shown.length ? "Your resume shows every skill the job names." : "No skills found in the job.";
+  return [
+    h("p", {}, match.resume),
+    shown.length && h("h3", {}, "Skills your resume shows"),
+    shown.length && h("ul", { class: "shown" }, shown),
+    missing.length && h("h3", {}, "The job asks for these and your resume doesn't show them"),
+    missing.length && h("ul", { class: "missing" }, missing),
+    !missing.length && h("p", {}, none),
+    h("p", {}, match.years),
+    h("p", {}, match.title),
+  ];
+}

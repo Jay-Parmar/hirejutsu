@@ -35,7 +35,7 @@ SHARED_SITES = {
     "teamtailor.com", "remoteok.com", "remotive.com", "weworkremotely.com", "himalayas.app", "jobicy.com",
     "workingnomads.com", "4dayweek.io", "arbeitnow.com", "ycombinator.com", "linkedin.com", "indeed.com",
     "naukri.com", "glassdoor.com", "ziprecruiter.com", "darwinbox.in", "darwinbox.com", "keka.com",
-    "zohorecruit.in", "zohorecruit.com",
+    "zohorecruit.in", "zohorecruit.com", "oraclecloud.com",
 }
 LEGAL_WORDS = {"inc", "llc", "ltd", "limited", "corp", "gmbh", "pvt", "private"}
 # Pages of the company's site that are read for hiring addresses: the home page, careers, jobs and contact.

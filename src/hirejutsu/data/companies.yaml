@@ -1,6 +1,6 @@
 # Built-in companies for the career page sources, by ATS and board name.
-# Every board was live with at least one open job on 2026-11-12, except 25 Workable boards
-# last checked on 2026-10-17.
+# Every board was live with at least one open job on 2026-11-12, the Oracle boards on 2026-11-13,
+# except 25 Workable boards last checked on 2026-10-17.
 # Add or remove companies in companies.yaml in your data folder, not here.
 
 greenhouse:
@@ -707,3 +707,38 @@ keka:
 zohorecruit:
   stage.zohorecruit.in: STAGE
   careers.zohorecruit.in: Zoho
+oracle:
+  ebwg.fa.us2.oraclecloud.com/CX: ACI Worldwide
+  fa-extu-saasfaprod1.fa.ocs.oraclecloud.com/CX_1: Akamai
+  egug.fa.us2.oraclecloud.com/CX_1: American Express
+  eofe.fa.us2.oraclecloud.com/BNY-Careers: BNY
+  iaagiz.fa.ocs.oraclecloud.com/bristlecone-careers: Bristlecone
+  fa-ewgu-saasfaprod1.fa.ocs.oraclecloud.com/CX_2001: Chubb
+  ialmme.fa.ocs.oraclecloud.com/ciklum-career: Ciklum
+  fa-euxc-saasfaprod1.fa.ocs.oraclecloud.com/CX_1: Citco
+  fa-espx-saasfaprod1.fa.ocs.oraclecloud.com/CX_1: Cummins
+  fa-ewdg-saasfaprod1.fa.ocs.oraclecloud.com/CynclyJobs: Cyncly
+  enterpriseplatform.dell.com/careers: Dell Technologies
+  ebxr.fa.us2.oraclecloud.com/CX_1: DTCC
+  hdjq.fa.us2.oraclecloud.com/CX_1: Emerson
+  fa-ewjt-saasfaprod1.fa.ocs.oraclecloud.com/CX_2: EXL
+  efds.fa.em5.oraclecloud.com/CX_1: Ford
+  ejta.fa.us6.oraclecloud.com/CX_2001: Fortive
+  egmn.fa.us2.oraclecloud.com/CX_1: Harmonic
+  fa-etqo-saasfaprod1.fa.ocs.oraclecloud.com/CX_1: Hexaware
+  ibqbjb.fa.ocs.oraclecloud.com/Honeywell: Honeywell
+  icfcjb.fa.ocs.oraclecloud.com/Aerospace: Honeywell Aerospace
+  iaaviz.fa.ocs.oraclecloud.com/Jobs-at-Icertis: Icertis
+  hdid.fa.us2.oraclecloud.com/CX_1: Jefferies
+  jpmc.fa.oraclecloud.com/CX_1001: JPMorgan Chase
+  ejgk.fa.em2.oraclecloud.com/CX_3: KPMG India
+  fa-evmr-saasfaprod1.fa.ocs.oraclecloud.com/CX_1: Nokia
+  eeho.fa.us2.oraclecloud.com/jobsearch: Oracle
+  fa-etqd-saasfaprod1.fa.ocs.oraclecloud.com/CX_1: Perficient
+  fa-ertb-saasfaprod1.fa.ocs.oraclecloud.com/CX_2001: Photon
+  edbz.fa.us2.oraclecloud.com/CX: Texas Instruments
+  fa-etgw-saasfaprod1.fa.ocs.oraclecloud.com/CX_1: TriNet
+  fa-ewmy-saasfaprod1.fa.ocs.oraclecloud.com/CX_1: Verisk
+  egup.fa.us2.oraclecloud.com/CX: Vertiv
+  ehac.fa.us6.oraclecloud.com/CX_1: Williams-Sonoma
+  fa-etvl-saasfaprod1.fa.ocs.oraclecloud.com/CX_1: Zensar

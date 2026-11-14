@@ -50,8 +50,8 @@ search:
 # to see them all. Uncomment a line to use it.
 sources:
   # Company career pages have one source per ATS: greenhouse, lever, ashby, smartrecruiters,
-  # recruitee, workable, workday, personio, breezy, bamboohr, teamtailor, darwinbox, keka and
-  # zohorecruit.
+  # recruitee, workable, workday, personio, breezy, bamboohr, teamtailor, darwinbox, keka,
+  # zohorecruit and oracle.
   # They all take these settings, shown here with their defaults:
   # greenhouse:
   #   enabled: true
@@ -60,8 +60,8 @@ sources:
   #   # Keep only jobs whose title has a word from your keywords, so "Backend Engineer"
   #   # also keeps "Engineering Manager". Without keywords every job is kept.
   #   title_filter: true
-  #   # Greenhouse, SmartRecruiters, Workday and BambooHR need one more request per job
-  #   # for its description. This caps them per fetch, newest jobs first, and the rest
+  #   # Greenhouse, SmartRecruiters, Workday, BambooHR and Oracle need one more request per
+  #   # job for its description. This caps them per fetch, newest jobs first, and the rest
   #   # get theirs on the next fetch.
   #   max_details: 300
   # workday:
@@ -216,6 +216,11 @@ direct:
   # companies directly.
   add_companies: true
 
+# The app, opened with "hirejutsu ui": your picks and jobs in a window of their own.
+ui:
+  # The port the app listens on, on this computer only. When it is taken, the next free one is used.
+  port: 8765
+
 # Send the daily picks to you. Nothing is sent until you set enabled: true on a channel.
 # Passwords, tokens and webhook URLs are read from the environment variables named by *_env.
 notify:
@@ -258,7 +263,7 @@ notify:
 alerts:
   # Sources a watch reads. Remotive and the big job boards are never read.
   sources: [greenhouse, lever, ashby, smartrecruiters, recruitee, workable, workday, personio, breezy,
-            bamboohr, teamtailor, darwinbox, keka, zohorecruit]
+            bamboohr, teamtailor, darwinbox, keka, zohorecruit, oracle]
   # Alert on new jobs that score at least this, from 0 to 1. Empty means a job has to score
   # as well as the day's ranking.top-th best job, so it would make your daily picks.
   min_score:
@@ -269,7 +274,7 @@ alerts:
 outreach:
   # Sources whose picks get an email. Job boards are left out, their listings rarely say who to write to.
   sources: [greenhouse, lever, ashby, smartrecruiters, recruitee, workable, workday, personio, breezy,
-            bamboohr, teamtailor, darwinbox, keka, zohorecruit, hackernews]
+            bamboohr, teamtailor, darwinbox, keka, zohorecruit, oracle, hackernews]
   # One line about you for every email, like "Last year I cut our API response times in half."
   pitch: ""
   # Search for recruiters with a web search API: tavily, or empty for no search.

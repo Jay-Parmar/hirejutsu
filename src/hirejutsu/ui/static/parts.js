@@ -1,0 +1,153 @@
+// The pieces screens are built from.
+
+// An element with attributes and children, like h("a", { href: "#/jobs" }, "Jobs"). An attribute that is null
+// or false is left out, onClick and the like listen for events, and text is added as text, never as HTML.
+export function h(tag, attributes = {}, ...children) {
+  const element = document.createElement(tag);
+  for (const [name, value] of Object.entries(attributes)) {
+    if (value === null || value === undefined || value === false) continue;
+    if (name.startsWith("on")) element.addEventListener(name.slice(2).toLowerCase(), value);
+    else element.setAttribute(name, value === true ? "" : value);
+  }
+  element.append(...shown(children));
+  return element;
+}
+
+// Puts new children in an element in place of what it holds.
+export function fill(element, ...children) {
+  element.replaceChildren(...shown(children));
+  return element;
+}
+
+// The children worth adding: lists are flattened, and null, false and "" are left out.
+function shown(children) {
+  return children.flat().filter((child) => child !== null && child !== undefined && child !== false && child !== "");
+}
+
+// A button that calls onClick. kind "primary" is for the main action, pressed is true or false for a button
+// that shows a choice, and disabled greys it out.
+export function button(label, onClick, { kind = null, pressed = null, disabled = false } = {}) {
+  const state = pressed === null ? null : String(pressed);
+  return h("button", { type: "button", class: kind, "aria-pressed": state, disabled, onClick }, label);
+}
+
+// The top of a screen: its name, and a few short facts on the right. A fact is text or an element, like a badge.
+export function head(title, ...facts) {
+  const parts = shown(facts).map((fact) => (typeof fact === "string" ? h("span", {}, fact) : fact));
+  return h("div", { class: "head" }, h("h1", {}, title), h("p", { class: "sub" }, parts));
+}
+
+// A titled box for one part of a screen.
+export function card(title, ...children) {
+  return h("section", { class: "card" }, h("h2", {}, title), children);
+}
+
+// A table. Each column is [title, cell], where cell(row) gives the text or element of a cell. A third part
+// says what the column holds: "number" lines it up on the right, and "short" keeps it on one line, like a date.
+export function table(columns, rows) {
+  const titles = columns.map(([title, , kind]) => h("th", { class: kind, scope: "col" }, title));
+  const lines = rows.map((row) => h("tr", {}, columns.map(([, cell, kind]) => h("td", { class: kind }, cell(row)))));
+  return h("div", { class: "table" }, h("table", {}, h("thead", {}, h("tr", {}, titles)), h("tbody", {}, lines)));
+}
+
+// A small label for the status of a job.
+export function badge(status) {
+  return h("span", { class: `badge ${status}` }, status);
+}
+
+// A link to another site. A click opens it in your own browser, not in the app window, as app.js arranges.
+export function outside(address, label) {
+  return h("a", { href: address, "data-outside": true }, label);
+}
+
+const ADDRESS = /https?:\/\/[^\s"'<>()[\]]+/gi;
+
+// Text as a list of its parts, with each web address in it as a link, like the reasons in the HTML report.
+export function linkify(text) {
+  const parts = [];
+  let end = 0;
+  for (const found of text.matchAll(ADDRESS)) {
+    // A full stop or comma right after an address ends the sentence, not the address.
+    const address = found[0].replace(/[.,;:!?]+$/, "");
+    parts.push(text.slice(end, found.index), outside(address, address));
+    end = found.index + address.length;
+  }
+  return [...parts, text.slice(end)];
+}
+
+// What a screen shows when it has nothing to list: a title and lines under it. A line can be an element.
+export function empty(title, ...lines) {
+  return h(
+    "div",
+    { class: "empty" },
+    h("h2", {}, title),
+    lines.map((line) => (typeof line === "string" ? h("p", {}, line) : line)),
+  );
+}
+
+// Asks before something is done, in a dialog of the app's own. It gives true, or false when you cancel.
+// With field, the label of a box to type in, it gives the text typed, or null when you cancel.
+export function ask({ title, text = "", confirm = "OK", field = "" }) {
+  const box = field && h("input", { type: "text", autocomplete: "off" });
+  const buttons = h(
+    "div",
+    { class: "buttons" },
+    button("Cancel", () => dialog.close("")),
+    h("button", { type: "submit", class: "primary" }, confirm),
+  );
+  const form = h("form", {}, h("h2", {}, title), text && h("p", {}, text), box && h("label", {}, field, box), buttons);
+  const dialog = h("dialog", { "aria-label": title }, form);
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    dialog.close("yes");
+  });
+  document.body.append(dialog);
+  dialog.showModal();
+  return new Promise((resolve) => {
+    // Escape closes the dialog too, with nothing chosen.
+    dialog.addEventListener("close", () => {
+      const yes = dialog.returnValue === "yes";
+      dialog.remove();
+      if (box) resolve(yes ? box.value.trim() : null);
+      else resolve(yes);
+    });
+  });
+}
+
+// A short message at the bottom of the window that goes away by itself. undo, a function, adds an Undo
+// button that calls it.
+export function toast(message, { error = false, undo = null } = {}) {
+  const kind = error ? { class: "toast error", role: "alert" } : { class: "toast" };
+  const item = h("div", kind, h("span", {}, message));
+  if (undo) {
+    const act = () => {
+      item.remove();
+      undo();
+    };
+    item.append(button("Undo", act));
+  }
+  document.getElementById("toasts").append(item);
+  setTimeout(() => item.remove(), error ? 8000 : 5000);
+}
+
+// Calls the handler of each key pressed, like keys({ j: next, k: previous }), unless you are typing in a box,
+// a dialog is open or Ctrl, Alt or the Windows key is held. It gives a function that stops listening, for a
+// screen to return from show.
+export function keys(handlers) {
+  const listen = (event) => {
+    const handler = handlers[event.key];
+    if (!handler || event.ctrlKey || event.altKey || event.metaKey) return;
+    if (document.querySelector("dialog[open]") || event.target.closest("input, select, textarea")) return;
+    // Enter on a link or a button is for that link or button.
+    if (event.key === "Enter" && event.target.closest("a, button")) return;
+    event.preventDefault();
+    handler();
+  };
+  document.addEventListener("keydown", listen);
+  return () => document.removeEventListener("keydown", listen);
+}
+
+// Shows text in the status area of the header.
+export function status(text) {
+  document.getElementById("status").textContent = text;
+}

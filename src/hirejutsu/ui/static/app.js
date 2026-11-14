@@ -1,0 +1,69 @@
+// The page shell: the navigation on the left, the screen it leads to, the status area, links to other sites
+// and Quit.
+import { get, post } from "./api.js";
+import { ask, empty, fill, h, status, toast } from "./parts.js";
+import { route, start, stop } from "./router.js";
+import * as job from "./screens/job.js";
+import * as jobs from "./screens/jobs.js";
+import * as today from "./screens/today.js";
+
+// Each screen: its path, the module that shows it and, for a screen in the navigation, its name there.
+const SCREENS = [
+  ["/today", today, "Today"],
+  ["/jobs", jobs, "Jobs"],
+  ["/jobs/:id", job],
+];
+
+const links = SCREENS.filter(([, , name]) => name).map(([path, , name]) => h("a", { href: `#${path}` }, name));
+document.getElementById("nav").prepend(...links);
+
+for (const [path, screen] of SCREENS) route(path, screen.show);
+start(document.getElementById("content"), SCREENS[0][0], markCurrent);
+
+document.addEventListener("click", openOutside);
+// A click with the middle button, which would open a tab in the app window's own browser.
+document.addEventListener("auxclick", openOutside);
+
+showFetched();
+window.addEventListener("focus", showFetched);
+document.getElementById("quit").addEventListener("click", quit);
+
+// A request that failed has said so in a toast. Other errors nothing catches still reach the console.
+window.addEventListener("unhandledrejection", (event) => {
+  if (event.reason && event.reason.shown) event.preventDefault();
+});
+
+// Mark the link of the screen that shows, or of the screen it belongs to: Jobs for one job.
+function markCurrent(path) {
+  for (const link of links) {
+    const screen = link.getAttribute("href").slice(1);
+    if (path === screen || path.startsWith(`${screen}/`)) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  }
+}
+
+// Say in the status area when jobs were last fetched, now and each time you come back to the window.
+// When the app is not running, api.js says that there instead.
+function showFetched() {
+  get("/api/status", { quiet: true }).then((data) => status(data.fetched), () => {});
+}
+
+// Stop the app, once you are sure. What is left of the page is a note that it stopped, as nothing on it can
+// work without the app. A window that was only ever on its first screen closes by itself.
+async function quit() {
+  const sure = await ask({ title: "Quit hirejutsu?", text: "The app stops until you open it again.", confirm: "Quit" });
+  if (!sure) return;
+  await post("/api/quit");
+  stop();
+  window.removeEventListener("focus", showFetched);
+  fill(document.body, empty("hirejutsu has stopped", "You can close this window."));
+  window.close();
+}
+
+// Open a link to another site in your own browser, where you are signed in to the job sites.
+function openOutside(event) {
+  const link = event.target.closest("a[data-outside]");
+  if (!link) return;
+  event.preventDefault();
+  post("/api/open", { url: link.href }).then(() => toast("Opened in your browser"));
+}

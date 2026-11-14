@@ -32,7 +32,7 @@ version = { attr = "hirejutsu.__version__" }
 where = ["src"]
 
 [tool.setuptools.package-data]
-hirejutsu = ["data/*"]
+hirejutsu = ["data/*", "ui/static/*", "ui/static/screens/*"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]
