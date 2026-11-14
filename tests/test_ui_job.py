@@ -1,0 +1,228 @@
+"""What the Job screen gets: everything about one job, how it scores, how your resume fits it, and changes to it."""
+
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from hirejutsu.models import Job
+from hirejutsu.store import Store
+from uiclient import AppClient
+
+NOW = datetime.now(timezone.utc)
+DESCRIPTION = """We build payments on AWS.
+
+Requirements:
+- 4+ years with Python and Django
+- Kubernetes
+
+Nice to have:
+- Go
+
+Apply at https://acme.example/careers."""
+CONFIG = "resume: resume.txt\nprofile:\n  titles: [Backend Engineer]\n  years: 5\n  locations: [remote]\n"
+
+
+@pytest.fixture
+def home(tmp_path):
+    jobs = [
+        Job("lever", "1", "Backend Engineer", "Acme", "https://jobs.lever.co/acme/1", location="Pune", remote=True,
+            description=DESCRIPTION, posted_at=NOW - timedelta(days=3), salary_min=1800000, salary_max=2500000,
+            salary_currency="INR", salary_period="year", employment_type="Full-time", department="Payments"),
+        Job("remoteok", "2", "Data Engineer", "Globex", "javascript:alert(1)"),
+    ]
+    with Store(tmp_path / "hirejutsu.db") as store:
+        store.upsert_jobs(jobs, NOW - timedelta(days=1))
+        store.set_status(1, "applied", at=NOW - timedelta(hours=2))
+        store.add_note(1, "Recruiter called back", at=NOW - timedelta(hours=1))
+    return tmp_path
+
+
+@pytest.fixture
+def client(home):
+    with AppClient(home) as client:
+        yield client
+
+
+def local(at: datetime, fmt: str = "%Y-%m-%d") -> str:
+    return at.astimezone().strftime(fmt)
+
+
+def test_a_job_has_what_show_prints(client):
+    data = client.get("/api/jobs/1")
+    assert {key: data[key] for key in ("id", "title", "company", "url", "status", "since")} == {
+        "id": 1, "title": "Backend Engineer", "company": "Acme", "url": "https://jobs.lever.co/acme/1",
+        "status": "applied", "since": local(NOW - timedelta(hours=2)),
+    }
+    assert data["facts"] == [
+        ["ID", "1"],
+        ["Status", f"applied since {local(NOW - timedelta(hours=2))}"],
+        ["Location", "Pune"],
+        ["Remote", "yes"],
+        ["Salary", "INR 18,00,000 - 25,00,000 / year"],
+        ["Type", "Full-time"],
+        ["Department", "Payments"],
+        ["Posted", local(NOW - timedelta(days=3))],
+        ["First seen", local(NOW - timedelta(days=1))],
+        ["Last seen", local(NOW - timedelta(days=1))],
+        ["Source", "Lever career pages"],
+        ["Link", "https://jobs.lever.co/acme/1"],
+    ]
+    assert data["description"] == DESCRIPTION
+    assert data["statuses"] == ["new", "saved", "applied", "interview", "offer", "rejected", "skipped"]
+
+
+def test_a_job_has_its_history_and_notes_oldest_first(client):
+    assert client.get("/api/jobs/1")["history"] == [
+        {"at": local(NOW - timedelta(hours=2), "%Y-%m-%d %H:%M"), "status": "applied", "note": ""},
+        {"at": local(NOW - timedelta(hours=1), "%Y-%m-%d %H:%M"), "status": "", "note": "Recruiter called back"},
+    ]
+
+
+def test_a_job_leaves_out_what_is_not_known(client):
+    data = client.get("/api/jobs/2")
+    assert [label for label, value in data["facts"]] == ["ID", "Status", "First seen", "Last seen", "Source", "Link"]
+    assert (data["url"], data["history"], data["since"]) == ("#", [], "")
+
+
+def test_a_job_names_the_form_fill_fills_for_it(client):
+    assert client.get("/api/jobs/1")["form"] == "Lever"
+    assert client.get("/api/jobs/2")["form"] == ""
+
+
+def test_the_form_is_the_one_on_the_link_fill_opens(home):
+    (home / "companies.yaml").write_text("greenhouse:\n  acme: Acme\n", encoding="utf-8")
+    workday = "https://acme.wd5.myworkdayjobs.com/External/job/Pune/Engineer_R1"
+    jobs = [
+        Job("greenhouse", "4012345", "Backend Engineer", "Acme", "https://www.acme.com/careers/4012345"),
+        Job("greenhouse", "77", "Backend Engineer", "Hooli", "https://www.hooli.example/careers/77"),
+        Job("workday", "acme:R1", "Engineer", "Acme", workday),
+        Job("ashby", "a1", "Engineer", "Acme", "https://jobs.ashbyhq.com/acme/a1"),
+        Job("linkedin", "55", "Engineer", "Globex", "https://www.linkedin.com/jobs/view/55"),
+        Job("remoteok", "56", "Engineer", "Initech", "file:///C:/careers.html?gh_jid=56"),
+    ]
+    with Store(home / "hirejutsu.db") as store:
+        store.upsert_jobs(jobs, NOW)
+    with AppClient(home) as client:
+        forms = [client.get(f"/api/jobs/{number}")["form"] for number in range(3, 9)]
+    assert forms == ["Greenhouse", "", "Workday", "Ashby", "", ""]
+
+
+def test_a_companies_file_that_cannot_be_read_still_leaves_the_jobs_own_link(home):
+    (home / "companies.yaml").write_text("greenhouse: [\n", encoding="utf-8")
+    jobs = [
+        Job("greenhouse", "4012345", "Backend Engineer", "Acme", "https://www.acme.com/careers/4012345"),
+        Job("greenhouse", "4012346", "Backend Engineer", "Acme", "https://www.acme.com/careers?gh_jid=4012346"),
+    ]
+    with Store(home / "hirejutsu.db") as store:
+        store.upsert_jobs(jobs, NOW)
+    with AppClient(home) as client:
+        assert [client.get(f"/api/jobs/{number}")["form"] for number in (3, 4)] == ["", "Greenhouse"]
+
+
+def test_an_unknown_job_is_not_found(client):
+    for path in ("/api/jobs/99", "/api/jobs/99/match"):
+        response = client.send("GET", path)
+        assert (response.status, response.json) == (404, {"error": "No job with id 99"})
+
+
+@pytest.fixture
+def scored(home):
+    (home / "resume.txt").write_text("Asha Rao\nBackend Engineer\n- Built Django services in Python\n",
+                                     encoding="utf-8")
+    (home / "config.yaml").write_text(CONFIG, encoding="utf-8")
+    with AppClient(home) as client:
+        yield client
+
+
+def test_a_job_has_how_it_scores_as_explain_shows_it(scored):
+    data = scored.get("/api/jobs/1/match")
+    assert 0 < data["score"] <= 1
+    assert [(part["name"], part["weight"]) for part in data["parts"]] == [
+        ("skills", 0.35), ("text", 0.2), ("title", 0.2), ("seniority", 0.1), ("freshness", 0.1), ("location", 0.05),
+    ]
+    assert data["parts"][0]["score"] == pytest.approx(1.0)
+    assert {"name": "years_asked", "problem": ""} in data["checks"]
+    assert data["checks"][-1] == {"name": "shortlist", "problem": ""}
+    assert "Title close to Backend Engineer" in data["reasons"]
+
+
+def test_a_job_says_which_filters_it_fails(home):
+    (home / "resume.txt").write_text("Python developer", encoding="utf-8")
+    (home / "config.yaml").write_text(CONFIG + "ranking:\n  exclude_title_words: [backend]\n", encoding="utf-8")
+    with AppClient(home) as client:
+        checks = client.get("/api/jobs/1/match")["checks"]
+    assert {"name": "exclude_title_words", "problem": "title has backend"} in checks
+
+
+def test_a_job_has_how_your_resume_fits_it_as_fit_shows_it(scored):
+    data = scored.get("/api/jobs/1/match")
+    assert data["resume"].startswith("Resume: resume.txt, fit 0.")
+    assert data["shown"][:2] == [
+        {"skill": "Python", "line": "Built Django services in Python"},
+        {"skill": "Django", "line": "Built Django services in Python"},
+    ]
+    assert data["missing"] == [
+        {"skill": "Kubernetes", "part": "required"},
+        {"skill": "AWS", "part": ""},
+        {"skill": "Go", "part": "nice to have"},
+    ]
+    assert data["years"] == "Years: the job asks 4+, you have 5"
+    assert data["title"] == "Title: close to your target titles (Backend Engineer)"
+
+
+def history(home, job_id: int) -> list[tuple[str | None, str]]:
+    with Store(home / "hirejutsu.db") as store:
+        return [(status, note) for status, _, note in store.history(job_id)]
+
+
+def test_a_status_change_is_saved(home, client):
+    assert client.post("/api/jobs/2/status", {"status": "saved"}) == {"id": 2, "status": "saved"}
+    assert client.post("/api/jobs/2/status", {"status": "applied"}) == {"id": 2, "status": "applied"}
+    assert history(home, 2) == [("saved", ""), ("applied", "")]
+
+
+def test_a_skip_keeps_its_reason_as_a_note_as_skip_reason_does(home, client):
+    client.post("/api/jobs/2/status", {"status": "skipped", "reason": "  too senior "})
+    assert history(home, 2) == [("skipped", ""), (None, "Skipped: too senior")]
+
+
+def test_a_skip_without_a_reason_has_no_note(home, client):
+    client.post("/api/jobs/2/status", {"status": "skipped", "reason": " "})
+    client.post("/api/jobs/2/status", {"status": "applied", "reason": "only skips have reasons"})
+    assert history(home, 2) == [("skipped", ""), ("applied", "")]
+
+
+def test_an_unknown_status_is_refused(home, client):
+    response = client.send("POST", "/api/jobs/2/status", {"status": "hired"})
+    assert (response.status, response.json["error"]) == (400, "Unknown status 'hired'. Use one of: new, saved, "
+                                                              "applied, interview, offer, rejected, skipped")
+    assert client.send("POST", "/api/jobs/99/status", {"status": "saved"}).status == 404
+    assert history(home, 2) == []
+
+
+def test_a_status_change_needs_the_app(home, client):
+    response = client.send("POST", "/api/jobs/2/status", {"status": "applied"}, X_Hirejutsu_Token=None)
+    assert response.status == 403
+    assert history(home, 2) == []
+
+
+def test_a_note_is_added_without_changing_the_status(home, client):
+    assert client.post("/api/jobs/2/notes", {"text": " call on Tuesday \n"}) == {"id": 2}
+    assert history(home, 2) == [(None, "call on Tuesday")]
+    with Store(home / "hirejutsu.db") as store:
+        assert (store.get_job(2).status, store.get_job(2).note) == ("new", "call on Tuesday")
+
+
+def test_a_note_needs_some_text(home, client):
+    for body, error in (({"text": "  "}, "Write the note first"), ({}, "Write the note first"),
+                        ({"text": 5}, "text must be text")):
+        response = client.send("POST", "/api/jobs/2/notes", body)
+        assert (response.status, response.json) == (400, {"error": error})
+    assert client.send("POST", "/api/jobs/99/notes", {"text": "hello"}).status == 404
+    assert history(home, 2) == []
+
+
+def test_a_job_is_not_scored_without_a_resume(client):
+    response = client.send("GET", "/api/jobs/1/match")
+    assert response.status == 400
+    assert response.json["error"].startswith("Resume not found at ")

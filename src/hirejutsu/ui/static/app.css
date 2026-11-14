@@ -1,0 +1,2053 @@
+/* The app's look: a calm place to work through the day's jobs. Stone and pine colours in a light and a dark
+   theme that follow the system, Windows' own Segoe UI Variable, and one mark of its own: the brushed ring of the
+   seal and of each score. */
+
+:root {
+  color-scheme: light dark;
+  --bg: #eef2f0;
+  --side: #e4eae7;
+  --panel: #ffffff;
+  --ink: #15201c;
+  --muted: #5a6863;
+  --faint: #8b9893;
+  --line: #d6ddda;
+  --soft: #f1f4f2;
+  --hover: #d9e2de;
+  --accent: #1f6b5c;
+  --accent-strong: #17584b;
+  --accent-soft: #dcede7;
+  --on-accent: #ffffff;
+  --seal: #c2412d;
+  --good: #2d7a4c;
+  --good-soft: #ddefe3;
+  --gold: #8d5d0c;
+  --gold-soft: #f5e8cc;
+  --info: #3a5fa8;
+  --info-soft: #e1e8f6;
+  --danger: #b23a2b;
+  --danger-soft: #f6e0dc;
+  --shadow-low: 0 1px 2px rgb(20 40 34 / 0.06);
+  --shadow-float: 0 1px 3px rgb(20 40 34 / 0.08), 0 16px 40px -12px rgb(20 40 34 / 0.28);
+  --text-xs: 0.75rem;
+  --text-sm: 0.8125rem;
+  --text-md: 0.875rem;
+  --text-lg: 1rem;
+  --text-xl: 1.25rem;
+  --text-2xl: 1.75rem;
+  --radius: 7px;
+  --radius-lg: 12px;
+  --font: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+  --font-display: "Segoe UI Variable Display", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0f1614;
+    --side: #131c19;
+    --panel: #18221f;
+    --ink: #e2eae6;
+    --muted: #9aa9a3;
+    --faint: #6e7d78;
+    --line: #28352f;
+    --soft: #1c2824;
+    --hover: #22302b;
+    --accent: #72c6af;
+    --accent-strong: #93d6c3;
+    --accent-soft: #173229;
+    --on-accent: #0b1c17;
+    --seal: #f07a5e;
+    --good: #7ccb98;
+    --good-soft: #163021;
+    --gold: #e6b763;
+    --gold-soft: #33280f;
+    --info: #98b4f0;
+    --info-soft: #1b2640;
+    --danger: #f28b7b;
+    --danger-soft: #3a1d19;
+    --shadow-low: 0 1px 2px rgb(0 0 0 / 0.3);
+    --shadow-float: 0 1px 3px rgb(0 0 0 / 0.4), 0 18px 44px -12px rgb(0 0 0 / 0.6);
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  display: grid;
+  grid-template: "side main" 1fr / 15rem 1fr;
+  height: 100vh;
+  margin: 0;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--ink);
+  font: var(--text-md) / 1.5 var(--font);
+  -webkit-font-smoothing: antialiased;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+::selection {
+  background: var(--accent-soft);
+}
+
+/* The brush the rings are drawn with, kept out of the layout. */
+.defs {
+  position: absolute;
+}
+
+.icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* The page shell: on the left the seal and the name, the screens in three groups, and at the foot what the app
+   is doing and Quit. The screen fills the rest. */
+
+.side {
+  grid-area: side;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 16px 12px 12px;
+  border-right: 1px solid var(--line);
+  background: var(--side);
+}
+
+.top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 2px 8px 18px;
+}
+
+.seal {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+}
+
+/* The red stamp beside the ring, the one place the seal colour shows. */
+.seal::after {
+  position: absolute;
+  right: 0;
+  bottom: 1px;
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+  background: var(--seal);
+  content: "";
+}
+
+.name {
+  font: 650 1.0625rem / 1 var(--font-display);
+  letter-spacing: -0.01em;
+}
+
+#nav {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+#nav a {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 7px 10px;
+  border-radius: var(--radius);
+  color: var(--ink);
+  text-decoration: none;
+  transition: background-color 120ms var(--ease), color 120ms var(--ease);
+}
+
+#nav a .icon {
+  color: var(--muted);
+  transition: color 120ms var(--ease);
+}
+
+#nav a:hover {
+  background: var(--hover);
+}
+
+#nav a[aria-current="page"] {
+  background: var(--panel);
+  box-shadow: var(--shadow-low);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+#nav a[aria-current="page"] .icon {
+  color: var(--accent);
+}
+
+/* How many of the day's picks are still to go through, beside Today. */
+#nav a[data-count]::after {
+  min-width: 20px;
+  margin-left: auto;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--on-accent);
+  content: attr(data-count);
+  font-size: var(--text-xs);
+  font-weight: 650;
+  line-height: 20px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+#nav .gap {
+  flex: none;
+  height: 1px;
+  margin: 10px 10px;
+  background: var(--line);
+}
+
+.foot {
+  display: grid;
+  gap: 8px;
+  margin-top: auto;
+  padding: 12px 8px 0;
+}
+
+/* What the app is doing, like the step a task is on, in at most two lines. While a task runs, a line moves above
+   it. */
+.status {
+  display: -webkit-box;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--text-xs);
+  line-height: 1.45;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.foot::before {
+  height: 2px;
+  border-radius: 1px;
+  background: linear-gradient(90deg, transparent, var(--accent), transparent) 0 0 / 40% 100% no-repeat var(--line);
+  content: "";
+  opacity: 0;
+  transition: opacity 200ms var(--ease);
+}
+
+body.busy .foot::before {
+  animation: busy 1.4s var(--ease) infinite;
+  opacity: 1;
+}
+
+@keyframes busy {
+  from {
+    background-position: -60% 0;
+  }
+
+  to {
+    background-position: 160% 0;
+  }
+}
+
+.foot .row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.side .quit {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+  padding: 0 10px 0 8px;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--muted);
+}
+
+.side .quit:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.jump {
+  color: var(--faint);
+  font-size: var(--text-xs);
+}
+
+main {
+  grid-area: main;
+  min-height: 0;
+  overflow: auto;
+  padding: 32px 40px 56px;
+}
+
+main:focus {
+  outline: none;
+}
+
+.screen {
+  max-width: 62rem;
+  animation: arrive 160ms var(--ease);
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+  }
+}
+
+h1 {
+  margin: 0;
+  font: 600 var(--text-2xl) / 1.2 var(--font-display);
+  letter-spacing: -0.015em;
+}
+
+@media (max-width: 640px) {
+  body {
+    grid-template: "side" auto "main" 1fr / 1fr;
+  }
+
+  .side {
+    position: relative;
+    display: grid;
+    grid-template: "top foot" auto "nav nav" auto / auto 1fr;
+    align-items: center;
+    padding: 8px 8px 6px;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .top {
+    grid-area: top;
+    padding: 0 4px;
+  }
+
+  .foot {
+    grid-area: foot;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    margin: 0;
+    padding: 0;
+  }
+
+  .foot::before {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+  }
+
+  .status {
+    text-align: right;
+    -webkit-line-clamp: 1;
+  }
+
+  .jump {
+    display: none;
+  }
+
+  #nav {
+    grid-area: nav;
+    flex-direction: row;
+    margin-top: 6px;
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+
+  /* Each name on one line. When they don't all fit, the row scrolls sideways. */
+  #nav a,
+  .side .quit {
+    flex: none;
+    white-space: nowrap;
+  }
+
+  #nav .gap {
+    width: 1px;
+    height: auto;
+    margin: 6px 4px;
+  }
+
+  main {
+    padding: 20px 16px 40px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
+}
+
+/* What screens share: a head with the name of the screen, links and the pieces of parts.js. */
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 16px;
+  margin-bottom: 20px;
+}
+
+.sub {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+a {
+  color: var(--accent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+}
+
+a:hover {
+  color: var(--accent-strong);
+}
+
+code {
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: var(--soft);
+  color: var(--ink);
+  font: var(--text-sm) var(--mono);
+}
+
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 13px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  box-shadow: var(--shadow-low);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 120ms var(--ease), border-color 120ms var(--ease), transform 80ms var(--ease);
+}
+
+button .icon {
+  width: 16px;
+  height: 16px;
+  margin-left: -2px;
+}
+
+button:hover {
+  border-color: var(--faint);
+  background: var(--soft);
+}
+
+button:active:enabled {
+  transform: translateY(1px);
+}
+
+button.primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+
+button.primary:hover {
+  border-color: var(--accent-strong);
+  background: var(--accent-strong);
+}
+
+button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+button:disabled {
+  border-color: var(--line);
+  background: var(--soft);
+  box-shadow: none;
+  color: var(--faint);
+  cursor: default;
+}
+
+.card {
+  margin-bottom: 16px;
+  padding: 18px 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--panel);
+}
+
+.card h2 {
+  margin: 0 0 8px;
+  font: 600 0.9375rem / 1.35 var(--font-display);
+}
+
+.card h3 {
+  margin: 14px 0 4px;
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.card p {
+  margin: 0 0 4px;
+  font-size: var(--text-sm);
+}
+
+.card ul {
+  margin: 0;
+  padding-left: 1.1rem;
+  font-size: var(--text-sm);
+}
+
+.card li::marker {
+  color: var(--faint);
+}
+
+.table {
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--panel);
+}
+
+/* A table keeps a width its columns can be read at. In a narrow window it scrolls sideways in its frame. */
+table {
+  width: 100%;
+  min-width: 44rem;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+}
+
+th,
+td {
+  padding: 10px 14px;
+  text-align: left;
+  vertical-align: top;
+}
+
+th {
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+td {
+  border-top: 1px solid var(--line);
+}
+
+tbody tr {
+  transition: background-color 120ms var(--ease);
+}
+
+.table tbody tr:hover {
+  background: var(--soft);
+}
+
+tbody tr:first-child td {
+  border-top: 0;
+}
+
+th.number,
+td.number {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+td.number,
+td.short {
+  white-space: nowrap;
+}
+
+/* A table in a card has the card for its frame, and is as narrow as the card. */
+.card .table {
+  border: 0;
+  border-radius: 0;
+}
+
+.card .table tbody tr:hover {
+  background: none;
+}
+
+.card table {
+  min-width: 0;
+}
+
+.card th,
+.card td {
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+
+.card th:first-child,
+.card td:first-child {
+  padding-left: 0;
+}
+
+.card th:last-child,
+.card td:last-child {
+  padding-right: 0;
+}
+
+/* A status. Each says what it is with its own colour: blue to look at again, pine once applied, gold for an
+   interview, green for an offer and red when it ended. */
+.badge {
+  display: inline-block;
+  padding: 1px 9px;
+  border-radius: 999px;
+  background: var(--soft);
+  color: var(--muted);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+
+.badge.saved {
+  background: var(--info-soft);
+  color: var(--info);
+}
+
+.badge.applied {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.badge.interview {
+  background: var(--gold-soft);
+  color: var(--gold);
+}
+
+.badge.offer {
+  background: var(--good-soft);
+  color: var(--good);
+}
+
+.badge.rejected {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+input,
+select,
+textarea {
+  min-height: 32px;
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+  transition: border-color 120ms var(--ease), box-shadow 120ms var(--ease);
+}
+
+input:hover,
+select:hover,
+textarea:hover {
+  border-color: var(--faint);
+}
+
+input:focus,
+select:focus,
+textarea:focus {
+  border-color: var(--accent);
+  outline: none;
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+  min-height: 0;
+  accent-color: var(--accent);
+  box-shadow: none;
+}
+
+::placeholder {
+  color: var(--faint);
+}
+
+dialog {
+  width: min(28rem, calc(100vw - 32px));
+  padding: 24px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel);
+  box-shadow: var(--shadow-float);
+  color: var(--ink);
+}
+
+dialog[open] {
+  animation: rise 180ms var(--ease);
+}
+
+dialog::backdrop {
+  background: rgb(10 20 17 / 0.42);
+  backdrop-filter: blur(2px);
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+}
+
+dialog h2 {
+  margin: 0;
+  font: 600 var(--text-xl) / 1.3 var(--font-display);
+}
+
+dialog p {
+  margin: 6px 0 0;
+  color: var(--muted);
+}
+
+dialog label {
+  display: grid;
+  gap: 6px;
+  margin-top: 14px;
+  font-size: var(--text-sm);
+}
+
+dialog .buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 24px;
+}
+
+/* An empty screen or list: the bare ring of the seal, what is missing and what to do about it. */
+.empty {
+  padding: 48px 24px 44px;
+  border: 1px dashed var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--panel);
+  text-align: center;
+}
+
+.empty::before {
+  display: block;
+  width: 44px;
+  height: 44px;
+  margin: 0 auto 14px;
+  border: 3px solid var(--line);
+  border-top-color: transparent;
+  border-radius: 50%;
+  content: "";
+  transform: rotate(-30deg);
+}
+
+.empty h2 {
+  margin: 0 0 4px;
+  font: 600 var(--text-lg) / 1.35 var(--font-display);
+}
+
+.empty p {
+  max-width: 34rem;
+  margin: 4px auto 0;
+  color: var(--muted);
+}
+
+/* All that is left of the page once the app has quit. */
+body > .empty {
+  grid-area: 1 / 1 / -1 / -1;
+  place-self: center;
+}
+
+.toasts {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: min(26rem, calc(100vw - 32px));
+}
+
+.toast {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 14px 11px 16px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: var(--ink);
+  box-shadow: var(--shadow-float);
+  color: var(--bg);
+  font-size: var(--text-sm);
+  animation: rise 200ms var(--ease);
+}
+
+.toast.error {
+  border-color: var(--danger);
+  border-left-width: 4px;
+  background: var(--panel);
+  color: var(--ink);
+}
+
+.toast button {
+  min-height: 26px;
+  border-color: color-mix(in srgb, currentColor 40%, transparent);
+  background: none;
+  box-shadow: none;
+  color: inherit;
+}
+
+/* The ring a brush draws: the ghost of a whole stroke, and over it the ink of a score or of the seal. The rings
+   draw themselves once, when the app opens. */
+.enso {
+  display: block;
+  overflow: visible;
+}
+
+.enso .ghost {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+
+.enso .ink {
+  fill: var(--accent);
+  filter: url(#brush);
+}
+
+.enso .reveal {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 12;
+  stroke-dasharray: 1;
+  stroke-linecap: round;
+}
+
+.opening .enso .reveal {
+  animation: brush 1100ms var(--ease) 150ms both;
+}
+
+@keyframes brush {
+  from {
+    stroke-dashoffset: 1;
+  }
+
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.score {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+}
+
+.score strong {
+  position: absolute;
+  font-size: 0.78rem;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Today */
+
+.picks {
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--panel);
+  list-style: none;
+}
+
+.pick {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1.25rem 52px 1fr auto;
+  gap: 0 16px;
+  padding: 18px 22px 18px 14px;
+  border-top: 1px solid var(--line);
+  transition: background-color 160ms var(--ease);
+}
+
+.pick:first-child {
+  border-top: 0;
+}
+
+/* The pick the keys act on. Only its Open button is filled, so one button stands out in the list. */
+.pick.selected {
+  background: var(--soft);
+}
+
+.pick.selected::before {
+  position: absolute;
+  top: 14px;
+  bottom: 14px;
+  left: 0;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--accent);
+  content: "";
+}
+
+.pick:not(.selected) button.primary:enabled {
+  border-color: var(--line);
+  background: var(--panel);
+  color: var(--accent);
+}
+
+.pick .number {
+  padding-top: 15px;
+  color: var(--faint);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.pick h2 {
+  margin: 0;
+  font: 600 var(--text-lg) / 1.4 var(--font-display);
+}
+
+.pick h2 a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.pick h2 a:hover {
+  color: var(--accent);
+}
+
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.facts .company {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.reasons {
+  margin: 10px 0 0;
+  padding-left: 1rem;
+  color: var(--ink);
+  font-size: var(--text-sm);
+  list-style: disc;
+  overflow-wrap: anywhere;
+}
+
+.reasons li::marker {
+  color: var(--accent);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+/* A pick you already marked steps back, so the ones still to go through stand out. */
+.pick.marked h2,
+.pick.marked .reasons,
+.pick.marked .facts .company {
+  color: var(--muted);
+}
+
+.pick.marked .enso .ink {
+  fill: var(--faint);
+}
+
+.pick .aside {
+  text-align: right;
+}
+
+/* In a narrow window a pick is its ring and what is said about it, with its status under that. */
+@media (max-width: 640px) {
+  .pick {
+    grid-template-columns: 44px 1fr;
+    gap: 0 12px;
+    padding: 16px 14px;
+  }
+
+  .pick .number {
+    display: none;
+  }
+
+  .pick .score,
+  .pick .enso {
+    width: 44px;
+    height: 44px;
+  }
+
+  .pick .aside {
+    grid-column: 2;
+    margin-top: 8px;
+    text-align: left;
+  }
+}
+
+.keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 14px 0 0;
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+kbd {
+  padding: 1px 6px;
+  border: 1px solid var(--line);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  background: var(--panel);
+  color: var(--ink);
+  font: var(--text-xs) var(--font);
+}
+
+/* Jobs */
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.toolbar select,
+.toolbar input {
+  min-height: 30px;
+  font-size: var(--text-sm);
+}
+
+.toolbar input {
+  flex: 1;
+  min-width: 12rem;
+  max-width: 24rem;
+}
+
+/* Job */
+
+.back {
+  margin: 0 0 8px;
+  font-size: var(--text-sm);
+}
+
+.screen > .actions {
+  margin: 0 0 16px;
+}
+
+.actions label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 10px;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.actions select {
+  min-height: 28px;
+  padding: 0 6px;
+  font-size: var(--text-sm);
+}
+
+.note-form {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.note-form textarea {
+  width: 100%;
+  font-size: var(--text-sm);
+  resize: vertical;
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(22rem, 100%), 1fr));
+  align-items: start;
+  gap: 16px;
+}
+
+.columns .card {
+  margin: 0;
+}
+
+.columns .wide {
+  grid-column: 1 / -1;
+}
+
+.details {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 16px;
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.details dt {
+  color: var(--muted);
+}
+
+.details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.history {
+  margin: 0;
+  padding: 0;
+  font-size: var(--text-sm);
+  list-style: none;
+}
+
+.history li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  padding: 6px 0;
+  border-top: 1px solid var(--line);
+}
+
+.history li:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.history time {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.card .none {
+  margin: 0;
+  color: var(--muted);
+}
+
+.total {
+  font-variant-numeric: tabular-nums;
+}
+
+.card .total {
+  margin: 0 0 4px;
+  font-size: var(--text-xl);
+  font-weight: 650;
+}
+
+/* The score of a job, large, in its ring. */
+.score.big {
+  width: 76px;
+  height: 76px;
+  margin: 2px 0 10px;
+}
+
+.score.big .total {
+  position: absolute;
+  margin: 0;
+  font: 650 1.0625rem / 1 var(--font-display);
+}
+
+.checks .failed {
+  color: var(--danger);
+}
+
+.description {
+  max-width: 46rem;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* What the buttons for the job's resume, form and prep pack made, a card for each, above the rest. */
+.made {
+  display: grid;
+  gap: 16px;
+}
+
+.made:empty {
+  display: none;
+}
+
+.made p {
+  overflow-wrap: anywhere;
+}
+
+.card .files {
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+
+/* A file opens with a click on its name. */
+button.file {
+  min-height: 0;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+button.file:hover {
+  background: none;
+  text-decoration: underline;
+}
+
+.card .folder {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin: 0;
+  color: var(--muted);
+}
+
+/* Run */
+
+.runs {
+  margin: 0 0 16px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  list-style: none;
+}
+
+.runs li {
+  display: grid;
+  grid-template-columns: 15rem 1fr;
+  align-items: center;
+  gap: 4px 16px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--line);
+}
+
+.runs li:first-child {
+  border-top: 0;
+}
+
+.runs button {
+  justify-self: start;
+}
+
+.runs p {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.runs .send {
+  display: block;
+}
+
+.runs label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--text-sm);
+}
+
+.runs input {
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.task .head {
+  margin-bottom: 8px;
+}
+
+.task .head h2 {
+  margin: 0;
+}
+
+.task .summary {
+  margin: 0 0 8px;
+  font-size: var(--text-md);
+  font-weight: 600;
+}
+
+.task .lines {
+  margin: 0;
+  padding: 0;
+  color: var(--muted);
+  list-style: none;
+}
+
+/* The step a task is on. */
+.task.running .lines li:last-child {
+  color: var(--ink);
+}
+
+.task summary {
+  width: fit-content;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.task details .lines {
+  margin-top: 4px;
+}
+
+.card .more {
+  margin-top: 8px;
+}
+
+.outcome p {
+  overflow-wrap: anywhere;
+}
+
+/* The sources keep a width their notes can be read at, and scroll sideways in a narrow window. */
+.outcome .sources table {
+  min-width: 36rem;
+}
+
+.task .failed {
+  margin: 8px 0 0;
+  color: var(--danger);
+}
+
+@media (max-width: 640px) {
+  .runs li {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Schedule */
+
+.card .about {
+  color: var(--muted);
+}
+
+.schedule .fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-top: 12px;
+}
+
+.schedule label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-sm);
+}
+
+.schedule input {
+  min-height: 28px;
+  font-size: var(--text-sm);
+}
+
+.schedule input[type="number"] {
+  width: 4.5rem;
+}
+
+.schedule input[type="checkbox"] {
+  min-height: 0;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.schedule .actions {
+  margin-top: 12px;
+}
+
+.preview,
+.log {
+  max-height: 20rem;
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  overflow: auto;
+  border-radius: var(--radius);
+  background: var(--soft);
+  font: var(--text-xs) / 1.5 var(--mono);
+}
+
+/* Health */
+
+.health {
+  margin: 0 0 16px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  list-style: none;
+}
+
+.health li {
+  display: grid;
+  grid-template-columns: 3.5rem 7rem 1fr;
+  align-items: baseline;
+  gap: 4px 12px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--line);
+  font-size: var(--text-sm);
+}
+
+.health li:first-child {
+  border-top: 0;
+}
+
+.health .badge {
+  justify-self: start;
+}
+
+.health p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.health strong {
+  font-weight: 600;
+}
+
+.badge.ok {
+  background: var(--good-soft);
+  color: var(--good);
+}
+
+.badge.warn {
+  background: var(--gold-soft);
+  color: var(--gold);
+}
+
+.badge.fail {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+@media (max-width: 640px) {
+  .health li {
+    grid-template-columns: auto 1fr;
+  }
+
+  .health li > div {
+    grid-column: 1 / -1;
+  }
+}
+
+/* Settings, and the forms of Your details and the setup: each box with its label, a hint and what is wrong */
+
+.fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(17rem, 100%), 1fr));
+  align-items: start;
+  gap: 16px 20px;
+  margin-top: 12px;
+}
+
+.fields h3 {
+  grid-column: 1 / -1;
+  margin: 4px 0 -8px;
+}
+
+.field {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.field > label {
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.field input[type="text"],
+.field select,
+.field textarea {
+  width: 100%;
+  min-height: 30px;
+  font-size: var(--text-sm);
+}
+
+.field textarea {
+  resize: vertical;
+}
+
+.field.long {
+  grid-column: 1 / -1;
+}
+
+/* A toggle has its box before its label, and its notes under the label. */
+.field.toggle {
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  column-gap: 8px;
+}
+
+.field.toggle > label {
+  font-weight: 400;
+}
+
+.field.toggle input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.field.toggle .hint,
+.field.toggle .wrong {
+  grid-column: 2;
+}
+
+.card .hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+.card .wrong {
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+.card .hint:empty,
+.card .wrong:empty {
+  display: none;
+}
+
+.field [aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+/* Whether the secret an environment variable holds is set. */
+.field .secret {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+.field .secret.set {
+  color: var(--accent);
+}
+
+.field .secret.config {
+  color: var(--danger);
+}
+
+/* Save and the other buttons of a form, which stay in view at the bottom while you scroll. The shadow hides what
+   scrolls under the space below them. */
+.bar {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+  background: var(--bg);
+  box-shadow: 0 56px 0 var(--bg);
+}
+
+/* Your details */
+
+.entries {
+  margin-top: 12px;
+}
+
+.entry {
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+
+.entry:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.entry .fields {
+  margin-top: 0;
+}
+
+.entry .actions,
+.card > .actions {
+  margin-top: 12px;
+}
+
+/* Setup */
+
+.steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  margin: 0 0 16px;
+  padding: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  list-style: none;
+  counter-reset: step;
+}
+
+.steps li {
+  counter-increment: step;
+}
+
+.steps li::before {
+  content: counter(step) ". ";
+}
+
+.steps .done {
+  color: var(--ink);
+}
+
+.steps .current {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.step-buttons {
+  justify-content: flex-end;
+}
+
+.intro {
+  margin: 0 0 16px;
+  color: var(--muted);
+}
+
+.read {
+  margin-top: 12px;
+}
+
+.read .details {
+  margin-bottom: 4px;
+}
+
+/* A message for you to send, from draft in parts.js: who it goes to and its subject, each copied with a click, and
+   its text. */
+
+.draft {
+  margin-top: 8px;
+}
+
+.draft dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: baseline;
+  gap: 4px 12px;
+  margin: 0 0 8px;
+  font-size: var(--text-sm);
+}
+
+.draft dt {
+  color: var(--muted);
+}
+
+.draft dd {
+  margin: 0;
+}
+
+.draft pre {
+  max-width: 46rem;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  background: var(--soft);
+  font: inherit;
+  font-size: var(--text-sm);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.draft .actions {
+  margin-top: 8px;
+}
+
+.copyable {
+  min-height: 0;
+  max-width: 100%;
+  padding: 1px 6px;
+  border-color: transparent;
+  border-radius: 4px;
+  background: var(--soft);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.copyable:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+/* Follow-ups */
+
+.card .due {
+  padding: 0;
+  list-style: none;
+}
+
+.due > li {
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+
+.due > li:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.due h3 {
+  margin: 0 0 4px;
+  font-size: var(--text-md);
+}
+
+.step + .step {
+  margin-top: 12px;
+}
+
+/* People */
+
+.person {
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+
+.card h2 + .person {
+  padding-top: 4px;
+  border-top: 0;
+}
+
+.person h3 {
+  margin: 0;
+  font-size: var(--text-md);
+}
+
+.card .how,
+.card .asked {
+  color: var(--muted);
+}
+
+.card .asked {
+  margin-top: 8px;
+}
+
+.nobody {
+  margin: 0 0 16px;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+/* The buttons that choose which part of People shows, the one that starts a search and who to write to at a
+   pick. */
+
+.switch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 16px;
+}
+
+.looker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 16px;
+}
+
+.looker p {
+  flex: 1 1 20rem;
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.card .contacts {
+  padding: 0;
+  list-style: none;
+}
+
+.contacts li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  padding: 2px 0;
+}
+
+.contacts .found {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.badge.stated,
+.badge.site {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.card .find {
+  color: var(--muted);
+}
+
+/* Companies */
+
+.cards {
+  margin-bottom: 16px;
+}
+
+/* The Star and Remove buttons of each company, small enough for a long list. */
+.companies td button {
+  min-height: 24px;
+  padding: 0 8px;
+  font-size: var(--text-xs);
+}
+
+.companies td button + button {
+  margin-left: 4px;
+}
+
+.card .starred {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.starred li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 3px 2px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+}
+
+.starred button {
+  min-height: 22px;
+  border-radius: 999px;
+  font-size: var(--text-xs);
+}
+
+.add {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.add label {
+  display: grid;
+  gap: 4px;
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.add input {
+  width: 100%;
+  min-height: 30px;
+  font-size: var(--text-sm);
+  font-weight: 400;
+}
+
+.add .actions {
+  margin-top: 4px;
+}
+
+/* Finding companies in saved jobs, under the form. */
+.card .find {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+/* The boards a check found not live: their notes and links can be long. */
+.boards td {
+  overflow-wrap: anywhere;
+}
+
+/* Insights */
+
+/* A bar for a share or a count, beside its number. */
+.share {
+  display: inline-block;
+  width: 5rem;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--soft);
+  vertical-align: middle;
+}
+
+.share span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+
+/* What gets answers: a line between where you applied, how soon and at what score. */
+.parts tbody + tbody tr:first-child td {
+  border-top: 2px solid var(--line);
+}
+
+.card .total span {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: 400;
+}
+
+.few {
+  color: var(--muted);
+}
+
+.tabs {
+  display: flex;
+  gap: 4px;
+  margin: -4px 0 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.tabs a {
+  margin-bottom: -1px;
+  padding: 6px 12px;
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  text-decoration: none;
+}
+
+.tabs a:hover {
+  color: var(--ink);
+}
+
+.tabs a[aria-current="page"] {
+  border-bottom-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+/* The skills read from your resume. */
+.card .skills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.skills li {
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--soft);
+  font-size: var(--text-xs);
+  line-height: 1.6;
+}
+
+.versions li {
+  overflow-wrap: anywhere;
+}
+
+/* Ctrl+K: a box near the top of the window to go to a screen or search the jobs. */
+
+dialog.palette {
+  width: min(36rem, calc(100vw - 32px));
+  margin-top: 14vh;
+  padding: 0;
+  overflow: hidden;
+}
+
+.palette .find {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.palette .find .icon {
+  color: var(--muted);
+}
+
+.palette .find input {
+  flex: 1;
+  min-height: 48px;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  font-size: var(--text-lg);
+}
+
+.palette .choices {
+  max-height: min(24rem, 60vh);
+  margin: 0;
+  padding: 6px;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.palette li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 12px;
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.palette li .icon {
+  color: var(--muted);
+}
+
+.palette li[aria-selected="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.palette li[aria-selected="true"] .icon {
+  color: var(--accent);
+}

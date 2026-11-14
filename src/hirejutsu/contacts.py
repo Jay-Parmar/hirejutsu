@@ -11,6 +11,7 @@ import requests
 
 from .applicant import EMAIL
 from .companies import URL_IN_TEXT
+from .http import registered_domain
 from .models import Job
 from .notify import describe
 
@@ -34,10 +35,8 @@ SHARED_SITES = {
     "teamtailor.com", "remoteok.com", "remotive.com", "weworkremotely.com", "himalayas.app", "jobicy.com",
     "workingnomads.com", "4dayweek.io", "arbeitnow.com", "ycombinator.com", "linkedin.com", "indeed.com",
     "naukri.com", "glassdoor.com", "ziprecruiter.com", "darwinbox.in", "darwinbox.com", "keka.com",
-    "zohorecruit.in", "zohorecruit.com",
+    "zohorecruit.in", "zohorecruit.com", "oraclecloud.com",
 }
-# Labels such as the co in acme.co.uk, below which companies register their names.
-SECOND_LEVEL = {"ac", "co", "com", "edu", "gov", "net", "org"}
 LEGAL_WORDS = {"inc", "llc", "ltd", "limited", "corp", "gmbh", "pvt", "private"}
 # Pages of the company's site that are read for hiring addresses: the home page, careers, jobs and contact.
 SITE_PAGES = ("", "careers", "jobs", "contact")
@@ -95,13 +94,6 @@ def site_domain(url: str, company: str) -> str:
     """The domain of url when it is named like the company and is not an ATS or job board."""
     domain = registered_domain(urlparse(url).hostname or "")
     return domain if domain not in SHARED_SITES and named_like(domain, company) else ""
-
-
-def registered_domain(host: str) -> str:
-    """The name a company registers, like acme.co.uk for careers.acme.co.uk."""
-    labels = [label for label in host.lower().split(".") if label]
-    size = 3 if len(labels) > 2 and labels[-2] in SECOND_LEVEL and len(labels[-1]) == 2 else 2
-    return ".".join(labels[-size:]) if len(labels) >= size else ""
 
 
 def named_like(domain: str, company: str) -> bool:

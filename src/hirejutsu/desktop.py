@@ -21,3 +21,13 @@ def edit_file(path: Path) -> None:
 
 def open_url(url: str) -> None:
     webbrowser.open(url)
+
+
+def open_file(path: Path) -> None:
+    """Open a file in the program the system opens its kind with, like Word for a .docx, or a folder."""
+    if sys.platform == "win32":
+        os.startfile(path)
+    elif sys.platform == "darwin":
+        subprocess.Popen(["open", str(path)])
+    else:
+        subprocess.Popen(["xdg-open", str(path)])

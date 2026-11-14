@@ -23,7 +23,7 @@ USER_HEADER = (
 ATSES = (
     "greenhouse", "lever", "ashby", "smartrecruiters", "recruitee", "workable",
     "workday", "personio", "breezy", "bamboohr", "teamtailor",
-    "darwinbox", "keka", "zohorecruit",
+    "darwinbox", "keka", "zohorecruit", "oracle",
 )
 GREENHOUSE_HOSTS = {
     "boards.greenhouse.io", "job-boards.greenhouse.io", "boards.eu.greenhouse.io", "job-boards.eu.greenhouse.io",
@@ -210,21 +210,21 @@ def detect(text: str) -> tuple[str, str] | None:
         board = parse_qs(url.query).get("for", [""])[0] if first == "embed" else first
         found = "greenhouse", board
     elif host == "boards-api.greenhouse.io":
-        found = "greenhouse", _after(path, "boards")
+        found = "greenhouse", segment_after(path, "boards")
     elif host in ("jobs.lever.co", "jobs.eu.lever.co"):
-        found = "lever", _after(path, "postings") if first == "v0" else first
+        found = "lever", segment_after(path, "postings") if first == "v0" else first
     elif host in ("api.lever.co", "api.eu.lever.co"):
-        found = "lever", _after(path, "postings")
+        found = "lever", segment_after(path, "postings")
     elif host == "jobs.ashbyhq.com":
         found = "ashby", first
     elif host == "api.ashbyhq.com":
-        found = "ashby", _after(path, "job-board")
+        found = "ashby", segment_after(path, "job-board")
     elif host in ("jobs.smartrecruiters.com", "careers.smartrecruiters.com"):
         found = "smartrecruiters", first
     elif host == "api.smartrecruiters.com":
-        found = "smartrecruiters", _after(path, "companies")
+        found = "smartrecruiters", segment_after(path, "companies")
     elif host == "apply.workable.com":
-        board = _after(path, "accounts") if first == "api" else first
+        board = segment_after(path, "accounts") if first == "api" else first
         # Short links like /j/{code} do not name the account.
         found = "workable", "" if board == "j" else board
     elif domain.endswith(".myworkdayjobs.com") or domain == "myworkdaysite.com":
@@ -233,11 +233,15 @@ def detect(text: str) -> tuple[str, str] | None:
         # Boards on darwinbox.in go by their subdomain, the ones on darwinbox.com by their host.
         board = sub if domain == "darwinbox.in" else host
         # A board shared by a group of companies names the company, as in /ms/candidatev2/a651fd/careers.
-        company = _after(path, "candidatev2") or _after(path, "candidate")
+        company = segment_after(path, "candidatev2") or segment_after(path, "candidate")
         found = "darwinbox", board if company in ("", "main", "careers") else f"{board}/{company}"
     elif domain.startswith("zohorecruit.") and sub not in RESERVED:
         # Each region has a domain of its own, like acme.zohorecruit.in, so the board is the whole host.
         found = "zohorecruit", host
+    elif [part.lower() for part in path[:2]] == ["hcmui", "candidateexperience"]:
+        # Oracle career sites share no domain, and some are on the company's own, so the board is host/site.
+        site = segment_after(path, "sites")
+        found = "oracle", f"{host}/{site}" if site else ""
     elif domain in SUBDOMAINS and sub not in RESERVED:
         found = SUBDOMAINS[domain], sub
     else:
@@ -245,7 +249,7 @@ def detect(text: str) -> tuple[str, str] | None:
     return found if found[1] else None
 
 
-def _after(path: list[str], name: str) -> str:
+def segment_after(path: list[str], name: str) -> str:
     """The path segment that follows name, as in /v1/boards/{board}."""
     return path[path.index(name) + 1] if name in path[:-1] else ""
 

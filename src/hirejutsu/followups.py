@@ -372,7 +372,7 @@ def _step_html(item: Step) -> str:
 </div>"""
 
 
-def today_lines(todo: Todo) -> list[str]:
+def today_lines(todo: Todo, more: str = "Run hirejutsu followups for the full list.") -> list[str]:
     """Counts and the first few things in each part of the to-do list, for the daily report and message."""
     lines = []
     if todo.picks:
@@ -387,8 +387,9 @@ def today_lines(todo: Todo) -> list[str]:
     if todo.quiet:
         jobs = [f"{job.title} at {job.company}" for job in todo.quiet]
         lines.append(f"No reply to {count(len(jobs), 'application')}: {first_few(jobs)}")
-    if lines:
-        lines.append("Run hirejutsu followups for the full list.")
+    # The last line says where the full list is.
+    if lines and more:
+        lines.append(more)
     return lines
 
 

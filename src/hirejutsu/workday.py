@@ -4,16 +4,18 @@ Everything here works on a small page object, so it runs the same against the br
 (see browser.py) and against the fake page in the tests.
 """
 
-import json
 import re
-from dataclasses import dataclass, field, replace
-from datetime import datetime
+from dataclasses import replace
 from pathlib import Path
 from urllib.parse import urlparse
 
 from .applicant import Applicant, Position, School
 from .config import Config
 from .errors import ConfigError
+from .forms import (
+    ANSWERABLE, PAUSE, UPLOADS, Field, Report, Want, answer_key, dump_fields, fill_values, fillable, find, mentioning,
+    settle, words,
+)
 
 WORKDAY_DEFAULTS = {"browser": "msedge", "profile_folder": "browser", "max_skills": 10}
 BROWSERS = ("msedge", "chrome", "chromium")
@@ -32,20 +34,6 @@ WORK = r"experience|employment"
 EDUCATION = r"education"
 WEBSITES = r"website|portfolio"
 RESUME = r"resume|cv"
-# Workday reads these resumes. Other files are left for you to upload.
-UPLOADS = (".pdf", ".docx")
-# What an application question has to say to get one of your answers.
-QUESTIONS = {
-    "notice_period": r"notice period|how soon can you (start|join)|earliest (start|joining) date|available to (start|join)",
-    "expected_salary": r"expected\b.{0,30}\b(salary|ctc|compensation|pay)|salary expectation|desired (salary|pay)",
-    "current_salary": r"current\b.{0,30}\b(salary|ctc|compensation|pay)",
-    "authorized_to_work": r"(authori[sz]ed|eligible|permitted|right) to work|work (permit|authori[sz]ation)",
-    "needs_sponsorship": r"sponsor",
-    "willing_to_relocate": r"relocat",
-    "how_did_you_hear": r"how did you (hear|learn|find)|where did you (hear|see|find)",
-}
-# Fields a question can be answered in. Dates, files and check boxes are left for you.
-ANSWERABLE = ("text", "textarea", "select", "prompt", "radio")
 # Voluntary disclosures: the ids of each question, and what its label or its choices mention.
 DISCLOSURES = {
     "gender": (("gender",), r"gender"),
@@ -53,54 +41,6 @@ DISCLOSURES = {
     "veteran_status": (("veteranStatus", "veteran"), r"veteran"),
     "disability": (("disability", "disabilityStatus"), r"disabilit"),
 }
-# Fields that ask you to agree to something. Those are always left for you.
-CONSENT = r"consent|agree|terms|acknowledg|privacy|certify|attest|signature"
-# Seconds between looks at the page.
-PAUSE = 1.0
-
-
-class WindowClosed(Exception):
-    """The browser window was closed."""
-
-
-@dataclass
-class Field:
-    """One field of a form, as the page reads it."""
-
-    ref: int
-    # The data-automation-id of the field's box, without "formField-", and those of its controls.
-    ids: tuple = ()
-    label: str = ""
-    # text, textarea, select, prompt, radio, checkbox, checkboxes, date, file or other.
-    kind: str = "text"
-    # What it holds now. Empty when nothing is filled in.
-    value: str = ""
-    required: bool = False
-    # The heading of the section it is in, and its entry there when the section repeats, from 1.
-    section: str = ""
-    entry: int = 0
-    # The labels of its radio buttons or check boxes.
-    options: tuple = ()
-
-
-@dataclass
-class Want:
-    """A value and the field it goes in: one with any of these ids, or else one whose label starts with label."""
-
-    value: str
-    ids: tuple
-    label: str = ""
-    section: str = ""
-    entry: int = 0
-
-
-@dataclass
-class Report:
-    """What hirejutsu filled on one step, and the empty fields it left for you."""
-
-    step: str
-    filled: list = field(default_factory=list)
-    left: list = field(default_factory=list)
 
 
 def load_settings(config: Config) -> dict:
@@ -141,32 +81,9 @@ def steps(page):
         page.wait(PAUSE)
 
 
-def settle(page) -> None:
-    """Wait until the fields of a new step stop changing, for at most ten seconds. Workday draws them bit by bit."""
-    last = None
-    for _ in range(20):
-        shown = [(item.ids, item.label) for item in page.fields()]
-        if shown and shown == last:
-            return
-        last = shown
-        page.wait(PAUSE / 2)
-
-
 def save_fields(page, step: str, url: str, folder: Path) -> Path:
     """Save what each field of a step is, never what it holds, to send when hirejutsu misses a field."""
-    fields = [
-        {
-            "ids": list(item.ids), "label": item.label, "type": item.kind, "required": item.required,
-            "section": item.section, "entry": item.entry,
-        }
-        for item in page.fields()
-    ]
-    # The query part of a link can carry more than the job, so it is left out.
-    data = {"step": step, "url": url.split("?")[0].split("#")[0], "fields": fields}
-    folder.mkdir(parents=True, exist_ok=True)
-    path = folder / f"workday-{datetime.now():%Y-%m-%d-%H%M%S}-{'-'.join(words(step).split()) or 'step'}.json"
-    path.write_text(json.dumps(data, indent=2), encoding="utf-8")
-    return path
+    return dump_fields(page, "workday", step, url, folder)
 
 
 def step_name(text: str) -> str:
@@ -175,36 +92,6 @@ def step_name(text: str) -> str:
         if re.search(pattern, text, re.IGNORECASE):
             return name
     return STEP_NUMBER.sub("", text).strip()
-
-
-def find(fields: list[Field], want: Want) -> Field | None:
-    """The field a value goes in, found by data-automation-id first and by its label after that."""
-    here = [item for item in fields if item.entry == want.entry and re.search(want.section, item.section, re.IGNORECASE)]
-    by_id = next((item for item in here if set(item.ids) & set(want.ids)), None)
-    if by_id or not want.label:
-        return by_id
-    return next((item for item in here if re.match(want.label, item.label, re.IGNORECASE)), None)
-
-
-def fillable(item: Field) -> bool:
-    """True for an empty field that does not ask you to agree to something."""
-    return not item.value and not re.search(CONSENT, item.label, re.IGNORECASE)
-
-
-def words(text: str) -> str:
-    """Text in lower case without punctuation, for comparing an answer with the options."""
-    return " ".join(re.sub(r"[^\w\s/]", "", text.lower()).replace("/", " ").split())
-
-
-def best_option(answer: str, options: list[str]) -> int | None:
-    """The index of the option that is the answer, or else the first one that starts with it."""
-    wanted = words(answer)
-    if not wanted:
-        return None
-    found = [words(option) for option in options]
-    if wanted in found:
-        return found.index(wanted)
-    return next((index for index, option in enumerate(found) if option.startswith(wanted + " ")), None)
 
 
 def fill_step(page, step: str, details: Applicant, skills: list[str] = (), resume: Path | None = None) -> Report:
@@ -231,16 +118,6 @@ def fill_experience(page, details: Applicant, skills: list[str], resume: Path | 
     upload = str(resume) if resume and resume.suffix.lower() in UPLOADS else ""
     fill_values(page, [Want(upload, ("file-upload-input-ref",), r"upload|resume|cv", RESUME)], report)
     fill_links(page, details.links, report)
-
-
-def fill_values(page, wants: list[Want], report: Report) -> None:
-    """Put each value in its field, when the field is on the page and still empty."""
-    for want in wants:
-        if not want.value:
-            continue
-        found = find(page.fields(), want)
-        if found and fillable(found) and page.fill(found, want.value):
-            report.filled.append((found.label, Path(want.value).name if found.kind == "file" else want.value))
 
 
 def fill_skills(page, skills: list[str], report: Report) -> None:
@@ -288,17 +165,6 @@ def fill_disclosures(page, answers: dict, report: Report) -> None:
         found = find(fields, Want(answer, ids)) or mentioning(fields, pattern)
         if found and fillable(found) and found.kind in (*ANSWERABLE, "checkboxes") and page.fill(found, answer):
             report.filled.append((found.label, answer))
-
-
-def mentioning(fields: list[Field], pattern: str) -> Field | None:
-    """The first field whose label or choices mention pattern. The disability form only names its choices."""
-    return next((item for item in fields if re.search(pattern, " ".join([item.label, *item.options]), re.IGNORECASE)), None)
-
-
-def answer_key(question: str) -> str | None:
-    """The answer a question asks for. A question that fits two, like working without sponsorship, is left for you."""
-    keys = [key for key, pattern in QUESTIONS.items() if re.search(pattern, question, re.IGNORECASE)]
-    return keys[0] if len(keys) == 1 else None
 
 
 def information(details: Applicant) -> list[Want]:

@@ -1,4 +1,4 @@
-"""The browser window that Workday forms are filled in, driven by Playwright.
+"""The browser window that application forms are filled in, driven by Playwright.
 
 Playwright comes with the optional workday extra, so it is imported only when a window opens.
 """
@@ -9,7 +9,7 @@ from functools import cache
 from importlib import resources
 
 from .errors import HirejutsuError
-from .workday import Field, WindowClosed, best_option
+from .forms import Field, WindowClosed, best_option, place_option
 
 CHANNELS = {"msedge": "msedge", "chrome": "chrome", "chromium": None}
 NAMES = {"msedge": "Microsoft Edge", "chrome": "Google Chrome", "chromium": "Chromium"}
@@ -19,6 +19,8 @@ TIMEOUT = 5000
 PAGE_TIMEOUT = 60000
 # Seconds the options of a dropdown may take to show. A slow page or a busy PC can need a few.
 OPTIONS_WAIT = 5
+# Seconds Lever may take to read an uploaded resume.
+READ_WAIT = 30
 
 
 def playwright():
@@ -31,8 +33,8 @@ def playwright():
 
 
 @contextmanager
-def open_window(settings: dict, headless: bool = False):
-    """A browser window with a profile of its own, as a WorkdayPage. The window closes after."""
+def open_window(settings: dict, headless: bool = False, form: bool = False):
+    """A browser window with a profile of its own, as a WorkdayPage or with form as a FormPage. It closes after."""
     api = playwright()
     with api.sync_playwright() as driver:
         try:
@@ -47,7 +49,7 @@ def open_window(settings: dict, headless: bool = False):
             raise HirejutsuError(launch_error(settings["browser"], exc)) from exc
         context.set_default_timeout(TIMEOUT)
         try:
-            yield WorkdayPage(context, api.Error)
+            yield (FormPage if form else WorkdayPage)(context, api.Error)
         finally:
             try:
                 context.close()
@@ -68,13 +70,16 @@ def first_line(exc: Exception) -> str:
 
 
 @cache
-def script() -> str:
-    """data/workday.js, which reads the page from the inside."""
-    return resources.files("hirejutsu").joinpath("data", "workday.js").read_text(encoding="utf-8")
+def script(name: str) -> str:
+    """A script in the data folder, like workday.js, which reads the page from the inside."""
+    return resources.files("hirejutsu").joinpath("data", name).read_text(encoding="utf-8")
 
 
-class WorkdayPage:
-    """The open Workday tab, as the page object workday.py fills."""
+class Tab:
+    """The open tab of the window, and what every page object does with it."""
+
+    # The script in the data folder that reads the page.
+    reader = ""
 
     def __init__(self, context, error: type):
         self.context = context
@@ -101,6 +106,35 @@ class WorkdayPage:
 
     def wait(self, seconds: float) -> None:
         self.call(lambda tab: tab.wait_for_timeout(seconds * 1000))
+
+    def until(self, check, seconds: float):
+        """The first true result of check, looking every quarter of a second for at most seconds."""
+        for _ in range(int(seconds * 4)):
+            result = check()
+            if result:
+                return result
+            self.tab.wait_for_timeout(250)
+        return check()
+
+    def run(self, action: str, argument=None):
+        """One action of the reader. None while the page is changing, as when the next step loads."""
+        return self.call(lambda tab: tab.evaluate(script(self.reader), [action, argument]))
+
+    def call(self, do):
+        """do(tab), or None when Playwright fails. Raises WindowClosed once the window is gone."""
+        tab = self.tab
+        try:
+            return do(tab)
+        except self.error:
+            if tab.is_closed():
+                raise WindowClosed from None
+            return None
+
+
+class WorkdayPage(Tab):
+    """The open Workday tab, as the page object workday.py fills."""
+
+    reader = "workday.js"
 
     def step(self) -> str:
         return self.run("step") or ""
@@ -202,25 +236,108 @@ class WorkdayPage:
         self.tab.locator(f'[data-hirejutsu-choice="{index}"]').click()
         return True
 
-    def until(self, check, seconds: float):
-        """The first true result of check, looking every quarter of a second for at most seconds."""
-        for _ in range(int(seconds * 4)):
-            result = check()
-            if result:
-                return result
+
+class FormPage(Tab):
+    """The open tab of a Greenhouse, Lever or Ashby form, as the page object fill.py fills.
+
+    The form can be in a frame, as on a company's careers page that shows a Greenhouse form.
+    """
+
+    reader = "forms.js"
+
+    def __init__(self, context, error: type):
+        super().__init__(context, error)
+        # The frame the form was last found in.
+        self.frame = None
+
+    def fields(self) -> list[Field]:
+        rows = self.call(self.find_form) or []
+        return [Field(**{**row, "ids": tuple(row["ids"]), "options": tuple(row["options"])}) for row in rows]
+
+    def find_form(self, tab) -> list[dict]:
+        """The fields of the first frame with a form, the page itself first, and keep that frame."""
+        for frame in tab.frames:
+            try:
+                rows = frame.evaluate(script(self.reader), ["fields", None])
+            except self.error:
+                # A frame that is loading or gone, as ads and trackers on a company's page often are.
+                continue
+            if rows:
+                self.frame = frame
+                return rows
+        return []
+
+    def fill(self, field: Field, value: str) -> bool:
+        """Put value in a field the way a person would. False when the page did not take it."""
+        if field.kind in ("radio", "checkbox", "checkboxes"):
+            return bool(self.call(lambda tab: self.click_choice(field, value)))
+        control = self.frame.locator(f'[data-hirejutsu-control="{field.ref}"]')
+        fillers = {"text": self.type_text, "textarea": self.type_text, "select": self.choose, "file": self.upload}
+        filler = fillers.get(field.kind)
+        return bool(filler and self.call(lambda tab: filler(control, field, value)))
+
+    def upload(self, control, field: Field, value: str) -> bool:
+        control.set_input_files(value)
+        # Lever reads a resume and then fills in every field not yet touched, so the rest waits for it.
+        self.until(lambda: not self.run("busy"), READ_WAIT)
+        return True
+
+    def type_text(self, control, field: Field, value: str) -> bool:
+        control.fill(value)
+        # Lever only keeps what was typed, over what it reads in a resume, once the field loses focus.
+        control.blur()
+        return True
+
+    def choose(self, control, field: Field, value: str) -> bool:
+        """Pick the option that is the value, in a dropdown or in a box that lists options as you type."""
+        if not field.options:
+            return self.search(control, field, value)
+        index = best_option(value, list(field.options))
+        if index is None:
+            return False
+        control.select_option(label=field.options[index])
+        return True
+
+    def search(self, control, field: Field, value: str) -> bool:
+        """Type into a box that lists matching options as you type, and click the one that is the value."""
+        # Key by key, as Lever looks places up on each key. Only the first part, so a place is found by its city.
+        control.press_sequentially(re.split(r"[,(]", value)[0].strip() or value)
+        picked = False
+        try:
+            options = self.listed(field)
+            index = best_option(value, options)
+            if index is None:
+                # A list can name a place with more parts than you gave, like its state.
+                index = place_option(value, options)
+            if index is not None:
+                self.frame.locator(f'[data-hirejutsu-option="{index}"]').click()
+                picked = True
+            return picked
+        finally:
+            # Without a pick nothing typed stays behind. The box closes its list once it loses focus.
+            if not picked:
+                control.fill("")
+            control.blur()
+
+    def listed(self, field: Field) -> list[str]:
+        """The options the box of a field lists, once they stop changing. A list is drawn again as its options load."""
+        last = None
+        for _ in range(int(OPTIONS_WAIT * 4)):
+            options = self.run("options", field.ref) or []
+            if options and options == last:
+                return options
+            last = options
             self.tab.wait_for_timeout(250)
-        return check()
+        return []
+
+    def click_choice(self, field: Field, value: str) -> bool:
+        """Click the radio button, check box or yes or no button that is the value."""
+        index = best_option(value, self.run("choices", field.ref) or [])
+        if index is None:
+            return False
+        self.frame.locator(f'[data-hirejutsu-choice="{index}"]').click()
+        return True
 
     def run(self, action: str, argument=None):
-        """One action of workday.js. None while the page is changing, as when the next step loads."""
-        return self.call(lambda tab: tab.evaluate(script(), [action, argument]))
-
-    def call(self, do):
-        """do(tab), or None when Playwright fails. Raises WindowClosed once the window is gone."""
-        tab = self.tab
-        try:
-            return do(tab)
-        except self.error:
-            if tab.is_closed():
-                raise WindowClosed from None
-            return None
+        """One action of forms.js in the frame of the form. None while the page is changing."""
+        return self.call(lambda tab: (self.frame or tab.main_frame).evaluate(script(self.reader), [action, argument]))

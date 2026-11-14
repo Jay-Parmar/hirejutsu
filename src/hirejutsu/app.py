@@ -25,4 +25,4 @@ class App:
 
     @cached_property
     def client(self) -> http.Client:
-        return http.Client.from_settings(self.config.section("http", http.DEFAULTS))
+        return http.Client.from_settings(self.config.section("http", http.DEFAULTS), self.home)

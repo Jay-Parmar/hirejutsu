@@ -16,6 +16,7 @@ import requests
 
 from .config import Config, deep_merge
 from .errors import HirejutsuError
+from .http import SitePaused
 from .models import Match
 from .report import where
 from .text import clean
@@ -169,6 +170,8 @@ def describe(exc: Exception) -> str:
     # Request errors quote the URL, and for some channels the URL holds the token.
     if isinstance(exc, requests.HTTPError) and exc.response is not None:
         return f"HTTP {exc.response.status_code} {clean(exc.response.text)[:200]}".strip()
+    if isinstance(exc, SitePaused):
+        return str(exc)
     if isinstance(exc, requests.RequestException):
         return f"{type(exc).__name__}, check the address and your connection"
     return str(exc) or type(exc).__name__

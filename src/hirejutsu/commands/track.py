@@ -137,6 +137,10 @@ def mark(app, args) -> int:
         # Only skip takes a reason.
         note_reason(app.store, job.id, getattr(args, "reason", None))
         app.console.print(Text(f"Marked job {job.id} as {args.status}: {job.title} at {job.company}"))
+        if args.status == "interview":
+            # Imported here, as the prep command imports this module for its job arguments.
+            from .prep import after_interview
+            after_interview(app, job)
     return 0 if len(jobs) == len(args.ids) else 1
 
 

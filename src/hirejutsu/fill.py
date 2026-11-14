@@ -1,0 +1,221 @@
+"""Filling Greenhouse, Lever and Ashby application forms from the applicant details.
+
+Each of them asks for the whole application on one page. Like workday.py, everything here works on a
+small page object, so it runs the same against the browser (see browser.py) and against the fake page
+in the tests.
+"""
+
+import re
+from datetime import date
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+from .applicant import Applicant
+from .companies import GREENHOUSE_HOSTS, companies_for, segment_after
+from .config import Config
+from .forms import ANSWERABLE, PAUSE, UPLOADS, Field, Report, Want, answer_key, fill_values, find, settle, words
+from .models import Job
+from .tailor import FOLDER, file_name
+from .workday import job_page
+
+NAMES = {"greenhouse": "Greenhouse", "lever": "Lever", "ashby": "Ashby", "workday": "Workday"}
+LEVER_HOSTS = ("jobs.lever.co", "jobs.eu.lever.co")
+ASHBY_HOST = "jobs.ashbyhq.com"
+WORKDAY_HOSTS = (".myworkdayjobs.com", ".myworkdaysite.com")
+# Lever and Ashby show the form on a page of its own, after the job's link.
+FORM_PAGES = {"lever": "/apply", "ashby": "/application"}
+# The ids of the box for your resume on Greenhouse and Lever, and on Ashby.
+RESUME = ("resume", "_systemfield_resume")
+# The id of the box on Greenhouse for the country of your phone number.
+PHONE_COUNTRY = ("country",)
+# A box that asks for a cover letter. Forms without one take it in the box for anything else to add.
+COVER_LETTER = r".*cover letter"
+ANYTHING_ELSE = r"additional information$"
+# How a question that wants a yes or a no starts.
+YES_OR_NO = r"(are|do|does|did|have|has|is|will|would|can|could)\b"
+# Voluntary self-identification: the ids Greenhouse, Lever and Ashby give each question, and how its label starts.
+SELF_ID = {
+    "gender": (("gender", "eeo[gender]", "_systemfield_eeoc_gender"), r"gender$"),
+    "ethnicity": (("race", "eeo[race]", "_systemfield_eeoc_race"), r"race|ethnicity"),
+    "veteran_status": (("veteran_status", "eeo[veteran]", "_systemfield_eeoc_veteran_status"), r"veteran"),
+    "disability": (("disability_status", "eeo[disability]", "_systemfield_eeoc_disability_status"), r"disability"),
+}
+# Fields that take one of a few answers.
+CHOICES = ("select", "radio", "checkboxes")
+
+
+def posting(link: str) -> tuple[str, str] | None:
+    """The form system a job link is on and the job's id there, like ("lever", id), or None for other sites."""
+    url = urlparse(link if "://" in link else f"https://{link}")
+    host = (url.hostname or "").lower()
+    path = [part for part in url.path.split("/") if part]
+    query = parse_qs(url.query)
+    if host in GREENHOUSE_HOSTS:
+        # Job pages are /{board}/jobs/{id}, and embedded forms /embed/job_app?token={id}.
+        found = "greenhouse", query.get("token", [""])[0] if path[:1] == ["embed"] else segment_after(path, "jobs")
+    elif "gh_jid" in query:
+        # A company's own careers page with a Greenhouse form in it.
+        found = "greenhouse", query["gh_jid"][0]
+    elif host in LEVER_HOSTS:
+        found = "lever", path[1] if len(path) > 1 else ""
+    elif host == ASHBY_HOST:
+        found = "ashby", path[1] if len(path) > 1 else ""
+    elif host.endswith(WORKDAY_HOSTS):
+        found = "workday", job_page(link)
+    else:
+        return None
+    return found if found[1] else None
+
+
+def form_page(link: str, system: str) -> str:
+    """The link of the page with the job's form. Greenhouse and Workday show it on the job's own page."""
+    url = urlparse(link)
+    end = FORM_PAGES.get(system, "")
+    path = url.path.rstrip("/")
+    if not end or path.endswith(end):
+        return link
+    return url._replace(path=path + end).geturl()
+
+
+def saved_link(config: Config, job: Job) -> str:
+    """The link to open for a saved job: its own, or for a Greenhouse job its page on the company's board.
+
+    Greenhouse jobs often link to the company's own site, which may show the form in its own way. The board
+    is known when the company is among yours.
+    """
+    if job.source != "greenhouse" or urlparse(job.url).hostname in GREENHOUSE_HOSTS:
+        return job.url
+    board = next((company.slug for company in companies_for(config, "greenhouse") if company.name == job.company), "")
+    return f"https://job-boards.greenhouse.io/{board}/jobs/{job.external_id}" if board else job.url
+
+
+def tailored(config: Config, details: Applicant, company: str) -> tuple[Path | None, Path | None]:
+    """The newest resume hirejutsu tailor wrote for a company and the cover note written with it, or None."""
+    # Tailor names them like Asha_Rao_Resume_Acme_2026-11-12_2, with a number for a second run on a day.
+    today = date.today()
+    resume = file_name(details, "Resume", company, today).removesuffix(today.isoformat())
+    note = file_name(details, "Cover_Note", company, today).removesuffix(today.isoformat())
+    written = re.compile(re.escape(resume) + r"(\d{4}-\d{2}-\d{2})(?:_(\d+))?")
+    found = {}
+    for path in (config.home / FOLDER).glob("*.docx"):
+        parts = written.fullmatch(path.stem)
+        if parts:
+            found[(parts[1], int(parts[2] or 1))] = path
+    if not found:
+        return None, None
+    newest = found[max(found)]
+    letter = newest.with_name(note + newest.stem[len(resume):] + ".docx")
+    return newest, letter if letter.exists() else None
+
+
+def wait_for_form(page) -> None:
+    """Wait until the page shows a form and its fields stop changing. Raises WindowClosed when the window is closed."""
+    while not page.fields():
+        page.wait(PAUSE)
+    settle(page)
+
+
+def fill_form(
+    page, system: str, details: Applicant, resume: Path | None = None, cover_letter: Path | None = None,
+    cover_text: str = "",
+) -> Report:
+    """Fill the empty fields hirejutsu knows on a Greenhouse, Lever or Ashby form.
+
+    cover_text is the cover letter as text, for a form that asks for it in a box for text.
+    """
+    report = Report(f"{NAMES[system]} form")
+    # The files go first, as Lever reads the resume and fills in the fields that are still empty.
+    fill_values(page, [Want(readable(resume), RESUME, r"resume|cv", kinds=("file",))], report)
+    fill_cover_letter(page, readable(cover_letter), cover_text, report)
+    fill_values(page, contact(details), report)
+    fill_values(page, phone_and_place(details, page.fields()), report)
+    fill_values(page, current_job(details), report)
+    fill_values(page, links(details.links), report)
+    fill_questions(page, details.answers, report)
+    fill_values(page, self_id(details.answers), report)
+    # A check box left empty is an answer too, unless the form needs it ticked.
+    report.left = [item for item in page.fields() if not item.value and (item.required or item.kind != "checkbox")]
+    return report
+
+
+def readable(path: Path | None) -> str:
+    """The path of a file to upload, or "" when there is none or it is of a kind forms cannot read."""
+    return str(path) if path and path.suffix.lower() in UPLOADS else ""
+
+
+def fill_cover_letter(page, upload: str, text: str, report: Report) -> None:
+    """The cover letter goes in a box for files that asks for one, or else its text in a box for text."""
+    box = Want(upload, ("cover_letter",), COVER_LETTER, kinds=("file",))
+    if not find(page.fields(), box):
+        box = Want(text, ("comments",), f"{COVER_LETTER}|{ANYTHING_ELSE}", kinds=("text", "textarea"))
+    fill_values(page, [box], report)
+
+
+def contact(details: Applicant) -> list[Want]:
+    """Where your name and email go, and the country of your phone number."""
+    return [
+        Want(details.first_name, ("first_name",), r"(legal )?first name"),
+        Want(details.last_name, ("last_name",), r"(legal )?last name"),
+        # Lever and Ashby ask for the whole name in one box.
+        Want(details.name, ("name", "_systemfield_name"), r"(full )?name$"),
+        Want(details.email, ("email", "_systemfield_email"), r"e-?mail"),
+        # Greenhouse asks for the country of the phone number in a box of its own.
+        Want(details.address.get("country", ""), PHONE_COUNTRY),
+    ]
+
+
+def phone_and_place(details: Applicant, fields: list[Field]) -> list[Want]:
+    """Where your phone number and your place go, once the country of the number is filled in."""
+    address = details.address
+    country = find(fields, Want("", PHONE_COUNTRY))
+    phone = details.phone
+    # The country code goes before the number, unless the form holds its country in a box of its own.
+    if phone and details.phone_code and not (country and country.value):
+        phone = f"{details.phone_code} {phone}"
+    place = ", ".join(filter(None, (address.get("city"), address.get("state"), address.get("country"))))
+    return [
+        Want(phone, ("phone",), r"phone|mobile"),
+        Want(place, ("candidate-location", "location"), r"(current )?location( \(city\))?$"),
+    ]
+
+
+def current_job(details: Applicant) -> list[Want]:
+    """Where the company and title of your current job go. It is the first job without an end date."""
+    current = next((position for position in details.work if not position.end), None)
+    if current is None:
+        return []
+    return [
+        Want(current.company, ("org",), r"current (company|employer)( name)?$"),
+        Want(current.title, (), r"current (job )?title$|current (role|position)$"),
+    ]
+
+
+def links(urls: dict) -> list[Want]:
+    """Where LinkedIn, GitHub and your own site go. Your site is the portfolio link, or else any other one."""
+    site = urls.get("portfolio") or next((url for name, url in urls.items() if name not in ("linkedin", "github")), "")
+    return [
+        Want(urls.get("linkedin", ""), ("urls[LinkedIn]",), r"linkedin"),
+        Want(urls.get("github", ""), ("urls[GitHub]",), r"github"),
+        Want(site, ("urls[Portfolio]",), r"(personal )?(website|portfolio)"),
+    ]
+
+
+def fill_questions(page, answers: dict, report: Report) -> None:
+    """Answer each question whose text asks for one of your answers."""
+    for question in page.fields():
+        key = answer_key(question.label)
+        answer = answers.get(key, "") if key else ""
+        if answer and question.kind in ANSWERABLE and suits(answer, question):
+            fill_values(page, [Want(answer, question.ids, re.escape(question.label) + "$")], report)
+
+
+def self_id(answers: dict) -> list[Want]:
+    """Where your answers to the voluntary self-identification go. Questions you left empty are left for you."""
+    return [Want(answers.get(key, ""), ids, label, kinds=CHOICES) for key, (ids, label) in SELF_ID.items()]
+
+
+def suits(answer: str, question: Field) -> bool:
+    """False for a yes or a no in a box for text whose question asks for more, like an address."""
+    if question.kind in ("text", "textarea") and words(answer) in ("yes", "no"):
+        return re.match(YES_OR_NO, question.label, re.IGNORECASE) is not None
+    return True
