@@ -20,6 +20,8 @@ JavaScript modules. Nothing is built, installed or loaded from the internet.
 | `src/hirejutsu/ui/window.py` | finds Edge or Chrome and opens the app window |
 | `src/hirejutsu/ui/static/index.html` | the page shell: header, navigation, content |
 | `src/hirejutsu/ui/static/app.js` | the list of screens, the navigation, the status area, Quit |
+| `src/hirejutsu/ui/static/icons.js` | the line icons, and `enso`, the brushed ring of the seal and the scores |
+| `src/hirejutsu/ui/static/palette.js` | Ctrl+K, to go to a screen or search the jobs from anywhere |
 | `src/hirejutsu/ui/static/router.js` | shows the screen for the address after the `#` |
 | `src/hirejutsu/ui/static/api.js` | `get` and `post`, which send the token and show errors |
 | `src/hirejutsu/ui/static/parts.js` | the pieces screens are built from |
@@ -118,9 +120,10 @@ export async function show(root) {
 }
 ```
 
-2. Add it to `SCREENS` in `app.js`: `["/companies", companies, "Companies"]`. The third part is its
-   name in the navigation. Leave it out for a screen that is reached from another one, like
-   `["/jobs/:id", job]`, whose `show` gets `{ params: { id }, query }`.
+2. Add it to `SCREENS` in `app.js`: `["/companies", companies, "Companies", "companies"]`. The third
+   part is its name in the navigation and the fourth its icon in `icons.js`. Leave both out for a
+   screen that is reached from another one, like `["/jobs/:id", job]`, whose `show` gets
+   `{ params: { id }, query }`. A screen in the navigation can also be reached with Ctrl+K.
 3. Add its styles at the end of `app.css`, under a comment with its name.
 
 What to know when writing one:
@@ -149,12 +152,23 @@ What to know when writing one:
 
 ## The look
 
-Calm and practical: system fonts, neutral colours and one accent, no decoration. `app.css` starts
-with the variables to use: `--bg`, `--panel`, `--ink`, `--muted`, `--line`, `--soft`, `--accent`,
-`--accent-soft` and `--danger` for colours, each with a dark value that follows the system, and
-`--text-xs` to `--text-xl` for sizes. Spacing is in steps of 4px. A filled `primary` button is for
-the one main action of a screen or dialog. Every screen has to work from a full screen down to a
-narrow window, and with the keyboard alone.
+A calm place to work through the day's jobs: stone and pine colours, Windows' own Segoe UI Variable,
+and one mark of its own, the brushed ring. It is the seal beside the name and the ring each score
+sits in, drawn by `enso(value)` in `icons.js`, and it draws itself once as the app opens. Keep it
+for scores and the seal, so it stays the one thing that stands out.
+
+`app.css` starts with the variables to use: `--bg`, `--side`, `--panel`, `--ink`, `--muted`,
+`--faint`, `--line`, `--soft`, `--accent`, `--accent-soft` and `--danger` for colours, `--info`,
+`--gold` and `--good` with their `-soft` ones for statuses, each with a dark value that follows the
+system, and `--text-xs` to `--text-2xl` for sizes. Headings use `--font-display`. Spacing is in
+steps of 4px. Cards and tables have a border, not a shadow; only what floats, like a dialog or a
+toast, has `--shadow-float`.
+
+A filled `primary` button is for the one main action of a screen or dialog. `button(label, onClick,
+{ icon })` puts an icon from `icons.js` before the label; use one where it helps to find the button
+at a glance, not on every button. Motion answers what you do, like a dialog opening, and keeps to
+what changed. Every screen has to work from a full screen down to a narrow window, with the keyboard
+alone, and with reduced motion.
 
 ## Tests
 
