@@ -1,4 +1,5 @@
 // The pieces screens are built from.
+import { icon as drawn } from "./icons.js";
 
 // An element with attributes and children, like h("a", { href: "#/jobs" }, "Jobs"). An attribute that is null
 // or false is left out, onClick and the like listen for events, and text is added as text, never as HTML.
@@ -25,10 +26,11 @@ function shown(children) {
 }
 
 // A button that calls onClick. kind "primary" is for the main action, pressed is true or false for a button
-// that shows a choice, and disabled greys it out.
-export function button(label, onClick, { kind = null, pressed = null, disabled = false } = {}) {
+// that shows a choice, disabled greys it out and icon names an icon from icons.js to show before the label.
+export function button(label, onClick, { kind = null, pressed = null, disabled = false, icon = null } = {}) {
   const state = pressed === null ? null : String(pressed);
-  return h("button", { type: "button", class: kind, "aria-pressed": state, disabled, onClick }, label);
+  return h("button", { type: "button", class: kind, "aria-pressed": state, disabled, onClick }, icon && drawn(icon),
+    label);
 }
 
 // The top of a screen: its name, and a few short facts on the right. A fact is text or an element, like a badge.
