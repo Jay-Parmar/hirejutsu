@@ -97,6 +97,7 @@ function showFetched() {
 // header and the screen show what it changed, as they do when you come back to the window.
 function showTask(task, ended) {
   seen = task;
+  document.body.classList.toggle("busy", Boolean(task && task.running));
   if (task && task.running) status(`${task.name}: ${task.lines.at(-1) || "starting"}`);
   if (!ended) return;
   if (task.error) toast(`${task.name} failed: ${task.error}`, { error: true });

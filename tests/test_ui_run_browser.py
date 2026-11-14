@@ -129,6 +129,17 @@ def test_the_header_says_how_a_task_goes_while_it_runs(page, client):
     expect(page.locator("#status")).to_have_text("No jobs fetched yet")
 
 
+def test_a_line_moves_above_the_status_while_a_task_runs(page, client):
+    expect(page.locator("body")).not_to_have_class("busy")
+    work, ready, go = held("Fetching from 2 sources")
+    client.server.tasks.start("Run now", work)
+    ready.wait(10)
+    page.evaluate("window.dispatchEvent(new Event('focus'))")
+    expect(page.locator("body")).to_have_class("busy")
+    go.set()
+    expect(page.locator("body")).not_to_have_class("busy")
+
+
 def test_in_a_narrow_window_a_long_step_is_cut_short_in_the_header(page, client):
     page.set_viewport_size({"width": 430, "height": 800})
     work, ready, go = held("Fetched Workable career pages and the boards of 40 more companies, 13 of 14")
