@@ -138,13 +138,38 @@ def test_ask_turns_request_errors_into_user_errors():
         ai.ask("s", "p", settings(), FakeClient({CLAUDE_URL: requests.ConnectionError("no network")}))
 
 
-def test_ask_error_includes_the_api_message():
+def test_ask_error_keeps_only_the_status():
     response = requests.Response()
     response.status_code = 404
     response._content = b'{"error": {"message": "model: claude-nope not found"}}'
     client = FakeClient({CLAUDE_URL: requests.HTTPError("404 Client Error", response=response)})
-    with pytest.raises(HirejutsuError, match="claude-nope not found"):
+    with pytest.raises(HirejutsuError, match="HTTP 404$") as failed:
         ai.ask("s", "p", settings(model="claude-nope"), client)
+    assert "claude-nope" not in str(failed.value)
+
+
+@pytest.mark.parametrize("reason", [PROFILE.text, "prefix sk-ant-test", "<resume>text", "x" * 241])
+def test_private_reasons_never_reach_the_cache_or_reports(reason, store):
+    matches = saved_matches(store, 0.5)
+    reply = json.dumps([{"id": matches[0].job.id, "score": 9, "reason": reason}])
+    client = FakeClient({CLAUDE_URL: claude_reply(reply)})
+    for _ in range(2):
+        match = ai.rerank(matches, PROFILE, settings(), store, client)[0]
+        assert match.reasons == ["Skills: python"]
+        assert match.score == 0.7
+    assert store.conn.execute("SELECT reason FROM ai_scores").fetchone()[0] == ""
+    assert len(client.calls) == 1
+
+
+def test_provider_error_is_private_in_batch_logs(store, caplog):
+    response = requests.Response()
+    response.status_code = 400
+    response._content = b"private body"
+    client = FakeClient({CLAUDE_URL: requests.HTTPError("private url", response=response)})
+    matches = saved_matches(store, 0.4)
+    assert ai.rerank(matches, PROFILE, settings(), store, client) == matches
+    assert "HTTP 400" in caplog.text
+    assert "private" not in caplog.text
 
 
 def test_explain_asks_about_one_job_and_returns_the_answer():

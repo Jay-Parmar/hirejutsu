@@ -48,6 +48,7 @@ PROVIDERS = {
 # Thinking counts toward this limit, so leave plenty of room for the answer itself.
 MAX_TOKENS = 16000
 MAX_REPLY_CHARS = 4096
+MAX_REASON_CHARS = 240
 
 SYSTEM = (
     "You help a job seeker decide where to apply. You compare their resume with job postings and judge "
@@ -94,10 +95,23 @@ def ask(system: str, prompt: str, settings: dict, client: http.Client) -> str:
         raise HirejutsuError(f"Unknown ai.provider '{provider}'. Use anthropic or openai.")
     send = _ask_anthropic if provider == "anthropic" else _ask_openai
     try:
-        return send(system, prompt, settings, client)
+        answer = send(system, prompt, settings, client)
+        if not isinstance(answer, str):
+            raise HirejutsuError("The model returned an invalid answer.")
+        return answer
     except requests.RequestException as exc:
-        body = exc.response.text[:300] if exc.response is not None else ""
-        raise HirejutsuError(f"AI request failed: {exc} {body}".strip()) from exc
+        # Provider errors can include the request body or credentials in the URL.
+        if isinstance(exc, requests.Timeout):
+            reason = "timeout"
+        elif isinstance(exc, requests.ConnectionError):
+            reason = "no network connection"
+        elif exc.response is not None:
+            reason = f"HTTP {exc.response.status_code}"
+        else:
+            reason = "request error"
+        raise HirejutsuError(f"AI request failed: {reason}") from None
+    except (KeyError, IndexError, TypeError, ValueError, AttributeError):
+        raise HirejutsuError("The model returned an invalid answer.") from None
 
 
 def _ask_anthropic(system: str, prompt: str, settings: dict, client: http.Client) -> str:
@@ -149,7 +163,7 @@ def rerank(matches: list[Match], profile: Profile, settings: dict, store: Store,
             keys[job.id] = key
             todo.append(job)
         else:
-            scores[job.id] = cached
+            scores[job.id] = _safe_score(cached, resume, settings)
     size = max(1, settings["batch_size"])
     for start in range(0, len(todo), size):
         found = _score_batch(todo[start:start + size], resume, settings, client)
@@ -173,12 +187,20 @@ def _score_batch(jobs: list[Job], resume: str, settings: dict, client: http.Clie
     try:
         reply = ask(SYSTEM, prompt, settings, client)
     except Exception as exc:  # The daily run must never fail because of the AI.
-        log.warning("AI scoring failed for a batch of %d, keeping their usual scores: %s", len(jobs), exc)
+        reason = str(exc) if isinstance(exc, HirejutsuError) else "unexpected response"
+        log.warning("AI scoring failed for a batch of %d, keeping their usual scores: %s", len(jobs), reason)
         return {}
     scores = parse_scores(reply, {job.id for job in jobs})
     if len(scores) < len(jobs):
         log.warning("AI scored only %d of %d jobs, the rest keep their usual scores", len(scores), len(jobs))
-    return scores
+    return {job_id: _safe_score(score, resume, settings) for job_id, score in scores.items()}
+
+
+def _safe_score(score: tuple[float, str], resume: str, settings: dict) -> tuple[float, str]:
+    value, reason = score
+    if len(reason) > MAX_REASON_CHARS or _private_reply(reason, resume, settings):
+        return value, ""
+    return score
 
 
 def _blend(match: Match, scored: tuple[float, str] | None, weight: float) -> Match:
@@ -237,8 +259,7 @@ def _answer(job: Job, profile: Profile, settings: dict, client: http.Client,
     reply = ask(system, prompt, settings, client).strip()
     # Keep prompt echoes out of both the reply cache and the recruiter reports.
     resume = profile.text[: settings["max_resume_chars"]].strip()
-    secret = os.environ.get(settings["api_key_env"])
-    if "<resume>" in reply.lower() or _echoes_resume(resume, reply) or (secret and secret in reply):
+    if _private_reply(reply, resume, settings):
         raise HirejutsuError("The model repeated private input. Discarded its answer.")
     if body is not None and len(reply) > MAX_REPLY_CHARS:
         raise HirejutsuError("The generated email is too long. Keeping the original draft.")
@@ -247,7 +268,10 @@ def _answer(job: Job, profile: Profile, settings: dict, client: http.Client,
     return reply
 
 
-def _echoes_resume(resume: str, reply: str) -> bool:
+def _private_reply(reply: str, resume: str, settings: dict) -> bool:
+    secret = os.environ.get(settings["api_key_env"])
+    if "<resume>" in reply.lower() or (secret and secret in reply):
+        return True
     original = " ".join(resume.casefold().split())
     answer = " ".join(reply.casefold().split())
     # A profile can be as short as a single skill.
@@ -273,7 +297,7 @@ def parse_scores(reply: str, job_ids: set[int]) -> dict[int, tuple[float, str]]:
     for item in _json_list(reply):
         try:
             job_id, score = int(item["id"]), float(item["score"])
-        except (KeyError, TypeError, ValueError):
+        except (KeyError, TypeError, ValueError, OverflowError):
             continue
         if job_id in job_ids and 0 <= score <= 10:
             scores[job_id] = (score, clean(str(item.get("reason") or "")))

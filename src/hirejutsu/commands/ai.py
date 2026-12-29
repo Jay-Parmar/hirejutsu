@@ -23,7 +23,7 @@ def register(sub) -> None:
 
 def check(app, args) -> int:
     settings = ai.load_settings(app.config)
-    app.console.print(Text(f"Testing {settings['model']} from {settings['provider']} at {settings['base_url']}"))
+    app.console.print(Text(f"Testing {settings['model']} from {settings['provider']}"))
     try:
         reply = ai.ask("Answer with one word.", "Say OK.", settings, ai.make_client(settings))
     except HirejutsuError as exc:
