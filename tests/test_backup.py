@@ -1,5 +1,5 @@
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 import yaml
@@ -9,7 +9,8 @@ from hirejutsu.backup import backup, restore
 from hirejutsu.cli import main
 from hirejutsu.commands.data import cleanup
 from hirejutsu.errors import HirejutsuError
-from hirejutsu.models import Job
+from hirejutsu.models import Job, Match
+from hirejutsu.report import markdown
 from hirejutsu.store import Store
 
 
@@ -18,7 +19,11 @@ def test_clean_preview_matches_write_and_keeps_history(tmp_path):
     folder = tmp_path / "reports"
     folder.mkdir()
     daily = folder / "2021-01-02.md"
-    daily.write_bytes(b"hello")
+    daily.write_text(markdown([Match(Job("demo", "a", "Dev", "Acme", "https://x", id=1), 0.5)],
+                              date(2021, 1, 2)), encoding="utf-8")
+    size = daily.stat().st_size
+    notes = folder / "2021-01-03.md"
+    notes.write_text("My notes")
     other = folder / "2021-01-02.notes"
     other.touch()
     with app.store as store:
@@ -31,10 +36,10 @@ def test_clean_preview_matches_write_and_keeps_history(tmp_path):
         with store.conn:
             store.conn.execute("UPDATE ai_replies SET created_at = '2021-01-02'")
         preview = cleanup(app, 90, False)
-        assert preview == {"jobs": 1, "expired_replies": 1, "reports": 1, "report_bytes": 5, "written": False}
+        assert preview == {"jobs": 1, "expired_replies": 1, "reports": 1, "report_bytes": size, "written": False}
         assert daily.exists() and store.get_job(4)
         assert cleanup(app, 90, True) == {**preview, "written": True}
-        assert not daily.exists() and other.exists()
+        assert not daily.exists() and other.exists() and notes.read_text() == "My notes"
         assert [store.get_job(i).id for i in (1, 2, 3)] == [1, 2, 3]
         assert store.get_job(4) is None
         assert cleanup(app, 90, False)["expired_replies"] == 0

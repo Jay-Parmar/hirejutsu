@@ -249,11 +249,43 @@ def prune_reports(folder: Path, day: date, keep_days: int) -> None:
     """Delete report files dated more than keep_days before day. 0 keeps everything."""
     if keep_days <= 0:
         return
-    cutoff = day - timedelta(days=keep_days)
+    for path in old_reports(folder, day - timedelta(days=keep_days)):
+        path.unlink(missing_ok=True)
+
+
+def old_reports(folder: Path, cutoff: date) -> list[Path]:
+    """A date in the filename alone does not identify a Hirejutsu report."""
+    if folder.is_symlink() or folder.resolve() != folder.absolute():
+        return []
+    found = []
     for path in folder.glob("????-??-??.*"):
+        if path.suffix[1:] not in FORMATS or path.is_symlink() or not path.is_file():
+            continue
         try:
             dated = date.fromisoformat(path.stem)
-        except ValueError:
+            if dated < cutoff and path.stem == dated.isoformat() and daily_report(path):
+                found.append(path)
+        except (ValueError, OSError, RecursionError):
             continue
-        if dated < cutoff and path.suffix[1:] in FORMATS:
-            path.unlink()
+    return found
+
+
+def daily_report(path: Path) -> bool:
+    """Check the markers written by render before deleting old exports."""
+    with path.open(encoding="utf-8-sig") as file:
+        if path.suffix == ".csv":
+            return file.readline(1024).rstrip() == ",".join(EXPORT_FIELDS)
+        if path.suffix == ".json":
+            if not file.read(64).startswith('[\n  {\n    "rank": 1,'):
+                return False
+            file.seek(0)
+            rows = json.load(file)
+            return isinstance(rows, list) and all(
+                isinstance(row, dict) and list(row) == EXPORT_FIELDS and row["rank"] == index
+                for index, row in enumerate(rows, start=1)
+            )
+        title = f"Job picks for {path.stem}"
+        if path.suffix == ".md":
+            return file.readline(128).rstrip() == f"# {title}"
+        header = file.read(16384)
+        return f"<title>{title}</title>" in header and "<code>hirejutsu applied &lt;id&gt;</code>" in header

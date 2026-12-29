@@ -7,7 +7,7 @@ from pathlib import Path
 
 from .. import backup
 from ..errors import HirejutsuError
-from ..report import FORMATS
+from ..report import old_reports
 
 
 def register(sub) -> None:
@@ -33,14 +33,7 @@ def cleanup(app, days: int, write: bool) -> dict:
     reports = []
     folder = app.config.reports_dir
     if folder.resolve().is_relative_to(app.home.resolve()) and folder.resolve() != app.home.resolve():
-        for path in folder.glob("????-??-??.*"):
-            if path.suffix[1:] not in FORMATS or path.is_symlink() or not path.is_file():
-                continue
-            try:
-                if date.fromisoformat(path.stem) < date.today() - age:
-                    reports.append(path)
-            except ValueError:
-                continue
+        reports = old_reports(folder, date.today() - age)
     size = sum(path.stat().st_size for path in reports)
     expired = app.store.conn.execute(
         "SELECT COUNT(*) FROM ai_replies WHERE created_at <= datetime('now', '-7 days')"
