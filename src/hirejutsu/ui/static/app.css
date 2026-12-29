@@ -2855,6 +2855,36 @@ dialog.palette {
   color: var(--gold);
 }
 
+.plan-change p,
+.posting-change h3 {
+  margin: 8px 0 0;
+  color: var(--ink);
+  font-size: var(--text-sm);
+}
+
+.posting-change dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 6px;
+  margin: 4px 0 0;
+}
+
+.posting-change dl div {
+  padding: 8px 10px;
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+
+.posting-change dt {
+  font-weight: 600;
+  font-size: var(--text-xs);
+}
+
+.posting-change dd {
+  margin: 2px 0 0;
+  color: var(--ink);
+}
+
 .record-submission {
   overflow-wrap: anywhere;
 }

@@ -183,8 +183,7 @@ function application(screen, item) {
     h("div", { class: "application-info" },
       h("div", { class: "application-title" }, h("h2", {}, title), state),
       h("p", { class: "about" }, facts.join(" · ")),
-      item.changed.length > 0 && h("p", { class: "plan-change" },
-        `Changed since preparation: ${item.changed.join(", ")}. Check the job before preparing again.`),
+      item.changed.length > 0 && planChanges(item),
       item.status === "unsupported" && h("p", {}, "Open the job to see how to apply."),
       (item.resume || item.cover_letter) && h("div", { class: "attachments" },
         item.resume && h("span", {}, icon("fill"), "Resume", h("strong", {}, item.resume)),
@@ -200,6 +199,20 @@ function application(screen, item) {
     ),
     actions.length > 0 && h("div", { class: "actions" }, actions),
   );
+}
+
+function planChanges(item) {
+  const names = { title: "Job title", company: "Company", location: "Location", description: "Requirements and description" };
+  const side = (label, text) => h("div", {}, h("dt", {}, label), h("dd", {}, text || "Not listed"));
+  const changes = item.posting_changes.map(({ field, before, after }) =>
+    h("div", { class: "posting-change" },
+      h("h3", {}, names[field]),
+      h("dl", {}, side("Before", before), side("Now", after))));
+  return h("div", { class: "plan-change" },
+    h("strong", {}, `Changed since preparation: ${item.changed.join(", ")}`),
+    changes,
+    item.changed.includes("posting") && !changes.length && h("p", {}, "No matching excerpt was saved for this change."),
+    h("p", {}, h("a", { href: `#/jobs/${item.id}` }, "Check the full posting"), " before preparing again."));
 }
 
 function review(item) {
