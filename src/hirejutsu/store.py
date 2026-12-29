@@ -811,6 +811,12 @@ class Store:
             )
             if not cursor.rowcount:
                 raise HirejutsuError(f"Application {job_id} is not running")
+            # Keep the answer locked against edits until its handoff is visible.
+            pending = result.get("questions", []) if result.get("reason") == "required_fields" else []
+            self.conn.execute("""
+                UPDATE writing_drafts SET approved = 0
+                WHERE job_id = ? AND approved = 1 AND field NOT IN (SELECT value FROM json_each(?))
+            """, (job_id, json.dumps([item["id"] for item in pending if "id" in item])))
 
     def release_application(self, job_id: int) -> None:
         """Release the browser slot once the runner closes, preserving any result it reported."""

@@ -12,7 +12,7 @@ from .applications import ApplicationBlocked, eligible_job, make_plan, revision
 from .commands.applications import parse_cursor
 from .errors import HirejutsuError
 from .forms import CONSENT, QUESTIONS, settle
-from .verified_application import Handoff, question, result
+from .verified_application import Handoff, question, result, resume_fields
 
 WRITING = re.compile(
     r"\b(why (?:us|this|our)|motivations?|project|accomplishment|achievement|cover letter|"
@@ -164,13 +164,6 @@ def apply_one(app, number: int, page) -> dict | None:
     ).fetchone()
     if row is None:
         return None
-    with app.store.conn:
-        claimed = app.store.conn.execute(
-            "UPDATE writing_drafts SET approved = 0 WHERE job_id = ? AND revision = ? AND approved = 1",
-            (number, row["revision"]),
-        )
-    if not claimed.rowcount:
-        return None
     current = App(app.home)
     try:
         with current.store:
@@ -191,13 +184,15 @@ def apply_one(app, number: int, page) -> dict | None:
     found = [item for item in fields if question(item) == target]
     if len(found) != 1 or found[0] not in page.review_fields or found[0].input_type not in ("text", "textarea"):
         raise Handoff("form_changed")
-    if not found[0].required or found[0].value or len(page.retained(fields)) != len(page.written):
+    if not found[0].required or found[0].value or len(resume_fields(fields)) != 1:
+        raise Handoff("form_changed")
+    if len(page.retained(fields)) != len(page.written):
         raise Handoff("form_changed")
     if not page.fill(found[0], row["body"]):
         raise Handoff("form_changed")
     settle(page)
     fields = page.checked_fields(complete=True)
-    if len(page.retained(fields)) != len(page.written):
+    if len(resume_fields(fields)) != 1 or len(page.retained(fields)) != len(page.written):
         raise Handoff("form_changed")
     missing = [item for item in fields if item.required and not item.value]
     page.review_fields = [item for item in missing if item in page.review_fields]
@@ -205,4 +200,6 @@ def apply_one(app, number: int, page) -> dict | None:
     if invalid or missing:
         reason = "invalid_fields" if invalid else "required_fields"
         return result("needs_input", reason, len(page.written), [question(item) for item in missing + invalid])
+    if fields != page.checked_fields(complete=True):
+        raise Handoff("form_changed")
     return result("ready_for_review", "form_filled", len(page.written))

@@ -92,4 +92,21 @@ def test_profile_change_blocks_an_approved_answer_before_browser_access(app):
     (app.home / "applicant.yaml").write_text("first_name: Asha\nemail: changed@example.org\n")
     with pytest.raises(Handoff, match="plan_changed"):
         writing.apply_one(app, 1, None)
+    app.store.finish_application(1, {"status": "needs_user", "reason": "plan_changed"})
+    assert writing.apply_one(app, 1, None) is None
+
+
+def test_approval_cannot_be_replaced_while_the_form_is_settling(app):
+    item = draft(app)
+    writing.save(app, [item], approve=True)
+
+    class Page:
+        def checked_fields(self, complete):
+            with pytest.raises(AgentError, match="stale_question"):
+                writing.save(app, [{**item, "text": "Replacement."}], approve=True)
+            return []
+
+    with pytest.raises(Handoff, match="form_changed"):
+        writing.apply_one(app, 1, Page())
+    app.store.finish_application(1, {"status": "needs_user", "reason": "form_changed"})
     assert writing.apply_one(app, 1, None) is None
