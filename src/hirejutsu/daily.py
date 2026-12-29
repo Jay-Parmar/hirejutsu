@@ -34,15 +34,16 @@ def ranking_settings(config: Config) -> dict:
     return settings
 
 
-def pick_today(store: Store, config: Config, profile: Profile, now: datetime, client: Client | None = None) -> list[Match]:
-    """Add the best candidates to today's picks and return them. With ai.enabled an AI rescores a longer shortlist."""
+def pick_today(store: Store, config: Config, profile: Profile, now: datetime, client: Client | None = None,
+               *, allow_ai: bool = True) -> list[Match]:
+    """Add today's picks. Local runs can bypass the configured AI scorer."""
     settings = ranking_settings(config)
     network = referrals.load_network(config, strict=False)
     lessons = learning.load_lessons(store, config, now)
-    ai_settings = ai.load_settings(config)
+    ai_settings = ai.load_settings(config) if allow_ai else None
     jobs = candidates(store, now)
     earlier = store.picks(now.date())
-    if ai_settings["enabled"]:
+    if ai_settings and ai_settings["enabled"]:
         # Room for the earlier picks, which are likely on the shortlist again.
         shortlist = rank(jobs, profile, {**settings, "top": ai_settings["candidates"] + len(earlier)}, now)
         rescored = ai.rerank(shortlist, profile, ai_settings, store, client or ai.make_client(ai_settings))

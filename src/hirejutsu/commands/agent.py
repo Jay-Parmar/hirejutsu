@@ -9,7 +9,7 @@ import sys
 from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime
 
-from .. import agent_jobs, agent_tasks, applications, doctor
+from .. import agent_jobs, agent_run, agent_tasks, applications, doctor
 from ..agent_common import AgentError, job_id, positive
 from ..errors import ConfigError, HirejutsuError
 from .applications import STAGES
@@ -23,6 +23,7 @@ def register(sub) -> None:
     parser.add_argument("--since", metavar="REV", help="return {} when the inbox is unchanged")
     parser.set_defaults(func=dispatch, action=inbox)
     commands = parser.add_subparsers(dest="operation", metavar="action")
+    agent_run.register(commands)
     agent_jobs.register(commands)
     agent_tasks.register(commands)
 
@@ -60,10 +61,12 @@ def dispatch(app, args) -> int:
         logging.disable(logging.CRITICAL)
         with open(os.devnull, "w") as sink, redirect_stdout(sink), redirect_stderr(sink):
             result = invoke(args.action, app, args)
+            if args.operation in ("run", "prepare") and "error" not in result:
+                result["inbox"] = invoke(inbox, app, args)
     finally:
         logging.disable(level)
     write(result)
-    return int("error" in result or "fail" in result)
+    return int("error" in result or "fail" in result or "issues" in result or "error" in result.get("inbox", {}))
 
 
 def invoke(action, app, args) -> dict:
