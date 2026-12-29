@@ -22,6 +22,8 @@ class VerifiedPage(browser.FormPage):
 
     system: str
     identity_fields: set[str]
+    form_selector = "form#application-form"
+    resume_id: str | None = None
 
     def matches(self, link: str) -> bool:
         """Check a page or form action against the chosen posting."""
@@ -49,21 +51,27 @@ class VerifiedPage(browser.FormPage):
     def find_form(self, tab) -> list[dict]:
         """Read only the application form in the verified top-level document."""
         frame = tab.main_frame
-        form = frame.locator("form#application-form")
+        form = frame.locator(self.form_selector)
         if form.count() != 1:
             return []
-        action = form.evaluate("form => form.action")
-        if not self.matches(action):
-            raise Handoff("unexpected_form_action")
+        self.verify_form(form)
         rows = frame.evaluate(browser.script(self.reader), ["fields", None])
         self.frame = frame
         return rows
+
+    def verify_form(self, form) -> None:
+        if not self.matches(form.evaluate("form => form.action")):
+            raise Handoff("unexpected_form_action")
 
     def control(self, kind: str, index: int):
         """Resolve an element in this document so a later navigation cannot retarget the write."""
         self.verify_destination()
         element = super().control(kind, index).element_handle()
         self.verify_destination()
+        self.verify_control(element, kind)
+        return element
+
+    def verify_control(self, element, kind: str) -> None:
         allowed = element.evaluate("""element => {
             const form = element.closest('form#application-form');
             if (!form || (element.form && element.form !== form)) return null;
@@ -72,7 +80,6 @@ class VerifiedPage(browser.FormPage):
         }""")
         if not allowed or not self.matches(allowed):
             raise Handoff("unexpected_form_action")
-        return element
 
     def blur(self, control) -> None:
         control.evaluate("element => element.blur()")
@@ -96,9 +103,10 @@ class VerifiedPage(browser.FormPage):
         fields = {str(field.ref): field for field in self.fields()}
         if not fields:
             raise Handoff("form_changed")
-        refs = self.call(lambda tab: tab.main_frame.locator("form#application-form").evaluate("""form => {
+        refs = self.call(lambda tab: tab.main_frame.locator(self.form_selector).evaluate("""form => {
             const invalid = new Set();
-            for (const control of form.elements) {
+            const controls = form.elements ?? form.querySelectorAll("input, select, textarea");
+            for (const control of controls) {
                 if (!control.willValidate || control.validity.valid) continue;
                 const box = control.closest('[data-hirejutsu-field]');
                 if ((box || control).getClientRects().length) {
@@ -159,7 +167,7 @@ def fill_for_review(page: VerifiedPage, details: Applicant, resume: Path, letter
     if not page.identity_fields <= ids:
         return result("needs_user", "unrecognized_form")
     files = resume_fields(fields)
-    if len(files) != 1:
+    if len(files) != 1 or (page.resume_id and page.resume_id not in files[0].ids):
         return result("needs_user", "unrecognized_resume_field")
     if files[0].value:
         return result("needs_input", "existing_resume")
