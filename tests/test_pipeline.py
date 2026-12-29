@@ -76,6 +76,37 @@ def test_fetch_all_drops_duplicates_and_incomplete_jobs(store):
     assert [stored.title for stored in store.find_jobs()] == ["Newer"]
 
 
+@pytest.mark.parametrize(
+    "source, original, new",
+    [
+        ("lever", "https://jobs.lever.co/acme/12", "https://jobs.lever.co/acme/12/apply?src=news"),
+        ("greenhouse", "https://boards.greenhouse.io/acme/jobs/12", "https://acme.example/careers/12"),
+        ("manual", "https://jobs.lever.co/acme/12", "https://jobs.lever.co/beta/12"),
+    ],
+)
+def test_updates_accept_aliases_custom_pages_and_manual_corrections(store, source, original, new):
+    store.upsert_jobs([job(source, "12", url=original)], NOW)
+    result, = fetch_all([StaticSource(source, [job(source, "12", url=new)])], store, now=NOW)
+    assert (result.added, result.error, result.warning) == (0, "", "")
+    assert store.get_job(1).url == new
+
+
+def test_collisions_do_not_prevent_unrelated_closures(store):
+    first = job("lever", "12", url="https://jobs.lever.co/acme/12")
+    gone = job("lever", "14", url="https://jobs.lever.co/acme/14")
+    store.upsert_jobs([first, gone], NOW)
+    source = StaticSource("lever", [
+        job("lever", "12", company="Beta", url="https://jobs.eu.lever.co/beta/12"),
+        job("lever", "15", url="https://jobs.lever.co/acme/15"),
+    ], warning="1 board failed.")
+    source.listings = {"Beta": {"lever:12"}, "Acme": {"lever:15"}}
+    result, = fetch_all([source], store, now=NOW + timedelta(days=1))
+    assert "1 board failed." in result.warning and "conflicting" in result.warning
+    assert [item.key for item in result.closed] == ["lever:14"]
+    assert store.get_job(1).closed_at is None
+    assert store.get_job(1).last_seen == NOW
+
+
 def test_slow_fetch_cannot_overwrite_newer_results_or_close_a_saved_job(store, tmp_path):
     newer = NOW + timedelta(minutes=2)
     source = StaticSource("a", [job("a", "1", title="Updated"), job("a", "2")])
