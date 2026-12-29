@@ -135,3 +135,35 @@ def test_fill_reports_the_handoff_once_and_leaves_details_for_questions(home, ca
     with Store(home / "hirejutsu.db") as store:
         assert not store.application(1)["running"]
         assert store.get_job(1).status == "new"
+
+
+def test_context_only_returns_matching_examples_for_one_job_on_request(home, capsys):
+    (home / "resume.yaml").write_text("""
+summaries: [private]
+work:
+  - title: Developer
+    company: private
+    bullets:
+      - Built Python APIs with Django.
+      - Built Python APIs with Django.
+      - Ran a private book club.
+      - Tuned SQL queries.
+      - Automated Python releases.
+      - Configured SQL reporting.
+""", encoding="utf-8")
+    with Store(home / "hirejutsu.db") as store:
+        job = store.get_job(1)
+        job.description = "Python, Django and SQL. private"
+        store.upsert_jobs([job], datetime.now(timezone.utc))
+        record(store, 1, [{"id": str(i), "kind": "text", "label": "Why here?"} for i in range(6)])
+    assert run(home, capsys, "questions", "--context", code=1) == {"error": "context_requires_job"}
+    assert "context" not in run(home, capsys, "questions", "1")
+    first = run(home, capsys, "questions", "1", "--context")
+    context = first["context"]
+    assert context["company"] == "Acme" and "Python" in context["skills"]
+    assert context["bullets"][0] == "Built Python APIs with Django."
+    assert len(set(context["bullets"])) == len(context["bullets"]) == 3
+    assert "context" not in run(home, capsys, "questions", "1", "--context", "--page", "2")
+    assert run(home, capsys, "questions", "2", "--context") == {"questions": []}
+    (home / "resume.yaml").unlink()
+    assert run(home, capsys, "questions", "1", "--context")["context"]["bullets"] == []

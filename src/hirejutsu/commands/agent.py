@@ -8,6 +8,7 @@ import sqlite3
 import sys
 from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime
+from itertools import islice
 
 from .. import agent_jobs, agent_run, agent_tasks, applications, doctor
 from ..agent_common import AgentError, job_id, positive
@@ -38,6 +39,7 @@ def register(sub) -> None:
     pending = commands.add_parser("questions", help="group unanswered fields by label and type")
     pending.add_argument("id", type=job_id, nargs="?")
     pending.add_argument("--page", type=positive, default=1)
+    pending.add_argument("--context", action="store_true", help="include matching bullets for one job")
     pending.set_defaults(action=questions)
 
     check = commands.add_parser("doctor", help="list only failed checks and warnings")
@@ -147,23 +149,31 @@ def list_stage(app, args) -> dict:
     return result
 
 
-def questions(app, args) -> dict:
-    """Send repeated wording once and keep the job and field IDs together."""
-    grouped = {}
-    start = (args.page - 1) * PREVIEW
-    offset = 0
-    for item in app.store.application_questions((args.id or 1) - 1):
-        if args.id and args.id != item["job_id"]:
+def open_fields(store, number: int | None):
+    for item in store.application_questions(number - 1 if number else 0):
+        if number and number != item["job_id"]:
             break
         for field in item["questions"]:
-            if offset == start + PREVIEW:
-                return {"questions": list(grouped.values()), "next": args.page + 1}
-            if offset >= start:
-                key = (field["label"], field["kind"])
-                group = grouped.setdefault(key, {"label": key[0], "kind": key[1], "fields": []})
-                group["fields"].append([item["job_id"], field["id"]])
-            offset += 1
-    return {"questions": list(grouped.values())}
+            yield item["job_id"], field
+
+
+def questions(app, args) -> dict:
+    """Send repeated wording once and keep the job and field IDs together."""
+    if args.context and not args.id:
+        raise AgentError("context_requires_job")
+    start = (args.page - 1) * PREVIEW
+    entries = list(islice(open_fields(app.store, args.id), start, start + PREVIEW + 1))
+    grouped = {}
+    for number, field in entries[:PREVIEW]:
+        key = (field["label"], field["kind"])
+        group = grouped.setdefault(key, {"label": key[0], "kind": key[1], "fields": []})
+        group["fields"].append([number, field["id"]])
+    result = {"questions": list(grouped.values())}
+    if len(entries) > PREVIEW:
+        result["next"] = args.page + 1
+    if args.context and entries and args.page == 1:
+        result["context"] = agent_jobs.answer_context(app, args.id)
+    return result
 
 
 def health(app, args) -> dict:
