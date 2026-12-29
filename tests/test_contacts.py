@@ -5,7 +5,8 @@ import requests
 from fakes import FakeClient, fixture, http_error
 
 from hirejutsu.contacts import (
-    SITE_PAGES, Finder, Person, company_domain, guesses, people_in, post_contacts, search_links, site_contacts,
+    DUCKDUCKGO_URL, MAX_PUBLIC_PAGES, SITE_PAGES, Finder, Person, company_domain, duckduckgo_search, guesses,
+    people_in, post_contacts, published_contacts, search_links, site_contacts,
 )
 from hirejutsu.models import Job
 
@@ -279,3 +280,189 @@ def test_the_company_site_is_searched_for_when_the_job_does_not_link_to_it():
 def test_a_job_on_a_shared_careers_site_gives_no_company_domain():
     job = Job("zohorecruit", "1", "Engineer", "Zoho", "https://zoho.zohorecruit.in/jobs/Careers/1")
     assert company_domain(job) == ""
+
+
+def ddg_page(*results):
+    return "<html>" + "".join(f'<a class="result__a" href="{url}">{title}</a>' for title, url in results) + "</html>"
+
+
+def test_duckduckgo_search_reads_public_results_without_a_key():
+    client = FakeClient({DUCKDUCKGO_URL: ddg_page(
+        ("Jane <b>Doe</b> - Recruiter - Acme", "//duckduckgo.com/l/?uddg=https%3A%2F%2Facme.com%2Fteam%2Fjane"),
+        ("Bad link", "javascript:alert(1)"),
+    )})
+    assert duckduckgo_search(client, "Acme recruiter") == [
+        {"title": "Jane Doe - Recruiter - Acme", "url": "https://acme.com/team/jane", "content": ""},
+    ]
+    assert client.calls[0][2] == {"q": "Acme recruiter"}
+
+
+def test_duckduckgo_domain_filter_and_limit():
+    client = FakeClient({DUCKDUCKGO_URL: ddg_page(
+        ("Wrong company", "https://notlinkedin.com/in/jane"),
+        ("Jane Doe - Recruiter - Acme", "https://in.linkedin.com/in/jane"),
+        ("Mary Doe - Recruiter - Acme", "https://www.linkedin.com/in/mary"),
+    )})
+    found = duckduckgo_search(client, "Acme recruiter", include_domains=["linkedin.com"], max_results=1)
+    assert len(found) == 1
+    assert found[0]["url"] == "https://in.linkedin.com/in/jane"
+    assert "site:linkedin.com" in client.calls[0][2]["q"]
+
+
+@pytest.mark.parametrize("page", ['<form id="challenge-form">Verify</form>', '<div class="anomaly-modal">Blocked</div>'])
+def test_duckduckgo_challenges_are_reported_once_without_retry(page):
+    client = FakeClient({DUCKDUCKGO_URL: page})
+    finder = Finder(client, search_provider="duckduckgo", include_guesses=False)
+    assert finder.recruiters("Acme") == []
+    assert finder.recruiters("Other company") == []
+    assert len(client.calls) == 1
+    assert len(finder.warnings) == 1
+    assert "human verification" in finder.warnings[0]
+
+
+def test_duckduckgo_distinguishes_no_results_from_an_unrecognized_page():
+    assert duckduckgo_search(FakeClient({DUCKDUCKGO_URL: "No results found"}), "Acme") == []
+    with pytest.raises(requests.RequestException, match="unrecognized"):
+        duckduckgo_search(FakeClient({DUCKDUCKGO_URL: "<html>Some new format</html>"}), "Acme")
+
+
+def test_keyless_searches_are_cached():
+    client = FakeClient({DUCKDUCKGO_URL: ddg_page(("Jane Doe - Recruiter - Acme", "https://linkedin.com/in/jane"))})
+    finder = Finder(client, search_provider="duckduckgo", include_guesses=False)
+    assert finder.recruiters("Acme") == [Person("Jane Doe", "Recruiter", "https://linkedin.com/in/jane")]
+    assert finder.recruiters("Acme") == finder.recruiters("Acme")
+    assert len(client.calls) == 1
+
+
+def test_none_provider_still_reads_known_company_sites():
+    client = FakeClient({"https://acme.com/careers": "Apply: careers@acme.com"})
+    finder = Finder(client, search_provider="none", include_guesses=False)
+    assert addresses(finder.contacts(job(url="https://acme.com/jobs/1"))) == ["careers@acme.com"]
+    assert not finder.warnings
+
+
+def test_published_emails_require_hiring_context_and_keep_source_and_name():
+    page = ("<p>Acme's Talent Acquisition Partner Jane Doe: Jane.Doe@acme.com</p>"
+            "<p>Software engineer: dev@acme.com</p>"
+            "<p>Recruiting support: privacy@acme.com</p>"
+            "<p>Other Recruiter: recruiter@globex.com</p>"
+            "<p>Hiring: Jane.Doe@acme.com</p>")
+    found = published_contacts(page, "https://acme.com/careers/team", "Acme", "acme.com", [JANE])
+    assert [(contact.address, contact.found, contact.confidence, contact.name) for contact in found] == [
+        ("jane.doe@acme.com", "https://acme.com/careers/team", "site", "Jane Doe"),
+    ]
+
+
+@pytest.mark.parametrize("label", ["For job opportunities", "Careers", "Current vacancies"])
+def test_public_job_opportunity_contacts_do_not_require_hr_in_the_address(label):
+    page = (f"<p>{label}: future@acme.test</p>"
+            "<p>For sales and business opportunities: sales@acme.test</p>")
+    found = published_contacts(page, "https://acme.test/contactus", "Acme", "acme.test")
+    assert [(contact.address, contact.found, contact.confidence) for contact in found] == [
+        ("future@acme.test", "https://acme.test/contactus", "site"),
+    ]
+
+
+def test_public_mode_checks_the_purpose_of_each_job_post_contact():
+    listing = job("Report recruiting fraud to careers@acme.test. For accommodations, email hr@acme.test.\n"
+                  "Send your résumé to jane@acme.test. Jane's manager is ben@acme.test.\n"
+                  "Recruitment: info@acme.test, sales@acme.test. Apply to hr@outside.test.")
+    finder = Finder(FakeClient(), search_provider="none", include_guesses=False)
+    assert [(contact.address, contact.confidence) for contact in finder.contacts(listing)] == [
+        ("jane@acme.test", "stated"),
+    ]
+
+
+def test_configured_site_wins_over_a_similarly_named_domain_in_a_post():
+    finder = Finder(FakeClient(), search_provider="none", include_guesses=False)
+    finder.domains["acme"] = "acme.test"
+    found = finder.contacts(job("Apply to hr@acme-agency.test or send a CV to talent@acme.test."))
+    assert addresses(found) == ["talent@acme.test"]
+
+
+def test_published_contact_rejects_non_application_instructions():
+    page = "<p>Do not email applications to jobs@acme.test</p><p>Recruiter: Jane [at] acme [dot] test</p>"
+    assert addresses(published_contacts(page, "https://acme.test/jobs", "Acme", "acme.test")) == [
+        "jane@acme.test",
+    ]
+
+
+def test_named_mailto_and_obfuscated_addresses_are_public_evidence():
+    page = ('<p>Jane Doe, Recruiter <a href="mailto:jane%2Edoe@acme.com?subject=hello">Email Jane</a></p>'
+            '<p>For hiring: hiring [at] acme [dot] com</p>')
+    assert addresses(published_contacts(page, "https://acme.com/team", "Acme", "acme.com", [JANE])) == [
+        "jane.doe@acme.com", "hiring@acme.com",
+    ]
+
+
+def test_external_pages_need_company_context_near_each_email():
+    page = ("<p>Acme recruiting: jane.doe@acme.com</p><p>Engineering: dev@acme.com</p>"
+            "<p>Privacy: privacy@acme.com</p><p>Recruiter at Other: bob@acme.com</p>")
+    assert addresses(published_contacts(page, "https://example.org/people", "Acme", "acme.com")) == [
+        "jane.doe@acme.com",
+    ]
+
+
+def test_public_mode_follows_nested_careers_links_and_never_guesses():
+    client = FakeClient({
+        "https://acme.com/": '<a href="/company/careers">Join Acme</a>',
+        "https://acme.com/company/careers": "<p>Talent recruiter Jane Doe: jane.doe@acme.com</p>",
+        TAVILY: fixture("tavily_people.json"),
+    })
+    finder = Finder(client, "tvly-test", include_guesses=False, max_people=20)
+    found = finder.contacts(job(url="https://acme.com/jobs/1"))
+    assert addresses(found) == ["jane.doe@acme.com"]
+    assert found[0].found == "https://acme.com/company/careers"
+    assert found[0].name == "Jane Doe"
+    assert all(contact.confidence != "guess" for contact in found)
+    before = len(client.calls)
+    finder.contacts(job(url="https://acme.com/jobs/2"))
+    assert len(client.calls) == before
+
+
+def test_public_mode_reads_relevant_search_pages_and_retains_each_recruiter():
+    people = [{"title": f"{name} Doe - Recruiter - Acme | LinkedIn", "url": f"https://linkedin.com/in/{name}"}
+              for name in ("Jane", "Ann", "Bob")]
+    def search(payload):
+        if "email" in payload["query"]:
+            return {"results": [
+                {"url": "https://example.org/acme", "title": "Acme recruiter contacts"},
+                {"url": "https://example.org/globex", "title": "Globex recruiter contacts"},
+            ]}
+        return {"results": people}
+    client = FakeClient({
+        TAVILY: search,
+        "https://example.org/acme": ("<p>Acme Recruiter Jane Doe jane.doe@acme.com</p>"
+                                     "<p>Acme Talent Ann Doe ann.doe@acme.com</p>"
+                                     "<p>Acme Recruiter Bob Doe bob.doe@acme.com</p>"),
+    })
+    finder = Finder(client, "tvly-test", include_guesses=False, max_people=20)
+    assert addresses(finder.contacts(job(url="https://acme.com/jobs/1"))) == [
+        "jane.doe@acme.com", "ann.doe@acme.com", "bob.doe@acme.com",
+    ]
+    assert len(finder.recruiters("Acme")) == 3
+    assert not any(call[1] == "https://example.org/globex" for call in client.calls)
+
+
+def test_failed_public_pages_warn_and_connection_failures_skip_other_pages_on_that_host():
+    client = FakeClient({"https://acme.com/": requests.ConnectionError("unavailable")})
+    finder = Finder(client, search_provider="none", include_guesses=False)
+    assert finder.contacts(job(url="https://acme.com/jobs/1")) == []
+    assert len(client.calls) == 1
+    assert len(finder.warnings) == 1
+    assert "Could not verify recruiting contacts" in finder.warnings[0]
+
+
+def test_public_lookup_is_bounded_and_reports_incomplete_coverage():
+    finder = Finder(FakeClient(), search_provider="none", include_guesses=False)
+    for index in range(MAX_PUBLIC_PAGES + 3):
+        finder.read_page(f"https://acme.com/careers/{index}", "Acme")
+    assert len(finder.client.calls) == MAX_PUBLIC_PAGES
+    assert any("page limit" in warning for warning in finder.warnings)
+
+
+def test_public_site_challenges_are_left_for_humans():
+    client = FakeClient({"https://acme.com/": '<title>Just a moment</title><script src="cf-chl-widget"></script>'})
+    finder = Finder(client, search_provider="none", include_guesses=False)
+    assert finder.contacts(job(url="https://acme.com/jobs/1")) == []
+    assert any("human verification" in warning for warning in finder.warnings)

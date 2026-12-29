@@ -252,6 +252,52 @@ def test_other_errors_do_not_stop_the_other_searches(tmp_path, jobspy):
     assert len(jobspy.searches) == 2
 
 
+def test_partial_block_reports_planned_attempted_and_completed_searches(tmp_path, jobspy):
+    source = board(boards.LinkedIn, tmp_path, keywords=["python", "django", "fastapi"])
+    jobspy.answers = [[row(id="li-first")], logs("LinkedIn response status code 429", rows=[row(id="li-partial")],
+                                              board="LinkedIn")]
+    jobs = source.fetch()
+    assert len(jobs) == 2
+    assert len(source.planned_searches) == 3
+    assert source.attempted_searches == jobspy.searches
+    assert len(source.attempted_searches) == 2
+    assert source.completed_searches == jobspy.searches[:1]
+    assert "1 of 3 searches completed" in source.warning
+    assert "2 attempted" in source.warning
+    assert "429" in source.warning
+
+
+def test_warning_level_block_still_reports_incomplete_coverage(tmp_path, jobspy):
+    source = board(boards.LinkedIn, tmp_path, keywords=["python", "django"])
+    jobspy.answers = [logs("LinkedIn: recaptcha required", logging.WARNING, rows=[row()], board="LinkedIn")]
+    assert len(source.fetch()) == 1
+    assert len(source.attempted_searches) == 1
+    assert source.completed_searches == []
+    assert "0 of 2 searches completed" in source.warning
+    assert "recaptcha" in source.warning
+
+
+def test_failed_queries_are_not_reported_as_completed_when_later_queries_succeed(tmp_path, jobspy):
+    source = board(boards.Indeed, tmp_path, keywords=["python", "django"])
+    jobspy.answers = [logs("Indeed: Read timed out"), [row()]]
+    assert len(source.fetch()) == 1
+    assert len(source.attempted_searches) == 2
+    assert source.completed_searches == jobspy.searches[1:]
+    assert "1 of 2 searches completed" in source.warning
+
+
+def test_query_coverage_and_warnings_reset_for_each_fetch(tmp_path, jobspy):
+    source = board(boards.LinkedIn, tmp_path, keywords=["python", "django"])
+    jobspy.answers = [logs("LinkedIn response status code 429", rows=[row()], board="LinkedIn")]
+    source.fetch()
+    assert source.warning
+    jobspy.searches.clear()
+    source.fetch()
+    assert source.warning == ""
+    assert len(source.attempted_searches) == len(source.completed_searches) == 2
+    assert source.attempted_searches == jobspy.searches
+
+
 # The logger names come from jobspy 1.3, one per board.
 @pytest.mark.parametrize("cls, logger", [
     (boards.Indeed, "Indeed"),
@@ -264,6 +310,79 @@ def test_each_board_hears_its_own_jobspy_logger(tmp_path, jobspy, cls, logger):
     jobspy.answers = [logs("response status code 500", board=logger)]
     with pytest.raises(HirejutsuError, match="status code 500"):
         board(cls, tmp_path).fetch()
+
+
+@pytest.mark.parametrize("cls,module", [
+    (boards.Indeed, "indeed"),
+    (boards.Naukri, "naukri"),
+    (boards.LinkedIn, "linkedin"),
+    (boards.Glassdoor, "glassdoor"),
+    (boards.ZipRecruiter, "ziprecruiter"),
+])
+def test_each_board_hears_current_jobspy_module_logger(tmp_path, jobspy, cls, module):
+    def answer():
+        logging.getLogger(f"jobspy.{module}").error("response status code 500")
+        return []
+    jobspy.answers = [answer]
+    with pytest.raises(HirejutsuError, match="status code 500"):
+        board(cls, tmp_path).fetch()
+
+
+def test_current_linkedin_warning_block_stops_later_searches(tmp_path, jobspy):
+    def answer():
+        logging.getLogger("jobspy.linkedin").warning("job page response status code 429")
+        return [row()]
+    jobspy.answers = [answer]
+    source = board(boards.LinkedIn, tmp_path, keywords=["python", "django"])
+    assert len(source.fetch()) == 1
+    assert len(jobspy.searches) == 1
+    assert source.completed_searches == []
+    assert "429" in source.warning
+
+
+def test_errors_from_other_current_board_loggers_are_not_captured(tmp_path, jobspy):
+    def answer():
+        logging.getLogger("jobspy.indeed").error("another board response status code 429")
+        return [row()]
+    jobspy.answers = [answer]
+    source = board(boards.LinkedIn, tmp_path, keywords=["python", "django"])
+    source.fetch()
+    assert len(jobspy.searches) == 2
+    assert len(source.completed_searches) == 2
+    assert source.warning == ""
+
+
+@pytest.mark.parametrize("raises", [False, True])
+def test_both_jobspy_logger_settings_restored_after_search(tmp_path, jobspy, monkeypatch, raises):
+    snapshots = []
+    for name in ("JobSpy:LinkedIn", "jobspy.linkedin"):
+        logger = logging.getLogger(name)
+        handlers = [logging.handlers.BufferingHandler(100)]
+        monkeypatch.setattr(logger, "handlers", handlers)
+        monkeypatch.setattr(logger, "propagate", True)
+        monkeypatch.setattr(logger, "level", logging.CRITICAL)
+        snapshots.append((logger, handlers))
+
+    def answer():
+        for logger, _ in snapshots:
+            logger.warning("some search warning")
+        if raises:
+            raise RuntimeError("search failed")
+        return [row()]
+
+    jobspy.answers = [answer]
+    source = board(boards.LinkedIn, tmp_path)
+    if raises:
+        with pytest.raises(RuntimeError, match="search failed"):
+            source.run(source.searches()[0])
+    else:
+        _, records = source.run(source.searches()[0])
+        assert len(records) == 2
+    for logger, handlers in snapshots:
+        assert logger.handlers is handlers
+        assert handlers[0].buffer == []
+        assert logger.propagate is True
+        assert logger.level == logging.CRITICAL
 
 
 def test_jobspy_handlers_are_muted_during_a_search_and_put_back(tmp_path, jobspy, monkeypatch):
@@ -321,13 +440,117 @@ def test_naukri_says_which_jobs_are_remote(tmp_path):
     assert board(boards.Naukri, tmp_path).to_job(row(work_from_home_type="Remote")).remote is True
 
 
-def test_linkedin_searches_cities_only_and_skips_descriptions(tmp_path, jobspy, sleeps):
+def test_linkedin_searches_recent_city_jobs_without_extra_description_requests(tmp_path, jobspy, sleeps):
     board(boards.LinkedIn, tmp_path, keywords=["python", "django"], locations=["remote", "Bengaluru"]).fetch()
     first, second = jobspy.searches
     assert (first["site_name"], first["location"], first["is_remote"]) == ("linkedin", "Bengaluru", False)
-    assert (first["results_wanted"], first["fetch_description"]) == (25, False)
+    assert (first["results_wanted"], first["fetch_description"], first["hours_old"]) == (25, False, 24)
     assert second["search_term"] == "django"
     assert sleeps == [30]
+
+
+def test_linkedin_hours_override_does_not_change_global_search_age(tmp_path, jobspy):
+    source = board(boards.LinkedIn, tmp_path, linkedin={"hours_old": 6, "descriptions": True})
+    source.query.max_age_days = 45
+    source.fetch()
+    assert jobspy.searches[0]["hours_old"] == 6
+    assert jobspy.searches[0]["fetch_description"] is True
+    assert source.query.max_age_days == 45
+
+
+@pytest.mark.parametrize("hours", [0, -1, 1.5, "24", True, None])
+def test_linkedin_requires_positive_whole_hours(tmp_path, jobspy, hours):
+    with pytest.raises(HirejutsuError, match="positive whole number"):
+        board(boards.LinkedIn, tmp_path, linkedin={"hours_old": hours}).fetch()
+    assert jobspy.searches == []
+
+
+def test_linkedin_round_robin_covers_all_keywords_and_cities(tmp_path):
+    keywords = ["python", "backend", "fastapi", "django"]
+    cities = ["Bangalore", "Pune"]
+    searches = board(boards.LinkedIn, tmp_path, keywords=keywords, locations=cities,
+                     linkedin={"max_searches": 8}).searches()
+    pairs = [(search["search_term"], search["location"]) for search in searches]
+    assert len(pairs) == len(set(pairs)) == 8
+    assert {keyword for keyword, _ in pairs[:4]} == set(keywords)
+    assert {city for _, city in pairs[:4]} == set(cities)
+
+
+def test_capped_linkedin_searches_rotate_to_reach_tail_keywords(tmp_path, monkeypatch):
+    keywords = ["python", "backend", "fastapi", "django"]
+    cities = ["Bangalore", "Pune"]
+    reached = set()
+    for day in range(1, 9):
+        class Clock(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return datetime(2026, 11, day, 12, tzinfo=timezone.utc)
+        monkeypatch.setattr(boards, "datetime", Clock)
+        searches = board(boards.LinkedIn, tmp_path, keywords=keywords, locations=cities).searches()
+        assert len(searches) == 3
+        reached.update((search["search_term"], search["location"]) for search in searches)
+    assert reached == {(keyword, city) for keyword in keywords for city in cities}
+
+
+def test_linkedin_can_keep_keyword_first_search_order(tmp_path):
+    searches = board(boards.LinkedIn, tmp_path, keywords=["python", "django"], locations=["Bangalore", "Pune"],
+                     linkedin={"search_order": "keyword_first"}).searches()
+    assert [(search["search_term"], search["location"]) for search in searches] == [
+        ("python", "Bangalore"), ("python", "Pune"), ("django", "Bangalore"),
+    ]
+
+
+def test_unknown_search_order_is_reported_before_network_calls(tmp_path, jobspy):
+    with pytest.raises(HirejutsuError, match="search_order"):
+        board(boards.LinkedIn, tmp_path, linkedin={"search_order": "random"}).fetch()
+    assert not jobspy.searches
+
+
+def test_linkedin_records_window_and_date_precision(tmp_path):
+    source = board(boards.LinkedIn, tmp_path)
+    job = source.to_job(row(date_posted="2026-11-05", description="Email recruiter@acme.com about Python."))
+    assert "linkedin-window-hours:24" in job.tags
+    assert "linkedin-date-precision:day" in job.tags
+    assert any(tag.startswith("linkedin-fetched-at:") for tag in job.tags)
+    assert job.posted_at == datetime(2026, 11, 5, tzinfo=timezone.utc)
+    assert "recruiter@acme.com" in job.description
+
+
+def test_linkedin_keeps_yesterdays_date_only_results_from_server_window(tmp_path, jobspy):
+    today = datetime.now(timezone.utc).date()
+    jobspy.answers = [[row(id="li-yesterday", date_posted=today - timedelta(days=1)),
+                       row(id="li-old", date_posted=today - timedelta(days=2)),
+                       row(id="li-undated", date_posted=None)]]
+    jobs = board(boards.LinkedIn, tmp_path).fetch()
+    assert [job.external_id for job in jobs] == ["li-yesterday", "li-undated"]
+    assert "linkedin-date-precision:unknown" in jobs[1].tags
+
+
+def test_linkedin_drops_explicit_timestamps_outside_requested_window(tmp_path, jobspy):
+    now = datetime.now(timezone.utc)
+    jobspy.answers = [[row(id="li-recent", date_posted=now - timedelta(hours=23)),
+                       row(id="li-old", date_posted=now - timedelta(hours=25))]]
+    jobs = board(boards.LinkedIn, tmp_path).fetch()
+    assert [job.external_id for job in jobs] == ["li-recent"]
+    assert "linkedin-date-precision:timestamp" in jobs[0].tags
+
+
+@pytest.mark.parametrize("description,expected", [
+    ("Location: Remote (India)\nBuild Python APIs.", True),
+    ("Work mode: Fully Remote\nBuild Python APIs.", True),
+    ("This role is fully remote within India.", True),
+    ("- Work mode: Remote\nBuild hybrid cloud systems for on-site deployments.", True),
+    ("Manage hybrid cloud systems and support on-site customers.", None),
+    ("This is an on-site role.", False),
+    ("Work model: Hybrid", False),
+    ("We collaborate with remote teams and build remote control tools.", None),
+    ("Work mode: Remote\nThis is a hybrid role with office days.", False),
+    ("Work mode: Remote\nRequired to work from the office.", False),
+    ("Location: On-site, Bangalore", False),
+])
+def test_linkedin_only_infers_remote_from_explicit_work_mode(tmp_path, description, expected):
+    job = board(boards.LinkedIn, tmp_path).to_job(row(location="India", description=description))
+    assert job.remote is expected
 
 
 def test_linkedin_cannot_search_remote_jobs_only(tmp_path, jobspy):

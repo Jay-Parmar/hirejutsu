@@ -1,16 +1,22 @@
 """Drafting emails to recruiters about the day's picks. Nothing here sends anything."""
 
+import csv
+import hashlib
+import json
 import os
 import re
 from dataclasses import dataclass, replace
-from datetime import date
+from datetime import date, datetime
+from email import policy
+from email.message import EmailMessage
+from email.utils import format_datetime, make_msgid
 from html import escape
 from importlib import resources
 from pathlib import Path
 from string import Template
 from urllib.parse import quote, urlencode
 
-from .applicant import Applicant
+from .applicant import EMAIL, Applicant, load_applicant
 from .companies import ATSES
 from .config import Config
 from .contacts import Contact, Person, search_links
@@ -34,6 +40,7 @@ SKILLS_REASON = re.compile(r"Skills: (.+) \(\d+ of \d+\)")
 ROLE_WORDS = {"role", "roles", "position", "positions"}
 # How the note that you emailed someone about a job starts.
 EMAILED = "Emailed "
+REFERRAL = "Please refer me for this role or any other opportunities you think would be a good fit for me."
 
 
 @dataclass
@@ -102,6 +109,17 @@ def left_out(matches: list[Match], settings: dict) -> str:
 def draft(match: Match, contacts: list[Contact], people: list[Person], profile: Profile, applicant: Applicant,
           settings: dict) -> Draft:
     job = match.job
+    if job.source == "linkedin":
+        skills = shared_skills(match)
+        years = years_text(profile.years)
+        intro = f"I saw the {role(job)} at {job.company} on LinkedIn."
+        if years:
+            intro += f" I have {years} of experience."
+        if skills:
+            intro += f" I work with {and_list(skills)}."
+        pitch = str(settings["pitch"] or "").strip()
+        body = "\n\n".join(part for part in (intro, pitch, job.url, REFERRAL) if part)
+        return Draft(match, contacts, people, f"{job.title} at {job.company}", body, signature(applicant))
     lines = [
         f"I saw the {role(job)} at {job.company} ({job.url}) and wanted to write to you directly.",
         fit_line(match, profile.years),
@@ -229,6 +247,173 @@ def save_drafts(drafts: list[Draft], config: Config, day: date, picks: list[Matc
         path.write_text(render(drafts, day), encoding="utf-8")
         paths.append(path)
     return paths
+
+
+def save_linkedin_drafts(drafts: list[Draft], config: Config, now: datetime,
+                         resume_path: Path | None = None, metadata: dict | None = None) -> list[Path]:
+    """Save a review page and an unsent email for every published recipient, preserving earlier runs."""
+    details, attachment = _resume_export(resume_path)
+    applicant = load_applicant(config)
+    folder = _new_outreach_folder(config.reports_dir, now)
+    prepared = []
+    records = []
+    jobs = []
+    emails = []
+    seen = set()
+    for item in drafts:
+        contacts = []
+        for contact in item.contacts:
+            address = contact.address.strip().lower()
+            key = (item.match.job.key, address)
+            if contact.confidence not in ("stated", "site") or not EMAIL.fullmatch(address) or key in seen:
+                continue
+            seen.add(key)
+            contacts.append(replace(contact, address=address, name=_header_text(contact.name)))
+        item = replace(item, contacts=contacts, subject=_header_text(item.subject))
+        prepared.append(item)
+        # Compose links cannot carry a file. Only the individual EMLs and their exported
+        # message text should say a resume is attached.
+        if attachment is not None and item.body.endswith(REFERRAL):
+            item = replace(item, body=item.body[:-len(REFERRAL)] + "I've attached my resume. " + REFERRAL)
+        job = item.match.job
+        fields = {
+            "job_id": job.id, "job_key": job.key, "company": job.company, "title": job.title,
+            "url": job.url, "source": job.source,
+            "posted_at": job.posted_at.isoformat() if job.posted_at else None,
+            "location": job.location, "remote": job.remote, "score": item.match.score,
+            "reasons": item.match.reasons, "tags": list(job.tags),
+        }
+        recipients = []
+        for contact in contacts:
+            filename = f"{len(records) + 1:03d}-{_file_word(job.company)}-{_file_word(contact.address)}.eml"
+            relative = f"emails/{filename}"
+            message = _unsent_email(item, contact, applicant, now, details, attachment)
+            email_path = folder / relative
+            email_path.parent.mkdir(exist_ok=True)
+            email_path.write_bytes(message.as_bytes(policy=policy.SMTP))
+            emails.append(email_path)
+            record = {
+                **fields, "email": contact.address, "name": contact.name, "confidence": contact.confidence,
+                "contact_source": contact.found,
+                "contact_source_url": contact.found if contact.found.startswith(("http://", "https://")) else job.url,
+                "subject": item.subject, "body": email_text(item, contact), "eml": relative,
+                "resume_path": details.get("path", ""), "resume_sha256": details.get("sha256", ""),
+                "resume_attached": details.get("attached", False),
+            }
+            records.append(record)
+            recipients.append({key: record[key] for key in (
+                "email", "name", "confidence", "contact_source", "contact_source_url", "eml",
+            )})
+        jobs.append({**fields, "subject": item.subject, "body": email_text(item), "recipients": recipients})
+
+    manifest = {
+        "generated_at": now.isoformat(), "workflow": "linkedin-outreach", "drafts_only": True,
+        "metadata": metadata or {}, "resume": details,
+        "counts": {"jobs": len(jobs), "recipient_drafts": len(records),
+                   "unique_recipients": len({record["email"] for record in records}),
+                   "jobs_without_contacts": sum(not job["recipients"] for job in jobs)},
+        "jobs": jobs, "drafts": records,
+    }
+    html_path, markdown_path = folder / "index.html", folder / "drafts.md"
+    json_path, csv_path = folder / "drafts.json", folder / "contacts.csv"
+    export_links = _export_links(records, details, metadata or {})
+    page = html_page(prepared, now.date()).replace('<ol class="jobs">', export_links + '\n<ol class="jobs">', 1)
+    html_path.write_text(page, encoding="utf-8")
+    text = markdown(prepared, now.date())
+    text += "\n## Individual unsent emails\n\n"
+    text += "\n".join(f'- [{record["email"]}]({record["eml"]}) — {record["company"]}' for record in records)
+    text += "\n\nOpen an email draft, review its recipient, text and attachment, then send it yourself.\n"
+    markdown_path.write_text(text, encoding="utf-8")
+    json_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    columns = ["company", "title", "job_id", "url", "source", "posted_at", "score", "email", "name",
+               "confidence", "contact_source_url", "subject", "body", "eml", "resume_path", "resume_sha256",
+               "resume_attached"]
+    with csv_path.open("w", encoding="utf-8-sig", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=columns)
+        writer.writeheader()
+        writer.writerows({key: _csv_value(record[key]) for key in columns} for record in records)
+    return [html_path, markdown_path, json_path, csv_path, *emails]
+
+
+def _new_outreach_folder(reports: Path, now: datetime) -> Path:
+    reports.mkdir(parents=True, exist_ok=True)
+    name = f"linkedin-outreach-{now:%Y%m%d-%H%M%S}"
+    number = 0
+    while True:
+        folder = reports / (name if not number else f"{name}-{number}")
+        try:
+            folder.mkdir()
+            return folder
+        except FileExistsError:
+            number += 1
+
+
+def _resume_export(path: Path | None) -> tuple[dict, bytes | None]:
+    if path is None:
+        return {"attached": False}, None
+    path = Path(path).resolve()
+    try:
+        content = path.read_bytes()
+    except OSError as exc:
+        raise HirejutsuError(f"Cannot read the resume attachment {path}: {exc}") from exc
+    supported = path.suffix.lower() in (".pdf", ".docx")
+    details = {"path": str(path), "name": path.name, "sha256": hashlib.sha256(content).hexdigest(),
+               "bytes": len(content), "attached": supported}
+    if not supported:
+        details["warning"] = "Only PDF and DOCX resumes are attached to email drafts."
+    return details, content if supported else None
+
+
+def _header_text(value: str) -> str:
+    return " ".join(value.split())
+
+
+def _file_word(value: str) -> str:
+    return re.sub(r"[^a-zA-Z0-9]+", "-", value).strip("-")[:55] or "draft"
+
+
+def _csv_value(value):
+    # Spreadsheet applications otherwise execute values supplied by a job listing as formulas.
+    return "'" + value if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@")) else value
+
+
+def _unsent_email(item: Draft, contact: Contact, applicant: Applicant, now: datetime,
+                  resume: dict, attachment: bytes | None) -> EmailMessage:
+    message = EmailMessage()
+    message["To"] = contact.address
+    if EMAIL.fullmatch(applicant.email):
+        message["From"] = applicant.email
+    message["Subject"] = _header_text(item.subject)
+    message["Date"] = format_datetime(now.astimezone())
+    message["Message-ID"] = make_msgid(domain="hirejutsu.local")
+    message["X-Unsent"] = "1"
+    message.set_content(email_text(item, contact))
+    if attachment is not None:
+        subtype = ("pdf" if resume["name"].lower().endswith(".pdf")
+                   else "vnd.openxmlformats-officedocument.wordprocessingml.document")
+        message.add_attachment(attachment, maintype="application", subtype=subtype, filename=resume["name"])
+    return message
+
+
+def _export_links(records: list[dict], resume: dict, metadata: dict) -> str:
+    links = "".join(
+        f'<li><a href="{escape(record["eml"])}">{escape(record["email"])}</a> — '
+        f'{escape(record["company"])}, {escape(record["title"])}</li>' for record in records
+    )
+    warnings = metadata.get("warnings") or []
+    if isinstance(warnings, str):
+        warnings = [warnings]
+    if resume.get("warning"):
+        warnings = [*warnings, resume["warning"]]
+    warning_html = "".join(f"<p>{escape(str(warning))}</p>" for warning in warnings)
+    notes = "".join(f"<p>{escape(str(metadata[key]))}</p>" for key in ("window_note", "coverage_note") if metadata.get(key))
+    attachment = (f'Resume attached: {escape(resume["name"])} (in the .eml files). '
+                  "Attach it yourself when using a compose link."
+                  if resume.get("attached") else "No resume attached.")
+    return (f'<section class="find"><h2>Individual email drafts</h2>'
+            f'<p>{len(records)} unsent drafts. {attachment} Review each draft, then send it yourself.</p>'
+            '<p><a href="contacts.csv">Contact spreadsheet</a> · <a href="drafts.json">Run details</a></p>'
+            f'{notes}{warning_html}<ul>{links or "<li>No published email addresses found.</li>"}</ul></section>')
 
 
 def html_page(drafts: list[Draft], day: date) -> str:

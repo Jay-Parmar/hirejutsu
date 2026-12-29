@@ -5,7 +5,8 @@ import logging
 import re
 import unicodedata
 from dataclasses import dataclass
-from urllib.parse import quote, urlencode, urlparse
+from html.parser import HTMLParser
+from urllib.parse import parse_qs, quote, unquote, urlencode, urljoin, urlparse
 
 import requests
 
@@ -14,10 +15,14 @@ from .companies import URL_IN_TEXT
 from .http import registered_domain
 from .models import Job
 from .notify import describe
+from .text import clean, html_to_text
 
 log = logging.getLogger(__name__)
 
 TAVILY_URL = "https://api.tavily.com/search"
+DUCKDUCKGO_URL = "https://html.duckduckgo.com/html/"
+MAX_PUBLIC_PAGES = 12
+MAX_LINKED_PAGES = 4
 # Recruiters looked up at each company. Each one gives four guessed addresses.
 MAX_PEOPLE = 2
 
@@ -46,8 +51,22 @@ HIRING_WORDS = {
     "hr", "people", "hiring", "join", "joinus", "apply",
 }
 RECRUITING = re.compile(r"\b(recruit\w*|talent|sourcer|sourcing|hiring|hr|people partner)\b", re.IGNORECASE)
+HIRING_CONTEXT = re.compile(
+    r"\b(recruit\w*|talent|sourcer|sourcing|hiring|hr|people partner|careers?|job opportunities|vacanc(?:y|ies)"
+    r"|apply|r[eé]sum[eé]s?|cvs?)\b",
+    re.IGNORECASE,
+)
+NON_APPLICATION = re.compile(
+    r"\b(?:fraud\w*|scams?|accommodations?|accessibility|disability|privacy|technical support|"
+    r"press inquiries|media inquiries|do not (?:apply|send|email)|no (?:applications|resumes))\b", re.I,
+)
+UNRELATED_INBOX = re.compile(r"^(?:sales|info|marketing|press|media|accessibility|fraud|compliance)(?:[._+-]|@)", re.I)
 PROFILE = re.compile(r"linkedin\.com/in/([^/?#]+)", re.IGNORECASE)
 NAME_WORD = re.compile(r"[^\W\d_]+(?:[.'-][^\W\d_]*)*")
+HIRING_PAGE = re.compile(r"career|recruit|talent|hiring|join|contact|people|team|jobs", re.IGNORECASE)
+SEARCH_BLOCKED = re.compile(r"anomaly-modal|challenge-form|anomaly\.js|bots use DuckDuckGo", re.IGNORECASE)
+PAGE_BLOCKED = re.compile(r"<title>\s*(?:access denied|just a moment|attention required)|cf-chl-|captcha-container", re.I)
+MAILTO_LINK = re.compile(r"(<a\b[^>]*\bhref\s*=\s*['\"]mailto:([^'\"?>]+)[^>]*>.*?</a>)", re.I | re.S)
 
 
 @dataclass
@@ -208,8 +227,107 @@ def surest_first(contacts: list[Contact]) -> list[Contact]:
     order = (STATED, SITE, GUESS)
     unique = {}
     for contact in sorted(contacts, key=lambda contact: order.index(contact.confidence)):
-        unique.setdefault(contact.address, contact)
+        unique.setdefault(contact.address.lower(), contact)
     return list(unique.values())
+
+
+class _Links(HTMLParser):
+    """The anchors of a public page, including nested text, without executing anything."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.links: list[tuple[str, str, str]] = []
+        self.anchor: dict | None = None
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "a":
+            attrs = dict(attrs)
+            self.anchor = {"href": attrs.get("href", ""), "class": attrs.get("class", ""), "parts": []}
+
+    def handle_data(self, data):
+        if self.anchor is not None:
+            self.anchor["parts"].append(data)
+
+    def handle_endtag(self, tag):
+        if tag == "a" and self.anchor is not None:
+            self.links.append((self.anchor["href"], clean(" ".join(self.anchor["parts"])), self.anchor["class"]))
+            self.anchor = None
+
+
+class PublicSearchError(requests.RequestException):
+    """A public search response needs human attention or a parser update."""
+
+
+def duckduckgo_search(client, query: str, **options) -> list[dict]:
+    """Read one public HTML results page. A challenge is reported, never worked around."""
+    domains = options.get("include_domains") or []
+    if domains:
+        query += " (" + " OR ".join(f"site:{domain}" for domain in domains) + ")"
+    page = client.get_text(DUCKDUCKGO_URL, params={"q": query})
+    if SEARCH_BLOCKED.search(page):
+        raise PublicSearchError("DuckDuckGo requested human verification; public search is paused")
+    parser = _Links()
+    parser.feed(page)
+    found = []
+    for href, title, classes in parser.links:
+        if "result__a" not in classes.split():
+            continue
+        href = urljoin(DUCKDUCKGO_URL, href)
+        params = parse_qs(urlparse(href).query)
+        url = params.get("uddg", [href])[0]
+        parsed = urlparse(url)
+        if parsed.scheme not in ("http", "https") or not parsed.hostname:
+            continue
+        if domains and not any(parsed.hostname == domain or parsed.hostname.endswith(f".{domain}")
+                               for domain in domains):
+            continue
+        found.append({"title": title, "url": url, "content": ""})
+    if not found and "result__a" not in page and not re.search(r"no results|no more results", page, re.I):
+        raise PublicSearchError("DuckDuckGo returned an unrecognized search page; coverage is incomplete")
+    return found[:max(1, min(20, int(options.get("max_results", 10))))]
+
+
+def recruiting_links(page: str, base: str, domain: str) -> list[str]:
+    """A few relevant links on the same company site, including nested careers paths."""
+    parser = _Links()
+    parser.feed(page)
+    links = {}
+    for href, title, _ in parser.links:
+        url = urljoin(base, href)
+        parsed = urlparse(url)
+        if (parsed.scheme in ("http", "https") and registered_domain(parsed.hostname or "") == domain
+                and HIRING_PAGE.search(f"{parsed.path} {title}") and not parsed.path.lower().endswith(
+                    (".pdf", ".jpg", ".png", ".svg", ".zip", ".css", ".js"))):
+            links.setdefault(parsed._replace(fragment="").geturl(), None)
+    return list(links)[:MAX_LINKED_PAGES]
+
+
+def published_contacts(page: str, url: str, company: str, domain: str, people: list[Person] = (),
+                       *, job_post: bool = False) -> list[Contact]:
+    """Published company emails with hiring context near the address; no pattern guesses."""
+    # Preserve addresses in mailto links even when the visible anchor says only "Email Jane".
+    page = MAILTO_LINK.sub(lambda match: match[1] + " " + unquote(html.unescape(match[2])), page)
+    text = page if job_post else html_to_text(page)
+    text = SPELLED_DOT.sub(".", SPELLED_AT.sub("@", unicodedata.normalize("NFKC", text)))
+    official = job_post or registered_domain(urlparse(url).hostname or "") == domain
+    found = []
+    for match in EMAIL.finditer(text):
+        address = match[0].lower()
+        if not domain or not on_domain(address, domain) or not for_hiring(address) or UNRELATED_INBOX.match(address):
+            continue
+        # A fraud hotline or accommodation contact may share a paragraph with a real vacancy.
+        before = re.split(r"[;\n]|[.!?]\s+", text[max(0, match.start() - 250):match.start()])[-1]
+        after = re.split(r"[;\n]|[.!?]\s+", text[match.end():match.end() + 250], maxsplit=1)[0]
+        context = EMAIL.sub("", before + " " + after)
+        if NON_APPLICATION.search(context):
+            continue
+        person = next((person for person in people if person.name.lower() in context.lower()
+                       and any(word in address.split("@")[0] for word in plain_words(person.name))), None)
+        if ((official and is_hiring(address)) or
+                (HIRING_CONTEXT.search(context) and (official or mentions(context, company) or person is not None))):
+            found.append(Contact(address, "job post" if job_post else url, STATED if job_post else SITE,
+                                 person.name if person else ""))
+    return surest_first(found)
 
 
 def tavily_search(client, key: str, query: str, **options) -> list[dict]:
@@ -221,23 +339,111 @@ def tavily_search(client, key: str, query: str, **options) -> list[dict]:
 class Finder:
     """Finds who to write to about each job, reading each company's site and searching for it once a run."""
 
-    def __init__(self, client, search_key: str = ""):
+    def __init__(self, client, search_key: str = "", *, search_provider: str = "tavily",
+                 include_guesses: bool = True, max_people: int = MAX_PEOPLE):
         self.client = client
         self.search_key = search_key
+        self.search_provider = search_provider
+        self.include_guesses = include_guesses
+        self.max_people = max(1, min(20, int(max_people)))
+        self.warnings: list[str] = []
+        self.search_failed = False
+        self.failed_hosts: set[str] = set()
         self.sites: dict[str, list[Contact]] = {}
         self.people: dict[str, list[Person]] = {}
         self.domains: dict[str, str] = {}
+        self.pages: dict[str, str] = {}
+        self.public: dict[str, list[Contact]] = {}
+        self.lookups: dict[tuple, list[dict]] = {}
+        self.page_requests: dict[str, set[str]] = {}
 
     def contacts(self, job: Job) -> list[Contact]:
-        found = post_contacts(job)
-        domain = company_domain(job) or self.searched_domain(job.company)
+        # A configured official site takes precedence over domains inferred from listing text.
+        domain = self.domains.get(job.company.lower()) or company_domain(job) or self.searched_domain(job.company)
+        found = (post_contacts(job) if self.include_guesses else
+                 published_contacts(job.description, job.url, job.company, domain, job_post=True))
         if domain:
             if domain not in self.sites:
-                self.sites[domain] = site_contacts(self.client, domain)
+                self.sites[domain] = (site_contacts(self.client, domain) if self.include_guesses
+                                      else self.company_contacts(job.company, domain))
             found += self.sites[domain]
-            for person in self.recruiters(job.company):
-                found += guesses(person, domain)
+            if self.include_guesses:
+                for person in self.recruiters(job.company):
+                    found += guesses(person, domain)
+            else:
+                found += self.public_contacts(job.company, domain)
         return surest_first(found)
+
+    def warn(self, message: str) -> None:
+        if message not in self.warnings:
+            self.warnings.append(message)
+            log.warning(message)
+
+    def read_page(self, url: str, company: str) -> str:
+        """Cache public reads and keep a bounded number per company."""
+        if url in self.pages:
+            return self.pages[url]
+        host = urlparse(url).hostname or ""
+        if host in self.failed_hosts:
+            return ""
+        requested = self.page_requests.setdefault(company.lower(), set())
+        if len(requested) >= MAX_PUBLIC_PAGES:
+            self.warn(f"Public contact lookup for {company} reached its {MAX_PUBLIC_PAGES}-page limit; "
+                      "the contact list may be incomplete")
+            return ""
+        requested.add(url)
+        try:
+            self.pages[url] = self.client.get_text(url)
+            if PAGE_BLOCKED.search(self.pages[url]):
+                self.warn(f"{url} requested human verification; its recruiting contacts could not be verified")
+                self.failed_hosts.add(host)
+                self.pages[url] = ""
+        except requests.HTTPError as exc:
+            status = exc.response.status_code if exc.response is not None else None
+            if status not in (404, 410):
+                self.warn(f"Could not verify recruiting contacts at {url}: {describe(exc)}")
+            if status in (401, 403, 429):
+                self.failed_hosts.add(host)
+            self.pages[url] = ""
+        except requests.RequestException as exc:
+            self.warn(f"Could not verify recruiting contacts at {url}: {describe(exc)}")
+            self.failed_hosts.add(host)
+            self.pages[url] = ""
+        return self.pages[url]
+
+    def company_contacts(self, company: str, domain: str) -> list[Contact]:
+        people = self.recruiters(company)
+        found = []
+        urls = [f"https://{domain}/{path}" for path in SITE_PAGES]
+        for url in urls:
+            page = self.read_page(url, company)
+            found += published_contacts(page, url, company, domain, people)
+            # A home page may link to /company/careers rather than /careers.
+            for link in recruiting_links(page, url, domain):
+                if link not in urls and len(urls) < len(SITE_PAGES) + MAX_LINKED_PAGES:
+                    urls.append(link)
+        return surest_first(found)
+
+    def public_contacts(self, company: str, domain: str) -> list[Contact]:
+        """Read relevant public search hits once per company, preserving each source URL."""
+        key = company.lower()
+        if key not in self.public:
+            people = self.recruiters(company)
+            results = self.search(f'"{company}" (recruiter OR "talent acquisition" OR careers) email', max_results=10)
+            found = []
+            for result in results:
+                url = result.get("url") or ""
+                parsed = urlparse(url)
+                if parsed.scheme not in ("https", "http") or not parsed.hostname:
+                    continue
+                summary = f"{result.get('title') or ''} {result.get('content') or ''}"
+                official = registered_domain(parsed.hostname) == domain
+                if not official and not (mentions(summary, company) and RECRUITING.search(summary)):
+                    continue
+                page = self.read_page(url, company)
+                found += published_contacts(page, url, company, domain, people)
+            self.public[key] = surest_first(found)
+        return self.public[key]
 
     def searched_domain(self, company: str) -> str:
         """The company's own domain from a web search, for jobs that do not give it."""
@@ -254,16 +460,29 @@ class Finder:
         if key not in self.people:
             results = self.search(f'{company} recruiter OR "talent acquisition"', include_domains=["linkedin.com"],
                                   max_results=10)
-            self.people[key] = people_in(results, company)[:MAX_PEOPLE]
+            self.people[key] = people_in(results, company)[:self.max_people]
         return self.people[key]
 
     def search(self, query: str, **options) -> list[dict]:
-        if not self.search_key:
+        if (self.search_failed or self.search_provider in ("", "none")
+                or (self.search_provider == "tavily" and not self.search_key)):
             return []
+        key = (query, tuple(sorted((name, str(value)) for name, value in options.items())))
+        if key in self.lookups:
+            return self.lookups[key]
         try:
-            return tavily_search(self.client, self.search_key, query, **options)
+            if self.search_provider == "duckduckgo":
+                results = duckduckgo_search(self.client, query, **options)
+            elif self.search_provider == "tavily":
+                results = tavily_search(self.client, self.search_key, query, **options)
+            else:
+                raise ValueError(f"Unknown public search provider: {self.search_provider}")
+            self.lookups[key] = results
+            return results
         except requests.RequestException as exc:
-            log.warning("The recruiter search failed, going on without it: %s", describe(exc))
+            detail = str(exc) if isinstance(exc, PublicSearchError) else describe(exc)
+            self.warn(f"The recruiter search failed; public contact coverage is incomplete: {detail}")
             # A wrong key or a used up plan fails the same way for every company.
+            self.search_failed = True
             self.search_key = ""
             return []
