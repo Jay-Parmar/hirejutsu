@@ -1,7 +1,9 @@
 """One local pass over the daily picks and application queue."""
 
 import json
+import shutil
 from datetime import date, datetime, timezone
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -149,3 +151,22 @@ def test_repeat_poll_still_reports_fetch_warnings(home, capsys, monkeypatch):
     result = agent(home, capsys, "--since", rev, "run", "--fetch")
     assert result["fetch"] == {"new": 0, "warnings": 1}
     assert result["inbox"] == {}
+
+
+def test_ten_job_run_stays_small_even_with_long_descriptions(tmp_path, capsys):
+    shutil.copyfile(Path(__file__).parent / "fixtures" / "resume.pdf", tmp_path / "resume.pdf")
+    (tmp_path / "applicant.yaml").write_text("first_name: Asha\nlast_name: Rao\nemail: asha@example.org\n",
+                                             encoding="utf-8")
+    (tmp_path / "config.yaml").write_text("profile:\n  titles: [Backend Engineer]\n", encoding="utf-8")
+    jobs = [Job("lever", str(i), "Backend Engineer", f"Company {i}", f"https://jobs.lever.co/acme/{i}",
+                remote=True, description="Build Python and Django services. " * 100) for i in range(10)]
+    with Store(tmp_path / "hirejutsu.db") as store:
+        store.upsert_jobs(jobs, datetime.now(timezone.utc))
+    args = ["--home", str(tmp_path), "agent"]
+    assert main([*args, "run", "--prepare"]) == 0
+    output = capsys.readouterr()
+    result = json.loads(output.out)
+    assert result["planned"] == result["added"] == 10
+    assert len(output.out.encode()) < 160 and not output.err
+    assert main([*args, "--since", result["inbox"]["rev"], "run", "--prepare"]) == 0
+    assert capsys.readouterr() == ("{}\n", "")
