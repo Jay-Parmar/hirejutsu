@@ -9,7 +9,7 @@ from rich.markup import escape
 from . import __version__, runlog
 from .app import App
 from .commands import (
-    agent, ai, applicant, applications, companies, daily, doctor, explain, fetch, fill, fit, followups, notify, outreach,
+    agent, ai, applicant, applications, companies, daily, data, doctor, explain, fetch, fill, fit, followups, notify, outreach,
     prep, referrals, report, resume, schedule, setup, tailor, track, ui, watch, workday,
 )
 from .config import HOME_ENV, resolve_home
@@ -17,7 +17,7 @@ from .errors import HirejutsuError
 
 COMMANDS = [
     setup, ui, agent, resume, applicant, workday, fill, applications, tailor, fetch, companies, daily, explain, fit,
-    report, track, followups, prep, outreach, referrals, notify, schedule, watch, ai, doctor,
+    report, track, followups, prep, outreach, referrals, notify, schedule, watch, ai, doctor, data,
 ]
 
 
