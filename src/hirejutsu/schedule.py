@@ -145,7 +145,7 @@ def first_run(at: time, now: datetime) -> datetime:
 def task_xml(home: Path, at: time, weekdays: bool = False, wake: bool = False, now: datetime | None = None) -> str:
     """Task Scheduler definition of the daily run."""
     start = first_run(at, now or datetime.now())
-    return _task_xml(home, "run", DAILY_DESCRIPTION, start, WEEKDAYS if weekdays else EVERY_DAY, wake=wake)
+    return _task_xml(home, "run --log", DAILY_DESCRIPTION, start, WEEKDAYS if weekdays else EVERY_DAY, wake=wake)
 
 
 def watch_times(start: time, end: time, every: int) -> list[time]:
@@ -162,7 +162,8 @@ def watch_start(start: time, end: time, now: datetime) -> datetime:
     return first if now.time() <= end else first + timedelta(days=1)
 
 
-def watch_xml(home: Path, start: time, end: time, every: int, now: datetime | None = None) -> str:
+def watch_xml(home: Path, start: time, end: time, every: int, now: datetime | None = None, *,
+              action: str = "watch --log", description: str = WATCH_DESCRIPTION) -> str:
     """Task Scheduler definition of the watch, which repeats through the window every day."""
     checks = len(watch_times(start, end, every))
     repetition = ""
@@ -170,7 +171,7 @@ def watch_xml(home: Path, start: time, end: time, every: int, now: datetime | No
         # A minute past the last check, so it runs whether or not Windows counts the end of the duration.
         repetition = REPETITION.format(every=every, duration=f"PT{(checks - 1) * every}H1M")
     begin = watch_start(start, end, now or datetime.now())
-    return _task_xml(home, "watch", WATCH_DESCRIPTION, begin, EVERY_DAY, repetition)
+    return _task_xml(home, action, description, begin, EVERY_DAY, repetition)
 
 
 def _task_xml(home: Path, action: str, description: str, start: datetime, schedule: str, repetition: str = "",
@@ -183,7 +184,7 @@ def _task_xml(home: Path, action: str, description: str, start: datetime, schedu
         user=escape(f"{os.environ['USERDOMAIN']}\\{os.environ['USERNAME']}"),
         wake="true" if wake else "false",
         command=escape(str(interpreter())),
-        arguments=escape(f'-m hirejutsu --home "{home}" {action} --log'),
+        arguments=escape(f'-m hirejutsu --home "{home}" {action}'),
         folder=escape(str(home)),
     )
 
