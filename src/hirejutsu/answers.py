@@ -85,15 +85,25 @@ def answer(details: Applicant, item: Field, url: str) -> str:
         if len(facts) != 1 or problem(facts[0]):
             return ""
         value = facts[0].answer
-        if item.options and sum(words(option) == words(value) for option in item.options) != 1:
-            return ""
+        if item.kind not in ("text", "textarea"):
+            exact = sum(option.strip().casefold() == value.casefold() for option in item.options)
+            if exact != 1 or sum(words(option) == words(value) for option in item.options) != 1:
+                return ""
     else:
         value = details.answers.get(key, "")
-        if key == "notice_period" and re.search(r"\b(?:date|salary|compensation|pay)\b", item.label, re.I):
-            return ""
+        if key == "willing_to_relocate":
+            if not re.match(r"are you (willing|open) to relocat", item.label, re.I):
+                return ""
+        if key == "notice_period":
+            if re.search(r"\b(?:date|salary|compensation|pay|days?|weeks?|months?)\b", item.label, re.I):
+                return ""
+            if re.match(r"(are|do|is|can|will|would)\b", item.label, re.I):
+                return ""
     if item.kind in ("text", "textarea") and words(value) in ("yes", "no"):
         if not re.match(r"(are|do|does|did|have|has|is|will|would|can|could)\b", item.label, re.I):
             return ""
+    if item.max_length is not None and len(value.encode("utf-16-le")) > 2 * item.max_length:
+        return ""
     return value
 
 

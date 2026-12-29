@@ -87,3 +87,19 @@ def test_board_names_keep_their_region_and_tenant():
     assert employer_board("https://wd5.myworkdaysite.com/recruiting/acme/a") == "wd5.myworkdaysite.com/recruiting/acme"
     assert not employer_board("https://job-boards.greenhouse.io/embed/job_app?for=acme")
     assert not employer_board("https://jobs.lever.co.invalid/acme")
+
+
+def test_choices_must_match_even_when_a_dropdown_uses_similar_amounts():
+    details = replace(DETAILS, confirmed_answers=[PAY_FACT])
+    item = Field(0, label=PAY, kind="select", options=("50.000", "50000"))
+    assert answer(details, item, URL) == ""
+    assert answer(details, replace(item, options=()), URL) == ""
+    assert answer(details, replace(item, options=("50000",)), URL) == "50000"
+    assert answer(details, replace(item, kind="text", max_length=3), URL) == ""
+
+
+def test_leave_different_notice_units_and_relocation_assistance_to_the_applicant():
+    details = replace(DETAILS, answers={**DETAILS.answers, "willing_to_relocate": "Yes"})
+    for label in ("What is your notice period in weeks?", "Is your notice period under a month?",
+                  "Do you need relocation assistance?"):
+        assert answer(details, Field(0, label=label, kind="select"), URL) == ""
