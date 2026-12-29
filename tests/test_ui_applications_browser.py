@@ -230,3 +230,38 @@ def test_only_open_supported_unreviewed_jobs_offer_preparation(page, home, clien
     page.get_by_role("button", name="Set status").click()
     expect(page.locator(".head .badge")).to_have_text("applied")
     expect(prepare).to_have_count(0)
+
+
+def test_log_an_application_from_inbox_or_jobs_without_submitting_a_form(page, home, client):
+    page.set_viewport_size({"width": 320, "height": 620})
+    open_inbox(page, home)
+    add = page.get_by_role("button", name="Log an application")
+    add.click()
+    dialog = page.get_by_role("dialog", name="Log an application")
+    expect(dialog).to_be_visible()
+    assert dialog.evaluate("element => element.scrollWidth <= element.clientWidth")
+    dialog.get_by_label("Company").fill("Example")
+    page.keyboard.press("Escape")
+    expect(dialog).to_have_count(0)
+    assert client.get("/api/jobs?status=applied")["jobs"] == []
+
+    for screen in ("Applications", "Jobs"):
+        if screen == "Jobs":
+            page.get_by_role("link", name="Jobs", exact=True).click()
+            expect(page.locator("h1")).to_have_text("Jobs")
+        add.click()
+        dialog.get_by_label("Company").fill("Example")
+        dialog.get_by_label("Job title").fill("Systems engineer")
+        if screen == "Applications":
+            dialog.get_by_label("Public job URL").fill("https://careers.example.org/" + "x" * 2048)
+            dialog.get_by_role("button", name="Save as applied").click()
+            expect(dialog.get_by_role("alert")).to_contain_text("2048")
+            assert client.get("/api/jobs?status=applied")["jobs"] == []
+        dialog.get_by_label("Public job URL").fill("https://careers.example.org/42")
+        dialog.get_by_label("Note (optional)").fill(screen)
+        dialog.get_by_role("button", name="Save as applied").click()
+        expect(page.locator("h1")).to_have_text("Systems engineer")
+        [job] = client.get("/api/jobs?status=applied")["jobs"]
+        assert job["note"] == "Applications"
+        with Store(home / "hirejutsu.db") as store:
+            assert len(store.receipts(job["id"])) == 1

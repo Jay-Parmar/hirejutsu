@@ -797,6 +797,26 @@ dialog .buttons {
   margin-top: 24px;
 }
 
+dialog.log-application label,
+dialog.log-application input,
+dialog.log-application textarea {
+  min-width: 0;
+  width: 100%;
+}
+
+dialog.log-application .buttons {
+  flex-wrap: wrap;
+}
+
+dialog.log-application .wrong {
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}
+
+dialog.log-application .wrong:empty {
+  display: none;
+}
+
 dialog.pick-preview {
   width: min(34rem, calc(100vw - 32px));
   overflow-wrap: anywhere;

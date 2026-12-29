@@ -3,6 +3,7 @@ import { get, post } from "../api.js";
 import { icon } from "../icons.js";
 import { button, copy, empty, fill, h, head, keys, monogram, outside, toast } from "../parts.js";
 import { follow, start } from "../tasks.js";
+import { recordButton } from "./record.js";
 import { progress } from "./run.js";
 import { reviewAnswers } from "./writing.js";
 
@@ -45,7 +46,8 @@ export async function show(root, { query }) {
   search.addEventListener("input", () => filter(screen, screen.stage, true));
   fill(root,
     h("div", { class: "inbox-head" },
-      head("Applications", screen.total, "Review and submit each form yourself in the browser."), screen.bulk),
+      head("Applications", screen.total, "Review and submit each form yourself in the browser."),
+      h("div", { class: "today-tools" }, recordButton(root), screen.bulk)),
     h("div", { class: "inbox-tools" },
       h("div", { role: "group", "aria-label": "Application stage" }, screen.filters.map((item) => item.control)),
       h("div", { class: "inbox-search" }, icon("search"), search)),

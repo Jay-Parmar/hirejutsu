@@ -11,6 +11,7 @@ from rich.style import Style
 from rich.table import Column, Table
 from rich.text import Text
 
+from .. import application_history
 from ..desktop import open_url
 from ..errors import HirejutsuError
 from ..followups import unreviewed
@@ -46,6 +47,17 @@ def register(sub) -> None:
         if status == "skipped":
             parser.add_argument("--reason", metavar="TEXT", help='why you skip them, like "too senior"')
         parser.set_defaults(func=mark, status=status)
+
+    parser = sub.add_parser(
+        "record-applied", help="record an application by job link without a saved ID",
+        description="Record a job you already applied to elsewhere. Uses the current time and never opens the link. "
+                    "Reuses a matching job and leaves previous applications unchanged.",
+    )
+    parser.add_argument("--title", required=True, help="job title")
+    parser.add_argument("--company", required=True, help="employer name")
+    parser.add_argument("--url", required=True, help="public HTTP or HTTPS link to the posting")
+    parser.add_argument("--note", metavar="TEXT", help="a note to keep with a new application")
+    parser.set_defaults(func=record_applied)
 
     parser = sub.add_parser("status", help="set any status, like interview, offer or rejected")
     add_ids(parser)
@@ -154,6 +166,17 @@ def mark(app, args) -> int:
             from .prep import after_interview
             after_interview(app, job)
     return 0 if len(jobs) == len(args.ids) else 1
+
+
+def record_applied(app, args) -> int:
+    job, recorded = application_history.record_applied(
+        app.store, title=args.title, company=args.company, url=args.url, note=args.note,
+    )
+    if recorded:
+        app.console.print(Text(f"Marked job {job.id} as applied: {job.title} at {job.company}"))
+    else:
+        app.console.print(Text(f"Job {job.id} already has application history. Left status {job.status} unchanged."))
+    return 0
 
 
 def note_reason(store: Store, job_id: int, reason: str | None) -> None:

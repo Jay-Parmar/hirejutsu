@@ -8,6 +8,7 @@ from datetime import date, datetime, timezone
 from itertools import groupby
 from pathlib import Path, PureWindowsPath
 from typing import Iterable
+from urllib.parse import urlsplit
 
 from .destinations import target_for, target_url
 from .errors import HirejutsuError
@@ -525,6 +526,57 @@ class Store:
             jobs.append(Job(**values))
         return jobs, total
 
+    def _application_matches(self, url: str) -> list[Job]:
+        """Match known hosted aliases, otherwise require the exact URL, including any job ID in the query."""
+        query = """
+            SELECT id, url FROM (
+                SELECT id, url FROM jobs
+                UNION ALL
+                SELECT e.job_id, r.url FROM application_receipts r JOIN events e ON r.event_id = e.id
+            )
+        """
+        if target := target_for(url):
+            # A posting path is common to every hosted alias. Verify the full destination, including region,
+            # only for those candidates. instr treats URL characters like % and _ literally.
+            path = re.sub(r"/(?:apply|application)$", "", urlsplit(target[1]).path)
+            rows = self.conn.execute(query + " WHERE instr(url, ?) > 0", (path,))
+            ids = {job_id for job_id, link in rows if target_for(link) == target}
+        else:
+            rows = self.conn.execute(query + " WHERE url = ?", (url,))
+            ids = {job_id for job_id, _ in rows}
+        return [self.get_job(job_id) for job_id in sorted(ids)]
+
+    def record_application(self, posting: Job, note: str | None = None) -> tuple[Job, bool]:
+        """Record a first application by URL once, even if two commands run at the same time."""
+        with self._write():
+            matches = self._application_matches(posting.url)
+            if len(matches) == 1 and not target_for(posting.url) and matches[0].fingerprint != posting.fingerprint:
+                raise HirejutsuError(f"The title or company differs. Check job {matches[0].id} before marking it.")
+            for job in matches:
+                # A previous receipt can identify the job even after a source changes its URL or a user resets it.
+                if job.status in APPLIED or any(status in APPLIED for status, _, _ in self.history(job.id)):
+                    return job, False
+            if len(matches) > 1:
+                ids = ", ".join(str(job.id) for job in matches)
+                raise DuplicateApplication(f"Several jobs match the link ({ids}). Mark the right job applied by ID.")
+            now = datetime.now(timezone.utc)
+            if matches:
+                job = matches[0]
+                if job.status not in ("new", "saved"):
+                    raise HirejutsuError(f"Job {job.id} is {job.status}. Mark it applied by ID to change it.")
+                plan = self.application(job.id)
+                if plan and plan["running"]:
+                    raise HirejutsuError(f"Application {job.id} is still running.")
+                job_id = job.id
+            else:
+                if not self.upsert_jobs([posting], now):
+                    raise HirejutsuError("This job ID already belongs to a different posting.")
+                job_id = self.conn.execute("SELECT id FROM jobs WHERE key = ?", (posting.key,)).fetchone()[0]
+            if self.application_conflict(job_id, posting.url):
+                raise DuplicateApplication("This posting is already tracked under another job.")
+            self.set_status(job_id, "applied", note, at=now)
+            return self.get_job(job_id), True
+
     def set_status(self, job_id: int, status: str, note: str | None = None, at: datetime | None = None,
                    *, confirm_plan: dict | None = None) -> None:
         if status not in STATUSES:
@@ -533,7 +585,7 @@ class Store:
         if confirm_plan is not None and status != "applied":
             raise HirejutsuError("Confirm documents only when recording a submission.")
         condition = " AND status IN ('new', 'saved')" if confirm_plan is not None else ""
-        with self.conn:
+        with self._write():
             cursor = self.conn.execute(
                 "UPDATE jobs SET status = ?, status_at = ?, note = COALESCE(?, note) WHERE id = ?" + condition,
                 (status, at, note, job_id),

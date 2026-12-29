@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 
 from ... import applications
 from ...app import App
+from ...application_history import record_applied
 from ...commands.fit import resume_line, title_line, years_line
 from ...commands.track import TRACKED, changed_at, local, note_reason, place, tracked_jobs
 from ...daily import candidates, ranking_settings
@@ -20,6 +21,16 @@ from ..routes import ApiError, NotFound, Request, route
 
 PAGE_SIZE = 50
 AGE_WINDOWS = {"posted24": timedelta(hours=24), "seen24": timedelta(hours=24), "posted7": timedelta(days=7)}
+
+
+@route("POST", "/api/jobs/record-applied")
+def add_application(request: Request) -> dict:
+    """Record an application sent outside Hirejutsu. No forms are filled or submitted."""
+    job, recorded = record_applied(
+        request.app.store, title=request.text("title"), company=request.text("company"),
+        url=request.text("url"), note=request.text("note"),
+    )
+    return {"id": job.id, "recorded": recorded}
 
 
 @route("GET", "/api/jobs")
