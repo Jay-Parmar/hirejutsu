@@ -3,6 +3,7 @@
 Everything here picks and orders what you wrote. Nothing is rewritten or added.
 """
 
+import json
 import re
 import textwrap
 from collections import Counter
@@ -11,6 +12,7 @@ from datetime import date, datetime, timezone
 from functools import cache
 from itertools import count
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 from . import outreach
 from .applicant import Applicant, School
@@ -447,24 +449,52 @@ def save(resume: Resume, note: str, config: Config, day: date) -> list[Path]:
     """Write the resume as .docx and .md and the cover note as .txt and .docx. Returns the files."""
     folder = config.home / FOLDER
     folder.mkdir(parents=True, exist_ok=True)
-    paths = new_paths(folder, resume.applicant, resume.job.company, day)
+    paths = reserve_paths(folder, resume.applicant, resume.job.company, day)
     layout = blocks(resume)
     write_docx(layout, paths[0], resume.applicant.name)
     paths[1].write_text(markdown(layout), encoding="utf-8")
     paths[2].write_text(note, encoding="utf-8")
     write_note_docx(note, paths[3], resume.applicant.name)
+    bind_files(config, resume.job, paths[0], paths[3])
     return paths
 
 
-def new_paths(folder: Path, applicant: Applicant, company: str, day: date) -> list[Path]:
+def reserve_paths(folder: Path, applicant: Applicant, company: str, day: date) -> list[Path]:
     """The four files to write, numbered from 2 when files of those names exist, so none is overwritten."""
     resume, note = (file_name(applicant, kind, company, day) for kind in ("Resume", "Cover_Note"))
     for number in count(1):
         end = f"_{number}" if number > 1 else ""
         paths = [folder / f"{resume}{end}.docx", folder / f"{resume}{end}.md",
                  folder / f"{note}{end}.txt", folder / f"{note}{end}.docx"]
-        if not any(path.exists() for path in paths):
-            return paths
+        if any(path.exists() for path in paths):
+            continue
+        try:
+            paths[0].touch(exist_ok=False)
+        except FileExistsError:
+            # A concurrent tailor for another job at the company may have claimed this suffix.
+            continue
+        return paths
+
+
+def binding_path(config: Config, job_id: int) -> Path:
+    return config.home / "tailored-index" / f"{job_id}.json"
+
+
+def bind_files(config: Config, job: Job, resume: Path, note: Path) -> None:
+    """Publish the complete pair together, after both documents have been written."""
+    if job.id is None:
+        return
+    path = binding_path(config, job.id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    data = {"key": job.key, "url": job.url, "resume": resume.name, "note": note.name}
+    temporary = NamedTemporaryFile("w", dir=path.parent, encoding="utf-8", delete=False)
+    pending = Path(temporary.name)
+    try:
+        with temporary:
+            json.dump(data, temporary, ensure_ascii=False)
+        pending.replace(path)
+    finally:
+        pending.unlink(missing_ok=True)
 
 
 def file_name(applicant: Applicant, kind: str, company: str, day: date) -> str:

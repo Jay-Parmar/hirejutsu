@@ -1,13 +1,14 @@
 """fill command: your details in a Greenhouse, Lever, Ashby or Workday application form, in a browser window."""
 
 from pathlib import Path
+from urllib.parse import urlparse
 
 from rich.markup import escape
 
 from .. import browser
 from ..applicant import Applicant, applicant_path, load_applicant
 from ..errors import HirejutsuError
-from ..fill import NAMES, fill_form, form_page, posting, saved_link, tailored, wait_for_form
+from ..fill import NAMES, fill_form, form_page, posting, saved_link, tailored_for, wait_for_form
 from ..fit import fits, resume_texts
 from ..forms import UPLOADS, WindowClosed, dump_fields
 from ..models import Job
@@ -50,7 +51,7 @@ def fill(app, args) -> int:
             "For a Workday site at a company's own address, use 'hirejutsu workday <link>'."
         )
     system = found[0]
-    resume, letter = choose_files(app, args, details, job or saved_job(app, found))
+    resume, letter = choose_files(app, args, job or saved_job(app, link, found))
     if system == "workday" and letter:
         app.console.print(f"hirejutsu uploads no cover letter on Workday, so {escape(letter.name)} is left for you.")
     link = form_page(link, system)
@@ -72,19 +73,32 @@ def named(app, args) -> tuple[str, Job | None]:
     return (args.job if "://" in args.job else f"https://{args.job}"), None
 
 
-def saved_job(app, found: tuple[str, str]) -> Job | None:
-    """The saved job that a link opens, if there is one. found is what posting says of the link."""
-    jobs = app.store.find_jobs()
-    return next((job for job in jobs if found in (posting(job.url), (job.source, job.external_id))), None)
+def saved_job(app, link: str, found: tuple[str, str]) -> Job | None:
+    """Match the posting and actual form destination before using a saved job's documents."""
+    system = found[0]
+    expected = urlparse(form_page(link, system))
+    matches = []
+    for job in app.store.find_jobs():
+        if posting(job.url) != found and (job.source, job.external_id) != found:
+            continue
+        stored = saved_link(app.config, job)
+        target = urlparse(form_page(stored, system))
+        if (
+            posting(stored) == found
+            and (target.scheme, target.netloc.lower()) == (expected.scheme, expected.netloc.lower())
+            and (system == "workday" or target.path.rstrip("/") == expected.path.rstrip("/"))
+        ):
+            matches.append(job)
+    return matches[0] if len(matches) == 1 else None
 
 
-def choose_files(app, args, details: Applicant, job: Job | None) -> tuple[Path | None, Path | None]:
+def choose_files(app, args, job: Job | None) -> tuple[Path | None, Path | None]:
     """The resume and cover letter to upload, and says which ones.
 
-    A file you chose comes first, then what hirejutsu tailor wrote for the company of the saved job. Without
-    either, the resume is the version that fits the job best, or else your resume.
+    A file you chose comes first, then what hirejutsu tailor wrote for the saved job. Otherwise the resume
+    is the version that fits the job best, or else your resume.
     """
-    written = tailored(app.config, details, job.company) if job else (None, None)
+    written = tailored_for(app.config, job) if job else (None, None)
     resume, why = chosen(app, args.resume, "Resume"), ""
     letter, note = chosen(app, args.cover_letter, "Cover letter"), ""
     if not resume and written[0]:

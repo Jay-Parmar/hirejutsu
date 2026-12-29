@@ -1,14 +1,17 @@
 import json
 import sys
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 from docx import Document
 from fakes import FakePage
 
-from hirejutsu import browser
+from hirejutsu import browser, tailor
+from hirejutsu.applicant import load_applicant
+from hirejutsu.bank import Bank
 from hirejutsu.cli import main
+from hirejutsu.config import load_config
 from hirejutsu.forms import Field, WindowClosed
 from hirejutsu.models import Job, Match
 from hirejutsu.store import Store
@@ -152,17 +155,21 @@ NOTE = "Dear Hiring Manager,\n\nI would like to apply for the Platform Engineer 
 
 
 def with_tailored(tmp_path):
-    """A home where hirejutsu tailor wrote a resume and a cover note for the saved job's company."""
+    """A home where hirejutsu tailor wrote a resume and a cover note for the saved job."""
     home = with_resumes(tmp_path)
-    folder = tmp_path / "tailored"
-    folder.mkdir()
-    write_docx(folder / "Asha_Rao_Resume_Acme_2026-11-12.docx", "Asha Rao\nPlatform Engineer")
-    write_docx(folder / "Asha_Rao_Cover_Note_Acme_2026-11-12.docx", NOTE)
-    (folder / "Asha_Rao_Cover_Note_Acme_2026-11-12.txt").write_text(NOTE, encoding="utf-8")
+    write_tailored(tmp_path, 1)
     return home
 
 
-def test_what_tailor_wrote_for_the_company_is_uploaded(tmp_path, capsys, monkeypatch):
+def write_tailored(home, job_id):
+    config = load_config(home)
+    with Store(config.db_path) as store:
+        target = store.get_job(job_id)
+    resume = tailor.resume_for(target, Bank(), load_applicant(config), 52)
+    return tailor.save(resume, NOTE, config, date(2026, 11, 12))
+
+
+def test_what_tailor_wrote_for_the_posting_is_uploaded(tmp_path, capsys, monkeypatch):
     page = FakeForm([Field(1, ("resume",), "Resume/CV", "file"), Field(2, ("cover_letter",), "Cover Letter", "file")])
     fake_window(monkeypatch, page)
     assert main(["--home", with_tailored(tmp_path), "fill", LEVER]) == 0
@@ -172,6 +179,15 @@ def test_what_tailor_wrote_for_the_company_is_uploaded(tmp_path, capsys, monkeyp
     assert "Resume: Asha_Rao_Resume_Acme_2026-11-12.docx, tailored for Acme" in out
     assert "Cover letter: Asha_Rao_Cover_Note_Acme_2026-11-12.docx, tailored for Acme" in out
     assert "platform.docx" not in out
+
+
+def test_a_link_with_the_same_posting_id_on_a_different_tenant_gets_no_tailored_files(tmp_path, monkeypatch):
+    page = FakeForm([Field(1, ("resume",), "Resume/CV", "file"), Field(2, ("cover_letter",), "Cover Letter", "file")])
+    fake_window(monkeypatch, page)
+    home = with_tailored(tmp_path)
+    assert main(["--home", home, "fill", LEVER.replace("/acme/", "/other/")]) == 0
+    assert Path(page.value(1)).name == "resume.docx"
+    assert page.value(2) == ""
 
 
 def test_the_cover_note_is_pasted_where_the_form_takes_it_as_text(tmp_path, monkeypatch):
@@ -325,10 +341,11 @@ def test_workday_gets_the_tailored_resume_and_your_skills_but_no_cover_letter(tm
     ]
     page = FakePage(fields, steps=["current step 2 of 3 My Experience", "current step 3 of 3 Review"])
     fake_window(monkeypatch, page)
-    home = with_tailored(tmp_path)
+    home = with_resumes(tmp_path)
     job = Job("workday", "acme:R1", "Platform Engineer", "Acme", WORKDAY.replace("/en-US", ""))
     with Store(tmp_path / "hirejutsu.db") as store:
         store.upsert_jobs([job], datetime.now(timezone.utc))
+    write_tailored(tmp_path, 2)
     assert main(["--home", home, "fill", WORKDAY, "--dump"]) == 0
     assert Path(page.value(1)).name == "Asha_Rao_Resume_Acme_2026-11-12.docx"
     assert page.value(2) == "Python, Django"

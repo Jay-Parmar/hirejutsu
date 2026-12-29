@@ -113,7 +113,7 @@ class Tab:
             result = check()
             if result:
                 return result
-            self.tab.wait_for_timeout(250)
+            self.wait(0.25)
         return check()
 
     def run(self, action: str, argument=None):
@@ -271,10 +271,13 @@ class FormPage(Tab):
         """Put value in a field the way a person would. False when the page did not take it."""
         if field.kind in ("radio", "checkbox", "checkboxes"):
             return bool(self.call(lambda tab: self.click_choice(field, value)))
-        control = self.frame.locator(f'[data-hirejutsu-control="{field.ref}"]')
         fillers = {"text": self.type_text, "textarea": self.type_text, "select": self.choose, "file": self.upload}
         filler = fillers.get(field.kind)
-        return bool(filler and self.call(lambda tab: filler(control, field, value)))
+        return bool(filler and self.call(lambda tab: filler(self.control("control", field.ref), field, value)))
+
+    def control(self, kind: str, index: int):
+        """The control marked by the form reader."""
+        return self.frame.locator(f'[data-hirejutsu-{kind}="{index}"]')
 
     def upload(self, control, field: Field, value: str) -> bool:
         control.set_input_files(value)
@@ -285,8 +288,14 @@ class FormPage(Tab):
     def type_text(self, control, field: Field, value: str) -> bool:
         control.fill(value)
         # Lever only keeps what was typed, over what it reads in a resume, once the field loses focus.
-        control.blur()
+        self.blur(control)
         return True
+
+    def blur(self, control) -> None:
+        control.blur()
+
+    def type_search(self, control, value: str) -> None:
+        control.press_sequentially(value)
 
     def choose(self, control, field: Field, value: str) -> bool:
         """Pick the option that is the value, in a dropdown or in a box that lists options as you type."""
@@ -301,7 +310,7 @@ class FormPage(Tab):
     def search(self, control, field: Field, value: str) -> bool:
         """Type into a box that lists matching options as you type, and click the one that is the value."""
         # Key by key, as Lever looks places up on each key. Only the first part, so a place is found by its city.
-        control.press_sequentially(re.split(r"[,(]", value)[0].strip() or value)
+        self.type_search(control, re.split(r"[,(]", value)[0].strip() or value)
         picked = False
         try:
             options = self.listed(field)
@@ -310,14 +319,14 @@ class FormPage(Tab):
                 # A list can name a place with more parts than you gave, like its state.
                 index = place_option(value, options)
             if index is not None:
-                self.frame.locator(f'[data-hirejutsu-option="{index}"]').click()
+                self.control("option", index).click()
                 picked = True
             return picked
         finally:
             # Without a pick nothing typed stays behind. The box closes its list once it loses focus.
             if not picked:
                 control.fill("")
-            control.blur()
+            self.blur(control)
 
     def listed(self, field: Field) -> list[str]:
         """The options the box of a field lists, once they stop changing. A list is drawn again as its options load."""
@@ -335,7 +344,7 @@ class FormPage(Tab):
         index = best_option(value, self.run("choices", field.ref) or [])
         if index is None:
             return False
-        self.frame.locator(f'[data-hirejutsu-choice="{index}"]').click()
+        self.control("choice", index).click()
         return True
 
     def run(self, action: str, argument=None):

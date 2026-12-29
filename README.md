@@ -413,15 +413,14 @@ What it fills:
 
 ### The files it uploads
 
-When the link is a job hirejutsu saved, `fill` uploads:
+When the link is a job hirejutsu saved, `fill` uses these files.
 
-- the resume and cover note that `hirejutsu tailor` wrote for the job's company, the newest ones in
-  the `tailored` folder.
+- the latest resume and cover note that `hirejutsu tailor` wrote for that saved posting.
 - without those, the version of your resume under `resumes` that fits the job best.
 
 Otherwise it uploads your main resume. `--resume <file>` and `--cover-letter <file>` choose the
-files yourself. It prints which files it uses. Forms take a PDF or DOCX file, so a resume of another
-kind is left for you to upload.
+files yourself, including older tailored files saved before job-specific binding. It prints which
+files it uses. Forms take a PDF or DOCX file, so a resume of another kind is left for you to upload.
 
 A cover letter goes in the box for a cover letter file. Where a form takes it as text, like Lever's
 box for anything else to add, the text of the letter goes in. Workday gets only the resume.
@@ -449,6 +448,35 @@ The settings go under `workday` in the config:
 | `browser` | `msedge` | `msedge`, `chrome` or `chromium` |
 | `profile_folder` | `browser` | the browser's own profile, a folder inside the data folder |
 | `max_skills` | 10 | most skills from your resume to add to a Workday form |
+
+### Application automation for Lever
+
+`applications` gives an agent the fill workflow through compact JSON. Use the saved job ID from
+the `id` column, or prepare today's open picks together. These commands use the same optional
+Playwright installation, browser settings, applicant details, and resume versions as `fill`.
+
+```text
+hj applications prepare --today
+hj applications prepare 42
+hj applications status
+hj applications fill 42
+hj applications status 42
+```
+
+- **Prepare** chooses the exact job's tailored documents, or the best uploadable version of your
+  resume. This step stays local. Run `hj tailor 42` first to generate a resume and cover note from
+  your bullet bank. Repeating preparation with the same inputs preserves the previous result.
+- **Fill** checks that the posting, profile, and documents still match the plan, then opens a Lever
+  form in the application browser. It fills recognized empty fields and prints the result while the
+  window stays open. Use `prepare` again if the plan changed. Only one runner fills at a time.
+- **Status** gives counts and up to ten IDs ready to fill or needing attention. For one job, it
+  gives the selected filenames and latest result, including the labels of required fields that need
+  input. `ready_for_review` means the form was filled. `running` tells you if the session is still
+  open. If a job needs a custom answer, use the question label to draft it separately.
+
+The runner uses zero model calls. Review the form, make any corrections, and submit it yourself.
+Record the application with `hj applied 42` after submission. On other portals, use the existing
+`fill` command where supported. A forced exit is recovered when the next fill starts.
 
 ## Fetching jobs
 
@@ -1112,6 +1140,7 @@ ai:
 | `init`, `config --edit`, `doctor` | create the data folder, edit the config, check the setup |
 | `resume`, `applicant` | show what was read from your resume, and your details for forms and emails |
 | `fill <link>`, `workday <link>` | fill a Greenhouse, Lever, Ashby or Workday application in a browser window, for you to check and submit |
+| `applications prepare`, `applications fill`, `applications status` | prepare and fill saved Lever jobs and report the result as JSON |
 | `tailor <id>`, `tailor --init` | write a resume and cover note for one job from your own bullets |
 | `sources`, `fetch`, `companies` | list sources, download jobs, manage company career pages |
 | `run`, `today`, `top` | pick today's jobs, show them again, rank without recording |

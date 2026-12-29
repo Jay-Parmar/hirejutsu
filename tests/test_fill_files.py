@@ -1,42 +1,74 @@
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
+from datetime import date
+from threading import Barrier
+
+from hirejutsu import tailor
 from hirejutsu.applicant import Applicant
+from hirejutsu.bank import Bank
 from hirejutsu.config import Config
-from hirejutsu.fill import tailored
+from hirejutsu.fill import tailored_for
+from hirejutsu.models import Job
 
 ASHA = Applicant(first_name="Asha", last_name="Rao")
+DAY = date(2026, 11, 12)
+BACKEND = Job("lever", "1", "Backend Engineer", "Acme", "https://jobs.lever.co/acme/1", id=1)
+PLATFORM = Job("lever", "2", "Platform Engineer", "Acme", "https://jobs.lever.co/acme/2", id=2)
 
 
-def write(folder, *names):
-    folder.mkdir(exist_ok=True)
-    for name in names:
-        (folder / name).write_text("x", encoding="utf-8")
+def save(config, job):
+    resume = tailor.resume_for(job, Bank(), ASHA, 52)
+    paths = tailor.save(resume, tailor.cover_note(resume, 5), config, DAY)
+    return paths[0], paths[3]
 
 
-def test_the_newest_resume_and_cover_note_for_the_company(tmp_path):
-    write(
-        tmp_path / "tailored",
-        "Asha_Rao_Resume_Acme_2026-11-10.docx", "Asha_Rao_Cover_Note_Acme_2026-11-10.docx",
-        "Asha_Rao_Resume_Acme_2026-11-12.docx", "Asha_Rao_Resume_Acme_2026-11-12.md",
-        "Asha_Rao_Resume_Acme_2026-11-12_2.docx", "Asha_Rao_Cover_Note_Acme_2026-11-12_2.docx",
-        "Asha_Rao_Resume_Globex_2026-11-13.docx",
-    )
-    resume, note = tailored(Config({}, tmp_path), ASHA, "Acme")
-    assert resume.name == "Asha_Rao_Resume_Acme_2026-11-12_2.docx"
-    assert note.name == "Asha_Rao_Cover_Note_Acme_2026-11-12_2.docx"
+def test_each_role_uses_its_own_latest_resume_and_cover_note(tmp_path):
+    config = Config({}, tmp_path)
+    first = save(config, BACKEND)
+    platform = save(config, PLATFORM)
+    latest = save(config, BACKEND)
+    assert len(set([*first, *platform, *latest])) == 6
+    assert tailored_for(config, BACKEND) == latest
+    assert tailored_for(config, PLATFORM) == platform
 
 
-def test_a_company_name_is_written_as_tailor_writes_it(tmp_path):
-    write(tmp_path / "tailored", "Asha_Rao_Resume_Acme_Payments_Inc_2026-11-12.docx")
-    assert tailored(Config({}, tmp_path), ASHA, "Acme Payments, Inc.") == (
-        tmp_path / "tailored" / "Asha_Rao_Resume_Acme_Payments_Inc_2026-11-12.docx", None,
-    )
+def test_simultaneous_tailoring_keeps_the_files_bound_to_each_posting(tmp_path, monkeypatch):
+    config = Config({}, tmp_path)
+    original = tailor.write_docx
+    selected = Barrier(2)
+
+    def write_together(*args):
+        selected.wait(timeout=5)
+        return original(*args)
+
+    monkeypatch.setattr(tailor, "write_docx", write_together)
+    with ThreadPoolExecutor(max_workers=2) as writers:
+        backend = writers.submit(save, config, BACKEND)
+        platform = writers.submit(save, config, PLATFORM)
+    assert backend.result() != platform.result()
+    assert tailored_for(config, BACKEND) == backend.result()
+    assert tailored_for(config, PLATFORM) == platform.result()
+    assert "Backend Engineer role" in backend.result()[1].with_suffix(".txt").read_text(encoding="utf-8")
+    assert "Platform Engineer role" in platform.result()[1].with_suffix(".txt").read_text(encoding="utf-8")
 
 
-def test_a_tenth_run_on_a_day_is_newer_than_the_second(tmp_path):
-    write(tmp_path / "tailored", "Asha_Rao_Resume_Acme_2026-11-12_2.docx", "Asha_Rao_Resume_Acme_2026-11-12_10.docx")
-    assert tailored(Config({}, tmp_path), ASHA, "Acme")[0].name == "Asha_Rao_Resume_Acme_2026-11-12_10.docx"
+def test_a_legacy_unbound_resume_at_the_same_company_is_ignored(tmp_path):
+    config = Config({}, tmp_path)
+    save(config, replace(BACKEND, id=None))
+    assert tailored_for(config, BACKEND) == (None, None)
 
 
-def test_nothing_tailored_for_the_company(tmp_path):
-    assert tailored(Config({}, tmp_path), ASHA, "Acme") == (None, None)
-    write(tmp_path / "tailored", "Asha_Rao_Resume_Acme_Labs_2026-11-12.docx", "Ravi_Rao_Resume_Acme_2026-11-12.docx")
-    assert tailored(Config({}, tmp_path), ASHA, "Acme") == (None, None)
+def test_reused_job_id_or_changed_destination_does_not_inherit_a_pair(tmp_path):
+    config = Config({}, tmp_path)
+    save(config, BACKEND)
+    assert tailored_for(config, replace(PLATFORM, id=BACKEND.id)) == (None, None)
+    assert tailored_for(config, replace(BACKEND, url=PLATFORM.url)) == (None, None)
+
+
+def test_a_missing_cover_note_leaves_the_bound_resume_and_a_missing_resume_leaves_neither(tmp_path):
+    config = Config({}, tmp_path)
+    resume, note = save(config, BACKEND)
+    note.unlink()
+    assert tailored_for(config, BACKEND) == (resume, None)
+    resume.unlink()
+    assert tailored_for(config, BACKEND) == (None, None)

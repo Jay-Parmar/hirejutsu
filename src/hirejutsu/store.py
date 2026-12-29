@@ -102,7 +102,20 @@ MIGRATIONS = [
         at TEXT NOT NULL
     );
     """,
+    """
+    CREATE TABLE IF NOT EXISTS application_plans (
+        job_id INTEGER PRIMARY KEY REFERENCES jobs (id) ON DELETE CASCADE,
+        plan TEXT NOT NULL,
+        result TEXT NOT NULL,
+        running INTEGER NOT NULL DEFAULT 0 CHECK (running IN (0, 1))
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS one_application_runner ON application_plans (running) WHERE running = 1;
+    """,
 ]
+
+
+_FILLING = json.dumps({"status": "filling"})
+_INTERRUPTED = json.dumps({"status": "needs_user", "reason": "interrupted"})
 
 
 def _to_text(value: datetime | None) -> str | None:
@@ -115,6 +128,17 @@ def _to_text(value: datetime | None) -> str | None:
 
 def _to_datetime(value: str | None) -> datetime | None:
     return datetime.fromisoformat(value) if value else None
+
+
+def _migration_statements(script: str) -> Iterable[str]:
+    """Split trusted migration SQL at complete statements so it runs inside our transaction."""
+    start = 0
+    for end, character in enumerate(script, start=1):
+        if character == ";" and sqlite3.complete_statement(script[start:end]):
+            yield script[start:end]
+            start = end
+    if script[start:].strip():
+        yield script[start:]
 
 
 def _place(location: str | None) -> str:
@@ -142,7 +166,11 @@ class Store:
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA foreign_keys = ON")
         self.conn.create_function("place", 1, _place, deterministic=True)
-        self._migrate()
+        try:
+            self._migrate()
+        except BaseException:
+            self.conn.close()
+            raise
 
     def __enter__(self):
         return self
@@ -155,9 +183,15 @@ class Store:
 
     def _migrate(self) -> None:
         version = self.conn.execute("PRAGMA user_version").fetchone()[0]
-        for number, script in enumerate(MIGRATIONS[version:], start=version + 1):
-            with self.conn:
-                self.conn.executescript(script)
+        if version >= len(MIGRATIONS):
+            return
+        with self.conn:
+            # Recheck under the write lock. Another app may have upgraded the same home while we waited.
+            self.conn.execute("BEGIN IMMEDIATE")
+            version = self.conn.execute("PRAGMA user_version").fetchone()[0]
+            for number, script in enumerate(MIGRATIONS[version:], start=version + 1):
+                for statement in _migration_statements(script):
+                    self.conn.execute(statement)
                 self.conn.execute(f"PRAGMA user_version = {number}")
 
     def upsert_jobs(self, jobs: Iterable[Job], seen_at: datetime) -> int:
@@ -309,6 +343,92 @@ class Store:
         ).fetchall()
         return [(company, _to_datetime(at), bool(answered)) for company, at, answered in rows]
 
+    @staticmethod
+    def _row_to_application(row: sqlite3.Row) -> dict:
+        return {
+            "job_id": row["job_id"], "plan": json.loads(row["plan"]), "result": json.loads(row["result"]),
+            "running": bool(row["running"]),
+        }
+
+    def application(self, job_id: int) -> dict | None:
+        """The job's current application plan and most recent result."""
+        row = self.conn.execute("SELECT * FROM application_plans WHERE job_id = ?", (job_id,)).fetchone()
+        return self._row_to_application(row) if row else None
+
+    def application_plans(self, *, active_only: bool = False) -> list[dict]:
+        """Plans in job ID order. Active plans are running or still eligible to fill."""
+        query = "SELECT application_plans.* FROM application_plans"
+        if active_only:
+            query += (
+                " JOIN jobs ON jobs.id = application_plans.job_id"
+                " WHERE running = 1 OR (closed_at IS NULL AND status IN ('new', 'saved'))"
+            )
+        rows = self.conn.execute(query + " ORDER BY job_id").fetchall()
+        return [self._row_to_application(row) for row in rows]
+
+    def prepare_application(self, job_id: int, plan: dict) -> dict:
+        """Save the plan. Preserve the last result when preparing the same plan again."""
+        encoded = json.dumps(plan, sort_keys=True)
+        with self.conn:
+            self.conn.execute(
+                """
+                INSERT INTO application_plans (job_id, plan, result)
+                SELECT id, ?, ? FROM jobs WHERE id = ?
+                ON CONFLICT (job_id) DO UPDATE SET plan = excluded.plan, result = excluded.result
+                WHERE application_plans.running = 0 AND application_plans.plan <> excluded.plan
+                """,
+                (encoded, json.dumps({"status": "prepared"}), job_id),
+            )
+            record = self.application(job_id)
+            if record is None:
+                raise HirejutsuError(f"No job with id {job_id}")
+            if record["running"] and json.dumps(record["plan"], sort_keys=True) != encoded:
+                raise HirejutsuError(f"Application {job_id} is still running")
+            return record
+
+    def claim_application(self, job_id: int, plan: dict) -> bool:
+        """Claim the unchanged plan for an open job, if no application is already running."""
+        with self.conn:
+            cursor = self.conn.execute(
+                """
+                UPDATE application_plans SET running = 1, result = ?
+                WHERE job_id = ? AND plan = ?
+                  AND NOT EXISTS (SELECT 1 FROM application_plans WHERE running = 1)
+                  AND EXISTS (SELECT 1 FROM jobs WHERE id = ? AND closed_at IS NULL AND status IN ('new', 'saved'))
+                """,
+                (_FILLING, job_id, json.dumps(plan, sort_keys=True), job_id),
+            )
+            return bool(cursor.rowcount)
+
+    def finish_application(self, job_id: int, result: dict) -> None:
+        """Publish a fill result while its browser window is still owned by the runner."""
+        if result.get("status") not in ("ready_for_review", "needs_input", "needs_user", "blocked"):
+            raise HirejutsuError("Invalid application result")
+        with self.conn:
+            cursor = self.conn.execute(
+                "UPDATE application_plans SET result = ? WHERE job_id = ? AND running = 1",
+                (json.dumps(result), job_id),
+            )
+            if not cursor.rowcount:
+                raise HirejutsuError(f"Application {job_id} is not running")
+
+    def release_application(self, job_id: int) -> None:
+        """Release the browser slot once the runner closes, preserving any result it reported."""
+        with self.conn:
+            self.conn.execute(
+                "UPDATE application_plans SET running = 0, result = CASE WHEN result = ? THEN ? ELSE result END "
+                "WHERE job_id = ? AND running = 1",
+                (_FILLING, _INTERRUPTED, job_id),
+            )
+
+    def recover_applications(self) -> int:
+        """Clear interrupted work after taking the exclusive runner lock for the data folder."""
+        with self.conn:
+            cursor = self.conn.execute(
+                "UPDATE application_plans SET running = 0, result = ? WHERE running = 1", (_INTERRUPTED,)
+            )
+            return cursor.rowcount
+
     def pick_scores(self) -> dict[int, float]:
         """The score each picked job had when it was picked, by job id. A job is only ever picked once."""
         return dict(self.conn.execute("SELECT job_id, score FROM picks").fetchall())
@@ -368,10 +488,11 @@ class Store:
         ).fetchall()
 
     def prune(self, not_seen_since: datetime) -> int:
-        """Delete untouched jobs that were never picked and have not been seen lately."""
+        """Delete old untouched jobs without picks or application plans."""
         with self.conn:
             cursor = self.conn.execute(
-                "DELETE FROM jobs WHERE status = 'new' AND last_seen < ? AND id NOT IN (SELECT job_id FROM picks)",
+                "DELETE FROM jobs WHERE status = 'new' AND last_seen < ? AND id NOT IN (SELECT job_id FROM picks) "
+                "AND id NOT IN (SELECT job_id FROM application_plans)",
                 (_to_text(not_seen_since),),
             )
         return cursor.rowcount

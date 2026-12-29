@@ -8,7 +8,7 @@ from ...applicant import Applicant, applicant_path, load_applicant
 from ...commands.fill import letter_text, resume_skills
 from ...commands.workday import summary, wait_closed
 from ...errors import HirejutsuError
-from ...fill import NAMES, fill_form, form_page, tailored, wait_for_form
+from ...fill import NAMES, fill_form, form_page, tailored_for, wait_for_form
 from ...fit import fits, resume_texts
 from ...followups import count
 from ...forms import UPLOADS, Report, WindowClosed
@@ -43,7 +43,7 @@ def fill_job(request: Request) -> dict:
 
 def fill(app: App, task: Task, job: Job, details: Applicant, settings: dict, system: str, link: str) -> dict:
     """hirejutsu fill for a saved job, with a line for each step, until you close the window."""
-    resume, letter = uploads(app, task, details, job)
+    resume, letter = uploads(app, task, job)
     if system == "workday" and letter:
         task.say(f"hirejutsu uploads no cover letter on Workday, so {letter.name} is left for you")
     task.say(f"Opening {link} in {browser.NAMES[settings['browser']]}")
@@ -95,13 +95,13 @@ def say_report(task: Task, report: Report) -> None:
         task.say(f"Left for you: {', '.join(left)}")
 
 
-def uploads(app: App, task: Task, details: Applicant, job: Job) -> tuple[Path | None, Path | None]:
+def uploads(app: App, task: Task, job: Job) -> tuple[Path | None, Path | None]:
     """The resume and cover letter to upload, as fill picks them for a saved job, each named in a line.
 
-    What hirejutsu tailor wrote for the company comes first. Without it the resume is the version that fits the job
+    What hirejutsu tailor wrote for this job comes first. Without it the resume is the version that fits the job
     best, or else your resume.
     """
-    resume, letter = tailored(app.config, details, job.company)
+    resume, letter = tailored_for(app.config, job)
     why = f", tailored for {job.company}"
     if resume is None:
         resume, why = best_resume(app, task, job)
