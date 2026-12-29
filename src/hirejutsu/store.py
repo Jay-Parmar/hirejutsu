@@ -288,6 +288,46 @@ class Store:
         rows = self.conn.execute(query + " ORDER BY id", params).fetchall()
         return [self._row_to_job(row) for row in rows]
 
+    def search_jobs(self, query: str, status: str, *, limit: int, offset: int) -> tuple[list[Job], int]:
+        """A page of job summaries and the total before pagination."""
+        where = " FROM jobs WHERE 1 = 1"
+        params = []
+        if status:
+            where += " AND status = ?"
+            params.append(status)
+        query = query.strip()
+        if re.fullmatch(r"#[0-9]+", query):
+            where += " AND id = ?"
+            params.append(query[1:])
+        elif query:
+            words = query.lower().split()
+
+            def matches(title, company, location, remote):
+                # SQLite lower() only handles ASCII.
+                place = location or ("Remote" if remote else "")
+                text = f"{title} {company} {place}".lower()
+                return all(word in text for word in words)
+
+            self.conn.create_function("matches_job", 4, matches, deterministic=True)
+            where += " AND matches_job(title, company, location, remote)"
+
+        total = self.conn.execute("SELECT COUNT(*)" + where, params).fetchone()[0]
+        if offset >= total:
+            return [], total
+        rows = self.conn.execute(
+            "SELECT id, source, external_id, title, company, url, location, remote, status, status_at, "
+            "note, first_seen, closed_at" + where + " ORDER BY first_seen DESC, id DESC LIMIT ? OFFSET ?",
+            [*params, limit, offset],
+        )
+        jobs = []
+        for row in rows:
+            values = dict(row)
+            for name in ("status_at", "first_seen", "closed_at"):
+                values[name] = _to_datetime(row[name])
+            values["remote"] = None if row["remote"] is None else bool(row["remote"])
+            jobs.append(Job(**values))
+        return jobs, total
+
     def set_status(self, job_id: int, status: str, note: str | None = None, at: datetime | None = None) -> None:
         if status not in STATUSES:
             raise HirejutsuError(f"Unknown status '{status}'. Use one of: {', '.join(STATUSES)}")

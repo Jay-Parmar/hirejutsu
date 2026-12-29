@@ -1,6 +1,8 @@
-"""What the Jobs screen gets: the jobs you marked, filtered by status and searched."""
+"""Tracked jobs and the searchable list of all postings."""
 
+import sqlite3
 from datetime import datetime, timedelta, timezone
+from urllib.parse import quote_plus
 
 import pytest
 
@@ -69,3 +71,74 @@ def test_an_unknown_status_is_refused(client):
         assert response.json == {
             "error": f"Unknown status '{status}'. Use one of: saved, applied, interview, offer, rejected, skipped"
         }
+
+
+def test_all_jobs_includes_new_and_closed_postings(client, tmp_path):
+    with Store(tmp_path / "hirejutsu.db") as store:
+        store.record_listings("lever", {"Acme": set()}, datetime.now(timezone.utc))
+        first_seen = store.get_job(4).first_seen.astimezone().strftime("%Y-%m-%d")
+    data = client.get("/api/jobs?scope=all")
+    assert data["statuses"] == ["new", "saved", "applied", "interview", "offer", "rejected", "skipped"]
+    assert [row["id"] for row in data["jobs"]] == [4, 3, 2, 1]
+    assert data["jobs"][0] == {
+        "id": 4, "title": "Engineer d", "company": "Company d", "place": "", "status": "new",
+        "since": first_seen, "note": "", "closed": False,
+    }
+    assert data["jobs"][-1] == {**client.get("/api/jobs?status=applied")["jobs"][0], "closed": True}
+    assert ids(client, "/api/jobs?scope=all&status=new") == [4]
+
+
+def test_all_jobs_search_matches_words_and_the_displayed_place(client, tmp_path):
+    with Store(tmp_path / "hirejutsu.db") as store:
+        store.upsert_jobs([job("e", title="Développeur", company="100% Tech", location="Zürich", remote=True,
+                               description="hidden")], datetime.now(timezone.utc))
+    url = "/api/jobs?scope=all&q="
+    assert ids(client, url + quote_plus("ZÜRICH déve %")) == [5]
+    assert ids(client, url + "remote") == [2]
+    assert ids(client, url + "backend+pune") == [1]
+    assert ids(client, url + "backend&status=saved") == [3]
+    assert ids(client, url + "hidden") == []
+
+
+def test_all_jobs_can_find_an_exact_id(client):
+    assert ids(client, "/api/jobs?scope=all&q=%234") == [4]
+    assert ids(client, "/api/jobs?scope=all&q=%234&status=saved") == []
+    assert ids(client, "/api/jobs?scope=all&q=%2340") == []
+    assert ids(client, "/api/jobs?scope=all&q=%23" + "9" * 100) == []
+
+
+def test_all_jobs_pages_filtered_results_by_first_seen_then_id(client, tmp_path):
+    now = datetime.now(timezone.utc)
+    with Store(tmp_path / "hirejutsu.db") as store:
+        store.upsert_jobs([job(str(i)) for i in range(50)], now + timedelta(days=1))
+        store.upsert_jobs([job("old")], now - timedelta(days=1))
+    url = "/api/jobs?scope=all&status=new"
+    first = client.get(url)
+    assert (first["page"], first["page_size"], first["total"]) == (1, 50, 52)
+    assert [row["id"] for row in first["jobs"]] == list(range(54, 4, -1))
+    second = client.get(url + "&page=2")
+    assert (second["page"], second["total"]) == (2, 52)
+    assert [row["id"] for row in second["jobs"]] == [4, 55]
+    last = client.get(url + "&page=3")
+    assert last["jobs"] == [] and last["total"] == 52
+
+
+@pytest.mark.parametrize("query", [
+    "page=0", "page=-1", "page=1.5", "page=9999999999999999999", "status=unknown",
+    pytest.param("q=" + "a" * 257, id="long-search"),
+])
+def test_all_jobs_refuses_invalid_filters(client, query):
+    assert client.send("GET", "/api/jobs?scope=all&" + query).status == 400
+
+
+def test_job_search_skips_descriptions(tmp_path):
+    def authorize(action, table, column, *args):
+        if action == sqlite3.SQLITE_READ and table == "jobs" and column == "description":
+            return sqlite3.SQLITE_DENY
+        return sqlite3.SQLITE_OK
+
+    with Store(tmp_path / "jobs.db") as store:
+        store.upsert_jobs([job("a", description="Details")], datetime.now(timezone.utc))
+        store.conn.set_authorizer(authorize)
+        jobs, total = store.search_jobs("engineer", "", limit=50, offset=0)
+        assert len(jobs) == total == 1
