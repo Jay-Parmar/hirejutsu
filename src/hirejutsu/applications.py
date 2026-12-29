@@ -9,7 +9,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Callable
 
-from . import greenhouse_application, lever_application
+from . import ashby_application, greenhouse_application, lever_application
 from .app import App
 from .applicant import Applicant, load_applicant
 from .errors import HirejutsuError
@@ -20,7 +20,7 @@ from .models import Job
 from .resume import load_profile
 from .workday import load_settings
 
-PORTALS = {"lever": lever_application, "greenhouse": greenhouse_application}
+PORTALS = {"lever": lever_application, "greenhouse": greenhouse_application, "ashby": ashby_application}
 
 
 class ApplicationBlocked(Exception):
@@ -62,8 +62,8 @@ def make_plan(app: App, job: Job) -> tuple[dict, Applicant]:
         raise ApplicationBlocked("unsupported_portal")
     portal, url = destination
     details = load_applicant(app.config)
-    name = details.name if portal == "lever" else details.first_name and details.last_name
-    if not name or not details.email:
+    missing_name_part = portal == "greenhouse" and not (details.first_name and details.last_name)
+    if not details.name or not details.email or missing_name_part:
         raise ApplicationBlocked("applicant_needs_name_and_email")
     try:
         applicant_revision = revision(asdict(details))
