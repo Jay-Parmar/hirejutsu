@@ -12,6 +12,7 @@ from .. import applications
 from ..errors import HirejutsuError
 
 ATTENTION_LIMIT = 10
+STAGES = ("prepared", "filling", "needs_input", "needs_user", "blocked", "ready_for_review")
 
 
 def register(sub) -> None:
@@ -26,7 +27,10 @@ def register(sub) -> None:
     fill.add_argument("job_id", type=int, metavar="JOB_ID")
     fill.set_defaults(func=fill_job)
     status = commands.add_parser("status", help="show the queue summary or one application's result")
-    status.add_argument("job_id", type=int, nargs="?", metavar="JOB_ID")
+    selection = status.add_mutually_exclusive_group()
+    selection.add_argument("job_id", type=int, nargs="?", metavar="JOB_ID")
+    selection.add_argument("--stage", choices=STAGES, help="list active job IDs at this stage")
+    status.add_argument("--after", type=int, metavar="JOB_ID", help="continue a stage after this job ID")
     status.set_defaults(func=show_status)
     questions = commands.add_parser("questions", help="list unanswered fields for open applications")
     questions.add_argument("--after", type=int, default=0, metavar="JOB_ID", help="continue after this job ID")
@@ -114,10 +118,24 @@ def fill_job(app, args) -> int:
     return blocked(args.job_id, reason)
 
 
+def queue_page(rows) -> tuple[list[dict], int | None]:
+    items = list(islice(rows, ATTENTION_LIMIT + 1))
+    page = items[:ATTENTION_LIMIT]
+    return page, page[-1]["job_id"] if len(items) > ATTENTION_LIMIT else None
+
+
 def show_status(app, args) -> int:
     try:
+        if args.stage:
+            rows = app.store.application_statuses(args.after or 0)
+            page, after = queue_page(row for row in rows if row["status"] == args.stage)
+            output({"job_ids": [row["job_id"] for row in page], "next_after": after})
+            return 0
+        if args.after is not None:
+            output(issue(None, "stage_required"))
+            return 1
         if args.job_id is None:
-            output(summary([view(record) for record in app.store.application_plans(active_only=True)]))
+            output(summary(list(app.store.application_statuses())))
             return 0
         record = app.store.application(args.job_id)
         if record is None:
@@ -131,13 +149,11 @@ def show_status(app, args) -> int:
 
 def show_questions(app, args) -> int:
     try:
-        rows = app.store.application_questions(args.after)
-        items = list(islice(rows, ATTENTION_LIMIT + 1))
+        page, after = queue_page(app.store.application_questions(args.after))
     except (HirejutsuError, DatabaseError, OSError):
         output(issue(None, "storage_unavailable"))
         return 1
-    page = items[:ATTENTION_LIMIT]
-    output({"items": page, "next_after": page[-1]["job_id"] if len(items) > ATTENTION_LIMIT else None})
+    output({"items": page, "next_after": after})
     return 0
 
 
