@@ -2,6 +2,7 @@
 import { get } from "../api.js";
 import { icon } from "../icons.js";
 import { badge, button, empty, fill, h, head, keys, monogram, table } from "../parts.js";
+import { recordButton } from "./record.js";
 
 const COLUMNS = [
   ["ID", (job) => job.id, "number"],
@@ -55,7 +56,7 @@ export async function show(root, { query }) {
   };
   status.addEventListener("change", refresh);
   search.addEventListener("input", refresh);
-  fill(root, head("Jobs", count), tools, list);
+  fill(root, h("div", { class: "inbox-head" }, head("Jobs", count), recordButton(root)), tools, list);
   showJobs(first, filter, count, list);
   const stop = keys({ "/": () => search.focus() });
   return () => {

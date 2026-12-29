@@ -851,6 +851,19 @@ hirejutsu applied -t 1 3 7 # or mark picks #1, #3 and #7 as applied in one go
 hirejutsu stats            # statuses, response rate and what gets answers
 ```
 
+If you applied outside the app, choose **Log an application** on Jobs or Applications.
+Paste the public posting URL, enter the company and job title, and choose **Save as applied**.
+You can also run this command.
+
+```
+hj record-applied --title "Backend engineer" --company "Acme" --url "https://example.org/jobs/42"
+```
+
+This records today's date locally. It never opens the URL or sends an application. The tracker
+recognizes supported job board links to the same posting. On other sites, use the original
+posting URL, including any job ID. Repeating the entry preserves the original note and history.
+If you need a new attempt or the link matches several jobs, use the job ID after checking the record.
+
 Commands take job ids from the ID column, or today's pick numbers (the # column) with `-t`.
 
 ```

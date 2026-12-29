@@ -142,3 +142,22 @@ def test_job_search_skips_descriptions(tmp_path):
         store.conn.set_authorizer(authorize)
         jobs, total = store.search_jobs("engineer", "", limit=50, offset=0)
         assert len(jobs) == total == 1
+
+
+def test_log_a_job_application_once_and_preserve_its_original_note(client):
+    path = "/api/jobs/record-applied"
+    body = {"title": "Platform engineer", "company": "Example", "url": "https://example.org/jobs/42"}
+    result = client.post(path, {**body, "note": "Via referral"})
+    assert result["recorded"] is True
+    assert client.post(path, {**body, "note": "Duplicate"}) == {"id": result["id"], "recorded": False}
+    row = client.get("/api/jobs?status=applied&q=Example")["jobs"]
+    assert [(item["id"], item["note"]) for item in row] == [(result["id"], "Via referral")]
+
+
+@pytest.mark.parametrize("change", [{"title": None}, {"company": ""}, {"note": ["text"]},
+                                    {"url": "file:///private"}, {"url": "https://example.org/?token=secret"}])
+def test_log_refuses_incomplete_or_private_links_without_changing_history(client, change):
+    body = {"title": "Engineer", "company": "Example", "url": "https://example.org/jobs/42"}
+    response = client.send("POST", "/api/jobs/record-applied", {**body, **change})
+    assert response.status == 400
+    assert ids(client, "/api/jobs") == [3, 2, 1]
