@@ -2820,6 +2820,26 @@ dialog.palette {
   color: var(--gold);
 }
 
+.record-submission {
+  overflow-wrap: anywhere;
+}
+
+.record-submission label {
+  grid-template-columns: auto 1fr;
+  align-items: start;
+  padding: 12px;
+  background: var(--soft);
+  border-radius: var(--radius);
+}
+
+.record-submission label strong {
+  display: block;
+}
+
+.record-submission .buttons {
+  flex-wrap: wrap;
+}
+
 .questions {
   margin-top: 12px;
   padding: 12px 16px;

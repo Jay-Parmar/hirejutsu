@@ -5,7 +5,7 @@ import re
 from datetime import date, datetime, timezone
 from threading import Event
 
-from hirejutsu import lever_application
+from hirejutsu import applications, lever_application
 from hirejutsu.models import Job, Match
 from hirejutsu.store import Store
 from test_applications_command import home
@@ -47,9 +47,16 @@ def test_prepare_one_or_all_and_mark_only_after_review(page, home, monkeypatch):
     with Store(home / "hirejutsu.db") as store:
         assert store.get_job(1).status == "new"
     backend.get_by_role("button", name="Mark applied").click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog).to_contain_text("resume.pdf")
+    dialog.get_by_role("checkbox").check()
+    with page.expect_request("**/api/jobs/1/status") as sent:
+        dialog.get_by_role("button", name="Record submission").click()
     expect(backend).to_have_count(0)
     with Store(home / "hirejutsu.db") as store:
         assert store.get_job(1).status == "applied"
+        revision = applications.revision(store.application(1)["plan"])
+        assert sent.value.post_data_json == {"status": "applied", "confirm_plan": revision}
 
 
 def test_questions_are_text_and_an_interrupted_fill_can_retry(page, home, client, monkeypatch):
@@ -77,6 +84,18 @@ def test_questions_are_text_and_an_interrupted_fill_can_retry(page, home, client
         "job_id": 1, "title": "Backend Engineer", "company": "Acme",
         "questions": [{"id": "work", "kind": "text", "label": label}],
     }
+    submitted = backend.get_by_role("button", name="I submitted this application")
+    submitted.click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog.get_by_role("checkbox")).not_to_be_checked()
+    dialog.get_by_role("button", name="Continue later").click()
+    with Store(home / "hirejutsu.db") as store:
+        assert store.get_job(1).status == "new"
+    submitted.click()
+    with page.expect_request("**/api/jobs/1/status") as sent:
+        dialog.get_by_role("button", name="Record submission").click()
+    assert sent.value.post_data_json == {"status": "applied"}
+    expect(backend).to_have_count(0)
 
 
 def test_inbox_search_and_stage_follow_the_queue_and_survive_back(page, home):
