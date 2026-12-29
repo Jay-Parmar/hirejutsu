@@ -65,6 +65,8 @@ def fill(app, args) -> int:
             raise HirejutsuError("Cannot verify this posting. Open its employer page to check the link.")
     except applications.ApplicationBlocked as exc:
         raise HirejutsuError(f"Cannot fill this application: {exc.reason.replace('_', ' ')}.") from exc
+    except OSError as exc:
+        raise HirejutsuError("Check the application folder and selected files before filling.") from exc
     resume, letter = choose_files(app, args, job, details)
     if system == "workday" and letter:
         app.console.print(f"hirejutsu uploads no cover letter on Workday, so {escape(letter.name)} is left for you.")
@@ -99,13 +101,17 @@ def fill_hosted(app, args, job: Job | None, details: Applicant, settings: dict, 
             raise applications.ApplicationBlocked("plan_changed")
         applications.execute(app, job.id, review, dump_folder=folder)
     else:
-        if not details.name or not details.email or (portal == "greenhouse" and
-                                                     not (details.first_name and details.last_name)):
-            raise applications.ApplicationBlocked("applicant_needs_name_and_email")
         with applications.runner_lock(app.home), TemporaryDirectory(ignore_cleanup_errors=True) as temp:
             app.store.recover_applications()
-            if job and applications.job_target(app, applications.eligible_job(app, job.id)) != target:
+            if job:
+                job = applications.eligible_job(app, job.id)
+                if applications.job_target(app, job) != target:
+                    raise applications.ApplicationBlocked("plan_changed")
+            if details != load_applicant(app.config):
                 raise applications.ApplicationBlocked("plan_changed")
+            missing_name = portal == "greenhouse" and not (details.first_name and details.last_name)
+            if not details.name or not details.email or missing_name:
+                raise applications.ApplicationBlocked("applicant_needs_name_and_email")
             resume, letter = choose_files(app, args, job, details)
             if not resume or resume.suffix.lower() not in UPLOADS:
                 raise applications.ApplicationBlocked("no_uploadable_resume")
@@ -138,11 +144,16 @@ def saved_job(app, link: str, found: tuple[str, str]) -> Job | None:
     expected = urlparse(form_page(link, system))
     matches = []
     for job in app.store.find_jobs():
-        if posting(job.url) != found and (job.source, job.external_id) != found:
-            continue
         if destination:
-            if applications.job_target(app, job) == destination:
+            # A tracking parameter must never hide an already reviewed hosted posting.
+            stored = applications.target_for(job.url)
+            if (not stored and job.source == destination[0] == "greenhouse"
+                    and job.external_id == destination[1].rsplit("/", 1)[-1]):
+                stored = applications.job_target(app, job)
+            if stored == destination:
                 matches.append(job)
+            continue
+        if posting(job.url) != found and (job.source, job.external_id) != found:
             continue
         stored = saved_link(app.config, job)
         target = urlparse(form_page(stored, system))

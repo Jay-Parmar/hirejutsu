@@ -340,7 +340,8 @@ def test_pasted_hosted_url_checks_the_saved_plan_before_filling(tmp_path, monkey
     assert all(not resume.exists() and (letter is None or not letter.exists()) for _, resume, letter in calls)
     with Store(tmp_path / "hirejutsu.db") as store:
         store.set_status(2, "applied")
-    assert main(["--home", home, "fill", link, "--resume", "resume.docx"]) == 2
+    for target in (link, link + "/apply?gh_jid=unrelated"):
+        assert main(["--home", home, "fill", target, "--resume", "resume.docx"]) == 2
     assert len(calls) == 3
 
 
