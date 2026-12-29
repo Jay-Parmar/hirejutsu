@@ -133,6 +133,14 @@ def test_do_not_guess_if_a_link_is_shared_or_skipped(store, tmp_path):
     assert store.history(1) == [("skipped", NOW, "")]
 
 
+def test_shared_link_with_different_title_is_not_reported_as_a_duplicate(store, tmp_path, capsys):
+    assert record(tmp_path) == 0
+    history = store.history(1)
+    assert record(tmp_path, title="Designer") == 2
+    assert "title or company differs" in capsys.readouterr().out
+    assert store.history(1) == history and len(store.receipts(1)) == 1
+
+
 def test_an_existing_plan_is_never_confirmed_by_link(store, tmp_path):
     job = Job("lever", "a", "Engineer", "Acme", LEVER)
     store.upsert_jobs([job], NOW)

@@ -252,6 +252,11 @@ def test_log_an_application_from_inbox_or_jobs_without_submitting_a_form(page, h
         add.click()
         dialog.get_by_label("Company").fill("Example")
         dialog.get_by_label("Job title").fill("Systems engineer")
+        if screen == "Applications":
+            dialog.get_by_label("Public job URL").fill("https://careers.example.org/" + "x" * 2048)
+            dialog.get_by_role("button", name="Save as applied").click()
+            expect(dialog.get_by_role("alert")).to_contain_text("2048")
+            assert client.get("/api/jobs?status=applied")["jobs"] == []
         dialog.get_by_label("Public job URL").fill("https://careers.example.org/42")
         dialog.get_by_label("Note (optional)").fill(screen)
         dialog.get_by_role("button", name="Save as applied").click()

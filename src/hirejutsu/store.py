@@ -532,6 +532,8 @@ class Store:
         """Record a first application by URL once, even if two commands run at the same time."""
         with self._write():
             matches = self._application_matches(posting.url)
+            if len(matches) == 1 and not target_for(posting.url) and matches[0].fingerprint != posting.fingerprint:
+                raise HirejutsuError(f"The title or company differs. Check job {matches[0].id} before marking it.")
             for job in matches:
                 # A previous receipt can identify the job even after a source changes its URL or a user resets it.
                 if job.status in APPLIED or any(status in APPLIED for status, _, _ in self.history(job.id)):
@@ -544,8 +546,6 @@ class Store:
                 job = matches[0]
                 if job.status not in ("new", "saved"):
                     raise HirejutsuError(f"Job {job.id} is {job.status}. Mark it applied by ID to change it.")
-                if not target_for(posting.url) and job.fingerprint != posting.fingerprint:
-                    raise HirejutsuError(f"The title or company differs. Check job {job.id} before marking it.")
                 plan = self.application(job.id)
                 if plan and plan["running"]:
                     raise HirejutsuError(f"Application {job.id} is still running.")

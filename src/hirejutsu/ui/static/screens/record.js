@@ -16,7 +16,7 @@ function open(root) {
     h("p", {}, "Already submitted on a job site? This saves a local record for today. Nothing is sent to the employer."),
     h("label", {}, "Company", h("input", { name: "company", required: true, autofocus: true })),
     h("label", {}, "Job title", h("input", { name: "title", required: true })),
-    h("label", {}, "Public job URL", h("input", { type: "url", name: "url", required: true, maxlength: 2048,
+    h("label", {}, "Public job URL", h("input", { type: "url", name: "url", required: true,
       placeholder: "https://example.com/jobs/123" })),
     h("label", {}, "Note (optional)", h("textarea", { name: "note", rows: 2 })),
     error, h("div", { class: "buttons" }, cancel, save));
@@ -27,10 +27,15 @@ function open(root) {
     event.preventDefault();
     if (save.disabled) return;
     const data = Object.fromEntries(new FormData(form));
+    if (data.url.length > 2048) {
+      error.textContent = "Use a job URL of at most 2048 characters.";
+      return;
+    }
     save.disabled = cancel.disabled = true;
     error.textContent = "";
     try {
       const result = await post("/api/jobs/record-applied", data, { quiet: true });
+      if (result.recorded) window.dispatchEvent(new Event("marked"));
       if (!dialog.isConnected) return;
       dialog.close();
       toast(result.recorded ? "Application saved." : "Already recorded. Your history is unchanged.");
