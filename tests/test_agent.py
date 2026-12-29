@@ -39,6 +39,7 @@ def test_options_are_only_shared_on_request_and_separate_different_questions(hom
     assert all("options" not in item for item in plain["questions"])
     detailed = run(home, capsys, "questions", "1", "--context")
     assert [item["options"] for item in detailed["questions"]] == [["Red", "Blue"], ["Orange"]]
+    assert {item["category"] for item in detailed["questions"]} == {"decision"}
 
 
 def test_inbox_only_returns_actionable_ids_and_tracks_browser_ownership(home, capsys):

@@ -170,6 +170,7 @@ def questions(app, args) -> dict:
                field.get("max_length"), field.get("truncated", False))
         group = grouped.setdefault(key, {"label": key[0], "kind": key[1], "fields": []})
         if args.context:
+            group["category"] = writing.category(field)
             for name in ("options", "max_length", "truncated"):
                 if name in field:
                     group[name] = field[name]

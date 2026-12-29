@@ -168,7 +168,12 @@ function renderCards(screen, items) {
 function application(screen, item) {
   const title = h("a", { href: `#/jobs/${item.id}` }, item.title);
   const state = h("span", { class: `badge ${item.status}` }, STATES[item.status]);
-  const questions = item.questions.map((question) => h("li", {}, question.label || question.id || question.kind));
+  const kinds = { consent: "Consent", browser: "In browser", writing: "Writing", profile: "Check details",
+    decision: "Your decision" };
+  const questions = item.questions.map((question, index) => {
+    const kind = kinds[item.question_types?.[index]];
+    return h("li", {}, kind && h("strong", {}, kind + " · "), question.label || question.id || question.kind);
+  });
   const filled = item.filled === 1 ? "1 field filled" : `${item.filled} fields filled`;
   const facts = [item.company, item.location, PORTALS[item.portal], item.filled > 0 && filled, `#${item.id}`]
     .filter(Boolean);
@@ -222,6 +227,10 @@ function review(item) {
       h("dt", {}, "Destination"), h("dd", {}, outside(item.destination, item.destination)),
       item.plan_revision && [h("dt", {}, "Your details"), h("dd", {},
         item.changed.includes("applicant") ? "Changed or unavailable" : "Match the prepared profile")],
+      (item.answer_sources || []).map((answer) => [
+        h("dt", {}, answer.confirmed_on ? "Confirmed " + answer.confirmed_on : "From profile"),
+        h("dd", {}, answer.label),
+      ]),
       item.score != null && [h("dt", {}, "Pick score"), h("dd", {}, item.score.toFixed(2))],
       item.seen && [h("dt", {}, "Last seen"), h("dd", {}, item.seen)]));
 }

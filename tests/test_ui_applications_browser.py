@@ -64,7 +64,8 @@ def test_questions_are_text_and_an_interrupted_fill_can_retry(page, home, client
 
     def incomplete(settings, url, details, resume, letter, handoff):
         questions = [{"label": label, "id": "work", "kind": "text"}]
-        handoff({"status": "needs_input", "reason": "required_fields", "filled": 1, "questions": questions})
+        handoff({"status": "needs_input", "reason": "required_fields", "filled": 1, "questions": questions,
+                 "answer_sources": [{"label": "Expected annual salary in USD", "confirmed_on": "2025-01-01"}]})
 
     monkeypatch.setattr(lever_application, "run", incomplete)
     client.post("/api/applications/1/prepare")
@@ -73,9 +74,12 @@ def test_questions_are_text_and_an_interrupted_fill_can_retry(page, home, client
     page.set_viewport_size({"width": 360, "height": 700})
     backend = open_inbox(page, home).filter(has_text="Backend Engineer")
     backend.get_by_role("button", name="Fill again").click()
-    expect(backend.get_by_role("listitem")).to_have_text(label)
+    expect(backend.get_by_role("listitem")).to_have_text("Writing · " + label)
     expect(backend.get_by_role("button", name="Fill again")).to_be_enabled()
     expect(backend.get_by_role("button", name="Mark applied")).to_have_count(0)
+    backend.get_by_text("Check application details").click()
+    expect(backend).to_contain_text("Confirmed 2025-01-01")
+    expect(backend).to_contain_text("Expected annual salary in USD")
     assert page.locator("main").evaluate("main => main.scrollWidth <= main.clientWidth")
     page.evaluate("navigator.clipboard.writeText = async text => { window.copied = text; }")
     backend.get_by_role("button", name="Copy questions").click()

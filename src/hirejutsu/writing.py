@@ -45,6 +45,20 @@ def writing_field(item: dict) -> bool:
     return not any(re.search(pattern, label, re.I) for pattern in QUESTIONS.values())
 
 
+def category(item: dict) -> str:
+    """Explain who can handle an unanswered field."""
+    label = item.get("label", "")
+    if re.search(CONSENT, label, re.I):
+        return "consent"
+    if item.get("kind") in ("other", "file", "date") or item.get("truncated"):
+        return "browser"
+    if writing_field(item):
+        return "writing"
+    if any(re.search(pattern, label, re.I) for pattern in QUESTIONS.values()):
+        return "profile"
+    return "decision"
+
+
 def review(app, number: int, *, internal: bool = False) -> dict:
     record = app.store.application(number)
     job = app.store.get_job(number)

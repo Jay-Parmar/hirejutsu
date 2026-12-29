@@ -5,7 +5,7 @@ from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
 
-from ... import applications
+from ... import applications, writing
 from ...app import App
 from ...applicant import load_applicant
 from ...errors import HirejutsuError
@@ -154,6 +154,9 @@ def row(app: App, job: Job, record: dict | None, score: float | None, applicant:
         "questions": [{key: field[key] for key in ("id", "label", "kind", "options", "max_length", "truncated")
                        if key in field} for field in result.get("questions", [])],
         "filled": result.get("filled", 0),
+        "question_types": [writing.category(field) for field in result.get("questions", [])],
+        "answer_sources": [{key: source[key] for key in ("label", "confirmed_on") if key in source}
+                           for source in result.get("answer_sources", [])],
     }
 
 

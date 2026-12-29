@@ -110,3 +110,14 @@ def test_approval_cannot_be_replaced_while_the_form_is_settling(app):
         writing.apply_one(app, 1, Page())
     app.store.finish_application(1, {"status": "needs_user", "reason": "form_changed"})
     assert writing.apply_one(app, 1, None) is None
+
+
+@pytest.mark.parametrize("label, kind, expected", [
+    ("I agree to the terms", "checkbox", "consent"),
+    ("Earliest start date", "date", "browser"),
+    ("Do you need sponsorship?", "radio", "profile"),
+    ("Why this role?", "textarea", "writing"),
+    ("Select a work shift", "select", "decision"),
+])
+def test_unanswered_fields_have_a_review_category(label, kind, expected):
+    assert writing.category({"id": "field", "label": label, "kind": kind}) == expected
