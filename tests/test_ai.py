@@ -7,7 +7,7 @@ import requests
 import yaml
 from fakes import CLAUDE_URL, FakeClient, claude_reply, claude_scorer
 
-from hirejutsu import ai
+from hirejutsu import ai, usage
 from hirejutsu.config import Config, template
 from hirejutsu.errors import HirejutsuError
 from hirejutsu.models import Job, Match, Profile
@@ -138,13 +138,38 @@ def test_ask_turns_request_errors_into_user_errors():
         ai.ask("s", "p", settings(), FakeClient({CLAUDE_URL: requests.ConnectionError("no network")}))
 
 
-def test_ask_error_includes_the_api_message():
+def test_ask_error_keeps_only_the_status():
     response = requests.Response()
     response.status_code = 404
     response._content = b'{"error": {"message": "model: claude-nope not found"}}'
     client = FakeClient({CLAUDE_URL: requests.HTTPError("404 Client Error", response=response)})
-    with pytest.raises(HirejutsuError, match="claude-nope not found"):
+    with pytest.raises(HirejutsuError, match="HTTP 404$") as failed:
         ai.ask("s", "p", settings(model="claude-nope"), client)
+    assert "claude-nope" not in str(failed.value)
+
+
+@pytest.mark.parametrize("reason", [PROFILE.text, "prefix sk-ant-test", "<resume>text", "x" * 241])
+def test_private_reasons_never_reach_the_cache_or_reports(reason, store):
+    matches = saved_matches(store, 0.5)
+    reply = json.dumps([{"id": matches[0].job.id, "score": 9, "reason": reason}])
+    client = FakeClient({CLAUDE_URL: claude_reply(reply)})
+    for _ in range(2):
+        match = ai.rerank(matches, PROFILE, settings(), store, client)[0]
+        assert match.reasons == ["Skills: python"]
+        assert match.score == 0.7
+    assert store.conn.execute("SELECT reason FROM ai_scores").fetchone()[0] == ""
+    assert len(client.calls) == 1
+
+
+def test_provider_error_is_private_in_batch_logs(store, caplog):
+    response = requests.Response()
+    response.status_code = 400
+    response._content = b"private body"
+    client = FakeClient({CLAUDE_URL: requests.HTTPError("private url", response=response)})
+    matches = saved_matches(store, 0.4)
+    assert ai.rerank(matches, PROFILE, settings(), store, client) == matches
+    assert "HTTP 400" in caplog.text
+    assert "private" not in caplog.text
 
 
 def test_explain_asks_about_one_job_and_returns_the_answer():
@@ -216,6 +241,29 @@ def test_rerank_reuses_cached_scores(store):
     offline = FakeClient()
     assert ai.rerank(matches, PROFILE, settings(), store, offline)[0].reasons[0] == "AI: Fit 8"
     assert offline.calls == []
+
+
+def test_model_usage_distinguishes_batches_from_reused_jobs(store):
+    matches = saved_matches(store, 0.8, 0.7)
+    client = FakeClient({CLAUDE_URL: claude_scorer({match.job.id: 8 for match in matches})})
+    for _ in range(2):
+        ai.rerank(matches, PROFILE, settings(), store, client)
+    [row] = usage.summary(store)["tasks"]
+    assert row["task"] == "score"
+    assert (row["calls"], row["reused"], row["metered"]) == (1, 2, 0)
+    assert row["input_chars"] > 0
+
+
+def test_model_usage_tracks_only_reported_tokens(store):
+    reply = {"choices": [{"message": {"content": "OK"}}], "usage": {"prompt_tokens": 24, "completion_tokens": 1}}
+    config = settings(provider="openai")
+    ai.ask("s", "p", config, FakeClient({OPENAI_URL: reply}), store=store)
+    with pytest.raises(HirejutsuError):
+        ai.ask("s", "p", config, FakeClient({OPENAI_URL: requests.Timeout()}), store=store)
+    assert usage.summary(store)["tasks"] == [
+        {"task": "test", "calls": 2, "failed": 1, "reused": 0, "input_chars": 4, "metered": 1,
+         "input_tokens": 24, "output_tokens": 1}
+    ]
 
 
 def test_rerank_asks_again_for_a_new_resume_or_model(store):

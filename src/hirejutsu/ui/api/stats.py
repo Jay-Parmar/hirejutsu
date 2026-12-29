@@ -4,6 +4,7 @@ import statistics
 from collections import Counter
 from datetime import datetime, timezone
 
+from ... import usage
 from ...commands.track import per_week
 from ...followups import count
 from ...learning import FEW, Application, Group, answer_days, by_channel, by_score, by_timing, load_applications
@@ -14,6 +15,12 @@ from ..routes import Request, route
 
 # How many of the companies you applied to most and of the reasons you skipped for stats names.
 TOP = 5
+
+
+@route("GET", "/api/automation")
+def automation(request: Request) -> dict:
+    store = request.app.store
+    return {**usage.summary(store), "portals": usage.forms(store)}
 
 
 @route("GET", "/api/stats")

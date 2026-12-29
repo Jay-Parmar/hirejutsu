@@ -122,6 +122,22 @@ MIGRATIONS = [
     );
     CREATE INDEX ai_replies_created_at ON ai_replies (created_at);
     """,
+    """
+    CREATE TABLE model_usage (
+        day TEXT NOT NULL, task TEXT NOT NULL,
+        calls INTEGER NOT NULL, failed INTEGER NOT NULL, reused INTEGER NOT NULL,
+        input_chars INTEGER NOT NULL, metered INTEGER NOT NULL,
+        input_tokens INTEGER NOT NULL, output_tokens INTEGER NOT NULL,
+        PRIMARY KEY (day, task)
+    );
+    """,
+    """
+    CREATE TABLE form_usage (
+        day TEXT NOT NULL, portal TEXT NOT NULL, status TEXT NOT NULL, reason TEXT NOT NULL,
+        attempts INTEGER NOT NULL, seconds REAL NOT NULL,
+        PRIMARY KEY (day, portal, status, reason)
+    );
+    """,
 ]
 
 

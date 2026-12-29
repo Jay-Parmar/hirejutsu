@@ -4,6 +4,7 @@ from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
+from hirejutsu import usage
 from hirejutsu.models import Job, Match
 from hirejutsu.referrals import asked_note
 from hirejutsu.skips import skipped_note
@@ -42,6 +43,18 @@ def client(tmp_path):
 def monday(day: date) -> str:
     start = day - timedelta(days=day.weekday())
     return f"{start.day} {start:%b}"
+
+
+def test_automation_summary_has_no_answers_or_prompts(store, client):
+    for status, seconds in [("ready_for_review", 4), ("needs_input", 10), ("needs_input", 1)]:
+        usage.handoff(store, "lever", {"status": status, "reason": "required_fields", "questions": ["private"]}, seconds)
+    usage.reuse(store, "score", 4)
+    data = client.get("/api/automation")
+    assert data["tasks"][0]["reused"] == 4
+    assert data["portals"] == [
+        {"portal": "lever", "runs": 3, "ready": 1, "seconds": 5.0, "issue": "required_fields"}
+    ]
+    assert "private" not in str(data)
 
 
 def test_stats_before_any_application(client):

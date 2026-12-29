@@ -8,6 +8,7 @@ import re
 
 import requests
 
+from . import usage
 from . import http
 from .config import Config
 from .errors import HirejutsuError
@@ -48,6 +49,7 @@ PROVIDERS = {
 # Thinking counts toward this limit, so leave plenty of room for the answer itself.
 MAX_TOKENS = 16000
 MAX_REPLY_CHARS = 4096
+MAX_REASON_CHARS = 240
 
 SYSTEM = (
     "You help a job seeker decide where to apply. You compare their resume with job postings and judge "
@@ -87,20 +89,38 @@ def make_client(settings: dict) -> http.Client:
     return http.Client(timeout=settings["timeout"])
 
 
-def ask(system: str, prompt: str, settings: dict, client: http.Client) -> str:
+def ask(system: str, prompt: str, settings: dict, client: http.Client, *,
+        store: Store | None = None, task: str = "test") -> str:
     """Send one prompt to the configured provider and return the text of its answer."""
     provider = settings["provider"]
     if provider not in PROVIDERS:
         raise HirejutsuError(f"Unknown ai.provider '{provider}'. Use anthropic or openai.")
     send = _ask_anthropic if provider == "anthropic" else _ask_openai
+    meter = usage.Call(store, task, len(system) + len(prompt))
     try:
-        return send(system, prompt, settings, client)
+        answer, reported = send(system, prompt, settings, client)
+        if not isinstance(answer, str):
+            raise HirejutsuError("The model returned an invalid answer.")
+        meter.success(reported)
+        return answer
     except requests.RequestException as exc:
-        body = exc.response.text[:300] if exc.response is not None else ""
-        raise HirejutsuError(f"AI request failed: {exc} {body}".strip()) from exc
+        # Provider errors can include the request body or credentials in the URL.
+        if isinstance(exc, requests.Timeout):
+            reason = "timeout"
+        elif isinstance(exc, requests.ConnectionError):
+            reason = "no network connection"
+        elif exc.response is not None:
+            reason = f"HTTP {exc.response.status_code}"
+        else:
+            reason = "request error"
+        raise HirejutsuError(f"AI request failed: {reason}") from None
+    except (KeyError, IndexError, TypeError, ValueError, AttributeError):
+        raise HirejutsuError("The model returned an invalid answer.") from None
+    finally:
+        meter.record()
 
 
-def _ask_anthropic(system: str, prompt: str, settings: dict, client: http.Client) -> str:
+def _ask_anthropic(system: str, prompt: str, settings: dict, client: http.Client) -> tuple[str, dict]:
     key = os.environ.get(settings["api_key_env"])
     if not key:
         raise HirejutsuError(f"Set the {settings['api_key_env']} environment variable to your Anthropic API key.")
@@ -117,10 +137,11 @@ def _ask_anthropic(system: str, prompt: str, settings: dict, client: http.Client
     if reply.get("stop_reason") == "refusal":
         raise HirejutsuError("The model declined to answer.")
     # Thinking blocks can come first; the answer is in the text blocks.
-    return "".join(block["text"] for block in reply["content"] if block["type"] == "text")
+    text = "".join(block["text"] for block in reply["content"] if block["type"] == "text")
+    return text, reply.get("usage", {})
 
 
-def _ask_openai(system: str, prompt: str, settings: dict, client: http.Client) -> str:
+def _ask_openai(system: str, prompt: str, settings: dict, client: http.Client) -> tuple[str, dict]:
     key = os.environ.get(settings["api_key_env"])
     reply = client.post_json(
         f"{settings['base_url'].rstrip('/')}/chat/completions",
@@ -131,7 +152,7 @@ def _ask_openai(system: str, prompt: str, settings: dict, client: http.Client) -
         # Local servers such as Ollama need no key.
         headers={"Authorization": f"Bearer {key}"} if key else None,
     )
-    return reply["choices"][0]["message"]["content"] or ""
+    return reply["choices"][0]["message"]["content"] or "", reply.get("usage", {})
 
 
 def rerank(matches: list[Match], profile: Profile, settings: dict, store: Store, client: http.Client) -> list[Match]:
@@ -149,10 +170,12 @@ def rerank(matches: list[Match], profile: Profile, settings: dict, store: Store,
             keys[job.id] = key
             todo.append(job)
         else:
-            scores[job.id] = cached
+            scores[job.id] = _safe_score(cached, resume, settings)
     size = max(1, settings["batch_size"])
+    if scores:
+        usage.reuse(store, "score", len(scores))
     for start in range(0, len(todo), size):
-        found = _score_batch(todo[start:start + size], resume, settings, client)
+        found = _score_batch(todo[start:start + size], resume, settings, client, store)
         for job_id, score in found.items():
             store.save_ai_scores(model, keys[job_id], {job_id: score})
             scores[job_id] = score
@@ -168,17 +191,26 @@ def _score_key(job: Job, resume: str, settings: dict) -> str:
     return hashlib.sha256(json.dumps(inputs).encode()).hexdigest()
 
 
-def _score_batch(jobs: list[Job], resume: str, settings: dict, client: http.Client) -> dict[int, tuple[float, str]]:
+def _score_batch(jobs: list[Job], resume: str, settings: dict, client: http.Client,
+                 store: Store) -> dict[int, tuple[float, str]]:
     prompt = _build_prompt(resume, jobs, SCORE_REQUEST, settings["max_description_chars"])
     try:
-        reply = ask(SYSTEM, prompt, settings, client)
+        reply = ask(SYSTEM, prompt, settings, client, store=store, task="score")
     except Exception as exc:  # The daily run must never fail because of the AI.
-        log.warning("AI scoring failed for a batch of %d, keeping their usual scores: %s", len(jobs), exc)
+        reason = str(exc) if isinstance(exc, HirejutsuError) else "unexpected response"
+        log.warning("AI scoring failed for a batch of %d, keeping their usual scores: %s", len(jobs), reason)
         return {}
     scores = parse_scores(reply, {job.id for job in jobs})
     if len(scores) < len(jobs):
         log.warning("AI scored only %d of %d jobs, the rest keep their usual scores", len(scores), len(jobs))
-    return scores
+    return {job_id: _safe_score(score, resume, settings) for job_id, score in scores.items()}
+
+
+def _safe_score(score: tuple[float, str], resume: str, settings: dict) -> tuple[float, str]:
+    value, reason = score
+    if len(reason) > MAX_REASON_CHARS or _private_reply(reason, resume, settings):
+        return value, ""
+    return score
 
 
 def _blend(match: Match, scored: tuple[float, str] | None, weight: float) -> Match:
@@ -233,12 +265,12 @@ def _answer(job: Job, profile: Profile, settings: dict, client: http.Client,
     if cache and not refresh:
         saved = store.ai_reply(job.id, task, key)
         if saved is not None:
+            usage.reuse(store, task)
             return saved
-    reply = ask(system, prompt, settings, client).strip()
+    reply = ask(system, prompt, settings, client, store=store, task=task).strip()
     # Keep prompt echoes out of both the reply cache and the recruiter reports.
     resume = profile.text[: settings["max_resume_chars"]].strip()
-    secret = os.environ.get(settings["api_key_env"])
-    if "<resume>" in reply.lower() or _echoes_resume(resume, reply) or (secret and secret in reply):
+    if _private_reply(reply, resume, settings):
         raise HirejutsuError("The model repeated private input. Discarded its answer.")
     if body is not None and len(reply) > MAX_REPLY_CHARS:
         raise HirejutsuError("The generated email is too long. Keeping the original draft.")
@@ -247,7 +279,10 @@ def _answer(job: Job, profile: Profile, settings: dict, client: http.Client,
     return reply
 
 
-def _echoes_resume(resume: str, reply: str) -> bool:
+def _private_reply(reply: str, resume: str, settings: dict) -> bool:
+    secret = os.environ.get(settings["api_key_env"])
+    if "<resume>" in reply.lower() or (secret and secret in reply):
+        return True
     original = " ".join(resume.casefold().split())
     answer = " ".join(reply.casefold().split())
     # A profile can be as short as a single skill.
@@ -273,7 +308,7 @@ def parse_scores(reply: str, job_ids: set[int]) -> dict[int, tuple[float, str]]:
     for item in _json_list(reply):
         try:
             job_id, score = int(item["id"]), float(item["score"])
-        except (KeyError, TypeError, ValueError):
+        except (KeyError, TypeError, ValueError, OverflowError):
             continue
         if job_id in job_ids and 0 <= score <= 10:
             scores[job_id] = (score, clean(str(item.get("reason") or "")))
