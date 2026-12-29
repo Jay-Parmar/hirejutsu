@@ -25,8 +25,10 @@ def agent(home, capsys, *args, code=0):
     return json.loads(captured.out)
 
 
-def test_local_run_picks_and_prepares_without_ai_or_reports(home, capsys, monkeypatch):
-    config = "resume: resume.pdf\nprofile:\n  titles: [Backend Engineer]\nai:\n  enabled: true\nranking:\n  top: 1\n"
+@pytest.mark.parametrize("margin", ["", "1"])
+def test_local_run_picks_and_prepares_without_ai_or_reports(home, capsys, monkeypatch, margin):
+    config = ("resume: resume.pdf\nprofile:\n  titles: [Backend Engineer]\n"
+              f"ai:\n  enabled: true\n  borderline_margin: {margin}\nranking:\n  top: 1\n")
     (home / "config.yaml").write_text(config, encoding="utf-8")
     monkeypatch.setattr(ai, "rerank", lambda *args: pytest.fail("model call"))
     monkeypatch.setattr(agent_run, "fetch_jobs", lambda app: pytest.fail("unexpected fetch"))
