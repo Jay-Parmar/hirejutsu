@@ -94,3 +94,21 @@ def test_concurrent_preparations_do_not_create_duplicate_plans(home, monkeypatch
         assert sorted(pool.map(prepare, [1, 4])) == ["duplicate_application", "prepared"]
     with Store(home / "hirejutsu.db") as store:
         assert len(store.application_plans()) == 1
+
+
+def test_a_receipt_protects_the_original_destination_when_a_source_link_changes(home, capsys):
+    with Store(home / "hirejutsu.db") as store:
+        store.set_status(1, "applied")
+        changed = Job("lever", "backend", "Other", "Acme", "https://jobs.lever.co/acme/changed")
+        store.upsert_jobs([changed, alias()], NOW)
+        assert all(job.id != 4 for job in candidates(store, NOW))
+    assert run(home, capsys, "prepare", "4") == (
+        1, {"job_id": 4, "status": "blocked", "reason": "duplicate_application"},
+    )
+
+
+def test_explicitly_resetting_the_original_job_allows_a_new_attempt(home, capsys):
+    with Store(home / "hirejutsu.db") as store:
+        store.set_status(1, "applied")
+        store.set_status(1, "new")
+    assert run(home, capsys, "prepare", "1")[0] == 0

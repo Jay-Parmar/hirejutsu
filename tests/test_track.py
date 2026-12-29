@@ -212,6 +212,18 @@ def test_export_writes_csv(home, capsys):
     assert rows[0]["applied"] == ""
 
 
+def test_export_scopes_dates_and_notes_to_the_current_attempt(home):
+    with Store(home / "hirejutsu.db") as store:
+        store.set_status(1, "applied", note="First attempt", at=NOW - timedelta(days=30))
+        store.set_status(1, "new", at=NOW - timedelta(days=15))
+        store.set_status(1, "applied", note="Second attempt", at=NOW)
+    path = home / "export.csv"
+    assert hj(home, "export", "--output", str(path)) == 0
+    [row] = csv.DictReader(path.read_text(encoding="utf-8-sig").splitlines())
+    assert row["applied"] == row["changed"] != ""
+    assert row["notes"] == "Second attempt"
+
+
 def test_export_defaults_to_the_data_folder(home):
     set_statuses(home, (1, "applied", 0), (2, "skipped", 0))
     assert hj(home, "export", "--status", "applied") == 0

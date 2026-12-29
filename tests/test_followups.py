@@ -98,6 +98,13 @@ def test_taking_a_job_back_drops_only_its_application(status):
     ) == [Followup("asked", at(3), "Priya Sharma")]
 
 
+def test_reapplying_after_a_reset_drops_contact_steps_from_the_previous_application():
+    assert followups_in(
+        ("applied", at(1), ""), (None, at(2), "Emailed hiring@acme.com"), ("new", at(3), ""),
+        (None, at(4), "Asked Priya Sharma for a referral"), ("applied", at(5), ""),
+    ) == [Followup("asked", at(4), "Priya Sharma"), Followup("applied", at(5))]
+
+
 def test_applying_twice_waits_from_the_second_time():
     assert followups_in(("applied", at(2), ""), ("applied", at(5), "")) == [Followup("applied", at(5))]
 
@@ -200,6 +207,20 @@ def test_the_days_before_no_reply_come_from_the_settings(store):
     store.set_status(1, "applied", at=at(2))
     make_todo(store, [], Network([]), {**FOLLOWUPS_DEFAULTS, "no_reply_days": 10}, at(18))
     assert notes(store, 1)[-1] == "No reply after 10 days"
+
+
+def test_preview_uses_configured_cutoff_without_writing_and_reapplying_clears_quiet(store):
+    store.upsert_jobs([job("a")], at(1))
+    store.set_status(1, "applied", at=at(2))
+    settings = {**FOLLOWUPS_DEFAULTS, "no_reply_days": 10}
+    before = store.histories()
+    preview = make_todo(store, [], Network([]), settings, at(18), preview=True)
+    assert [job.id for job in preview.quiet] == [1]
+    assert preview.due == []
+    assert store.histories() == before
+    assert make_todo(store, [], Network([]), settings, at(18)).quiet[0].id == 1
+    store.set_status(1, "applied", at=at(18, 16))
+    assert not make_todo(store, [], Network([]), settings, at(18, 17)).quiet
 
 
 def test_only_applications_go_to_no_reply(store):

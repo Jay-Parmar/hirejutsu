@@ -89,6 +89,10 @@ def details(request: Request) -> dict:
         "since": local(job.status_at),
         "facts": facts(job),
         "description": job.description,
+        "receipts": [
+            {**receipt, "at": local(receipt["at"], "%Y-%m-%d %H:%M"), "url": web_link(receipt["url"] or "")}
+            for receipt in request.app.store.receipts(job.id)
+        ],
         "history": [{"at": local(at, "%Y-%m-%d %H:%M"), "status": status or "", "note": note}
                     for status, at, note in request.app.store.history(job.id)],
         "statuses": list(STATUSES),
@@ -143,7 +147,13 @@ def set_status(request: Request) -> dict:
     """Mark a job. A skip can come with a reason, kept as a note the way skip --reason keeps it."""
     job = find(request)
     status = request.text("status")
-    request.app.store.set_status(job.id, status)
+    plan = None
+    if "confirm_plan" in request.body:
+        record = request.app.store.application(job.id)
+        if not record or request.text("confirm_plan") != applications.revision(record["plan"]):
+            raise ApiError("The plan changed. Check the application again.")
+        plan = record["plan"]
+    request.app.store.set_status(job.id, status, confirm_plan=plan)
     if status == "skipped":
         note_reason(request.app.store, job.id, request.text("reason"))
     return {"id": job.id, "status": status}

@@ -116,6 +116,20 @@ def test_closed_picks_are_not_drafted_or_searched_but_keep_sent_mail(client, hom
     assert (sent["number"], sent["closed"], sent["to"]) == (1, True, "jobs@acme.com")
 
 
+@pytest.mark.parametrize("status", ["interview", "offer", "rejected", "skipped"])
+def test_inactive_picks_keep_sent_mail_but_skip_searches_and_rewrites(client, home, web, status):
+    with Store(home / "hirejutsu.db") as store:
+        store.set_status(1, status)
+        store.add_note(3, "Emailed j@example.org")
+        store.set_status(3, status)
+    data = client.get("/api/outreach")
+    assert data["drafts"] == []
+    assert [item["id"] for item in data["emailed"]] == [3]
+    assert "Left out 2 picks you moved on from" in data["left_out"]
+    assert find(client)["error"] == ""
+    assert web.calls == []
+
+
 def notes(home, job_id):
     with Store(home / "hirejutsu.db") as store:
         return [note for _, _, note in store.history(job_id)]

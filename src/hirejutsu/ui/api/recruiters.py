@@ -29,7 +29,7 @@ def recruiter_emails(request: Request) -> dict:
     picks = app.store.picks(now.date())
     kept = [(number, match) for number, match in enumerate(picks, start=1) if match.job.source in settings["sources"]]
     sent = {number: emailed_to(app.store, match.job.id) for number, match in kept}
-    fresh = [(number, match) for number, match in kept if match.job.closed_at is None and not sent[number]]
+    fresh = [(number, match) for number, match in kept if outreach.can_contact(match.job) and not sent[number]]
     applicant = load_applicant(app.config)
     profile = load_profile(app.config) if fresh else None
     looked, found = load_found(app.config, now.date())

@@ -72,6 +72,33 @@ def test_each_application_knows_when_you_applied_and_when_they_answered(store):
             for application in applications] == [("a", days_ago(19), days_ago(10)), ("b", days_ago(3), None)]
 
 
+@pytest.mark.parametrize("reset", ["new", "saved", "skipped"])
+def test_reset_starts_a_fresh_attempt_and_keeps_earlier_history(store, reset):
+    store.upsert_jobs([job("a")], days_ago(50))
+    store.record_picks(days_ago(48).date(), [Match(store.get_job(1), 0.8)])
+    store.record_alerts([1], days_ago(48))
+    store.add_note(1, asked_note("Priya Sharma"), at=days_ago(46))
+    store.set_status(1, "applied", at=days_ago(45))
+    store.set_status(1, "interview", at=days_ago(38))
+    store.set_status(1, reset, at=days_ago(35))
+    store.add_note(1, sent_note(["new@example.org"]), at=days_ago(2))
+    store.set_status(1, "applied", at=days_ago(1))
+    assert store.applications() == [("a", days_ago(1), False)]
+    [current] = load_applications(store)
+    assert (current.applied, current.answered) == (days_ago(1), None)
+    assert (current.asked, current.emailed, current.alerted, current.score) == (False, True, False, None)
+    assert len(store.history(1)) == 6
+
+
+def test_applying_after_a_rejection_only_counts_the_new_outcome(store):
+    store.upsert_jobs([job("a")], days_ago(50))
+    for status in ("applied", "interview", "rejected", "applied"):
+        store.set_status(1, status, at=NOW)
+    assert store.applications() == [("a", NOW, False)]
+    [current] = load_applications(store)
+    assert current.answered is None
+
+
 def test_a_rejection_is_an_answer(store):
     store.upsert_jobs([job("a")], days_ago(30))
     store.set_status(ids(store)["a"], "applied", at=days_ago(9))

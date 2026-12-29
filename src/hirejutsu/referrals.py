@@ -17,7 +17,7 @@ from .applicant import text
 from .config import Config
 from .errors import ConfigError, HirejutsuError
 from .models import Job, Match
-from .outreach import SEARCH_APIS, fit_line, mailto, role
+from .outreach import SEARCH_APIS, can_contact, fit_line, mailto, role
 from .report import source_label, web_link
 from .store import Store
 
@@ -229,14 +229,14 @@ def asked(store: Store, job_id: int) -> set[str]:
 
 
 def picks_for_asks(store: Store, matches: list[Match], limit: int | None = None) -> list[Lead]:
-    """Keep closed picks only for their referral history."""
+    """Keep inactive picks only for their referral history."""
     leads = []
-    active = [match.job.id for match in matches if match.job.closed_at is None]
+    active = [match.job.id for match in matches if can_contact(match.job)]
     selected = set(active[:limit] if limit else active)
     for number, match in enumerate(matches, start=1):
         if match.job.id in selected:
             leads.append(Lead(match, [], number=number))
-        elif match.job.closed_at is not None:
+        elif not can_contact(match.job):
             names = asked_names(store, match.job.id)
             if names:
                 leads.append(Lead(match, [], names, number))
@@ -247,7 +247,7 @@ def draft_asks(store: Store, leads: list[Lead], network: Network, found: dict, y
     """Draft messages for open roles, skipping anyone already asked."""
     for lead in leads:
         job = lead.match.job
-        if job.closed_at is not None:
+        if not can_contact(job):
             continue
         known = network.at(job.company)
         names = {person.name.lower() for person in known}

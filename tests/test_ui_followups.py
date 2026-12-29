@@ -104,7 +104,9 @@ def test_reading_the_followups_changes_nothing(home):
         store.set_status(3, "applied", at=days_ago(40))
         before = store.histories()
     with AppClient(home) as client:
-        assert [due["id"] for due in client.get("/api/followups")["due"]] == [3, 1]
+        data = client.get("/api/followups")
+        assert [due["id"] for due in data["due"]] == [1]
+        assert [job["id"] for job in data["quiet"]] == [3]
     with Store(home / "hirejutsu.db") as store:
         assert store.histories() == before
     assert not (home / "reports").exists()

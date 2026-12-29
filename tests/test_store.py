@@ -148,7 +148,10 @@ def test_upgrade_turns_existing_status_into_history(tmp_path, monkeypatch):
             old.conn.execute("UPDATE jobs SET status = 'applied', status_at = ?, note = 'by email'", (NOW.isoformat(),))
     monkeypatch.undo()
     with Store(path) as store:
-        assert store.history(store.find_jobs()[0].id) == [("applied", NOW, "by email")]
+        job_id = store.find_jobs()[0].id
+        assert store.history(job_id) == [("applied", NOW, "by email")]
+        [legacy] = store.receipts(job_id)
+        assert (legacy["at"], legacy["confirmed"], legacy["attachments"], legacy["url"]) == (NOW, False, {}, None)
 
 
 def test_status_counts(store):

@@ -1,7 +1,9 @@
 from datetime import datetime, timedelta, timezone
 
 import pytest
+from docx import Document
 
+from hirejutsu import applications
 from hirejutsu.cli import main
 from hirejutsu.commands import report as report_command
 from hirejutsu.models import Job, Match
@@ -93,7 +95,7 @@ def test_prep_writes_the_pack_for_a_saved_job(home, capsys):
     assert "- Priya Sharma, SDE 2: not asked yet\n" in text
     assert f"- jobs@acme.com on {day(9)}\n" in text
     assert "Careers page: https://job-boards.greenhouse.io/acme\n" in text
-    assert "- [ ] Have the resume you sent at hand: resume.txt\n" in text
+    assert "- [ ] Check whether you sent resume.txt (unconfirmed)\n" in text
     assert "- [ ] Links to have ready: https://boards.greenhouse.io/acme/jobs/1, https://github.com/asha\n" in text
     assert "<h1>Interview prep: Backend Engineer at Acme</h1>" in saved(home, "html")
 
@@ -131,7 +133,45 @@ def test_the_checklist_names_the_resume_tailored_for_the_company(home):
     (home / "tailored").mkdir()
     (home / "tailored" / f"Asha_Rao_Resume_Acme_{day(11)}.docx").write_bytes(b"")
     assert prep(home, "1") == 0
-    assert f"at hand: Asha_Rao_Resume_Acme_{day(11)}.docx in the tailored folder\n" in saved(home)
+    guess = f"Asha_Rao_Resume_Acme_{day(11)}.docx in the tailored folder"
+    assert f"Check whether you sent {guess} (unconfirmed)\n" in saved(home)
+
+
+def test_confirmed_resume_wins_over_another_role_at_the_same_company(home):
+    (home / "resume.yaml").unlink()
+    folder = home / "tailored"
+    folder.mkdir()
+    original = folder / f"Resume_Acme_{today()}.docx"
+    other = folder / f"Resume_Acme_{today()}_2.docx"
+    document = Document()
+    document.add_paragraph("Deployed services on Kubernetes for Acme")
+    document.save(original)
+    other.write_bytes(b"other posting")
+    plan = {"portal": "greenhouse", "job_key": ACME.key, "url": ACME.url,
+            "resume": applications.attachment(original),
+            "cover_letter": {"path": "private/cover.docx", "sha256": "a" * 64}}
+    with Store(home / "hirejutsu.db") as store:
+        store.set_status(1, "new")
+        store.prepare_application(1, plan)
+        assert store.claim_application(1, plan)
+        store.finish_application(1, {"status": "ready_for_review"})
+        store.release_application(1)
+        store.set_status(1, "applied", confirm_plan=plan)
+    assert prep(home, "1") == 0
+    text = saved(home)
+    assert f"at hand: {original.name}" in text
+    assert "Review the submitted cover letter cover.docx" in text
+    assert "Deployed services on Kubernetes for Acme" in text
+    assert other.name not in text and "private" not in text
+
+    original.write_bytes(b"changed after submission")
+    assert prep(home, "1") == 0
+    assert "The confirmed resume is missing or changed. Prep uses resume.txt for examples." in saved(home)
+    with Store(home / "hirejutsu.db") as store:
+        store.set_status(1, "new")
+    assert prep(home, "1") == 0
+    assert "(unconfirmed)" in saved(home)
+    assert "Review the submitted cover letter" not in saved(home)
 
 
 def test_prep_takes_todays_pick_numbers(home):

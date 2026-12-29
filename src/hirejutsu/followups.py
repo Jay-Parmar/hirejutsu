@@ -10,14 +10,12 @@ from string import Template
 
 from .config import Config
 from .models import Job, Match
-from .outreach import EMAILED, and_list, mailto, role
+from .outreach import EMAILED, MOVED_ON, and_list, can_contact, mailto, role
 from .referrals import ASKED, Network, Referrer, asked
 from .report import web_link
-from .store import Store
+from .store import Store, current_attempt
 
 FOLLOWUPS_DEFAULTS = {"after_days": 6, "no_reply_days": 21}
-# A job that moved to one of these needs no follow-up.
-MOVED_ON = ("interview", "offer", "rejected", "skipped")
 FOLLOWED_UP = "Followed up"
 NO_REPLY = re.compile(r"No reply after \d+ days")
 # The id line of a job on a saved outreach page and its surest contact, as outreach.markdown writes them.
@@ -94,6 +92,8 @@ def due_date(followup: Followup, after_days: int) -> date:
 def open_followups(history: list, after_days: int) -> list[Followup]:
     """What you did about a job that still needs a follow-up or an answer, oldest first, from Store.history."""
     found = []
+    if next((status for status, _, _ in reversed(history) if status), None) == "applied":
+        history = current_attempt(history)
     for status, at, note in history:
         ask = ASKED.fullmatch(note)
         if status in MOVED_ON or NO_REPLY.fullmatch(note):
@@ -126,38 +126,51 @@ def unreviewed(picks: list[Match]) -> list[tuple[int, Match]]:
             if match.job.status == "new" and match.job.closed_at is None]
 
 
-def make_todo(store: Store, picks: list[Match], network: Network, settings: dict, now: datetime) -> Todo:
-    """The to-do list for the day of now, given its picks. First notes no reply on applications that waited too long."""
-    note_no_replies(store, settings, now)
-    today = now.astimezone().date()
-    due, quiet = [], []
+def pending_followups(store: Store, settings: dict, today: date) -> tuple[list, dict[int, bool]]:
+    """Due steps and quiet jobs, with a flag for each missing no-reply note."""
+    after = settings["after_days"]
+    due, quiet = [], {}
     for job_id, history in store.histories().items():
-        found = open_followups(history, settings["after_days"])
-        waiting = [item for item in found if not item.done and due_date(item, settings["after_days"]) <= today]
+        found = open_followups(history, after)
+        if no_reply(found, settings, today):
+            quiet[job_id] = True
+            continue
+        for status, at, note in reversed(history):
+            if status or at.astimezone().date() != today:
+                break
+            if NO_REPLY.fullmatch(note):
+                quiet[job_id] = False
+                break
+        waiting = [item for item in found if not item.done and due_date(item, after) <= today]
         if waiting:
-            due.append(Due(store.get_job(job_id), waiting, all(item.kind == "applied" for item in found)))
-        if any(NO_REPLY.fullmatch(note) and at.astimezone().date() == today for _, at, note in history):
-            quiet.append(store.get_job(job_id))
-    due.sort(key=lambda item: item.followups[0].at)
-    return Todo(unreviewed(picks), referral_asks(store, picks, network), due, quiet)
+            due.append((job_id, waiting, all(item.kind == "applied" for item in found)))
+    due.sort(key=lambda row: (row[1][0].at, row[0]))
+    return due, quiet
+
+
+def make_todo(store: Store, picks: list[Match], network: Network, settings: dict, now: datetime,
+              *, preview: bool = False) -> Todo:
+    """Build the day's list. Previews leave no-reply notes to the daily run."""
+    due, quiet = pending_followups(store, settings, now.astimezone().date())
+    if not preview:
+        for job_id, needs_note in quiet.items():
+            if needs_note:
+                store.add_note(job_id, f"No reply after {settings['no_reply_days']} days", now)
+    return Todo(
+        unreviewed(picks), referral_asks(store, picks, network),
+        [Due(store.get_job(job_id), waiting, plain) for job_id, waiting, plain in due],
+        [store.get_job(job_id) for job_id in quiet],
+    )
 
 
 def referral_asks(store: Store, picks: list[Match], network: Network) -> list[tuple[Match, Referrer]]:
     """Everyone you know at the picks that you have not asked about them, leaving out jobs that moved on."""
     asks = []
     for match in picks:
-        if match.job.closed_at is None and match.job.status not in MOVED_ON:
+        if can_contact(match.job):
             done = asked(store, match.job.id)
             asks += [(match, person) for person in network.at(match.job.company) if person.name.lower() not in done]
     return asks
-
-
-def note_no_replies(store: Store, settings: dict, now: datetime) -> None:
-    """Note on each application that waited too long for an answer that it got none. Its status stays applied."""
-    today = now.astimezone().date()
-    for job_id, history in store.histories().items():
-        if no_reply(open_followups(history, settings["after_days"]), settings, today):
-            store.add_note(job_id, f"No reply after {settings['no_reply_days']} days", now)
 
 
 def no_reply(found: list[Followup], settings: dict, today: date) -> bool:

@@ -4,6 +4,7 @@ import { enso } from "../icons.js";
 import { setStatus } from "../mark.js";
 import { ask, badge, button, card, fill, h, head, linkify, table, toast } from "../parts.js";
 import { follow, start } from "../tasks.js";
+import { receipts } from "./receipts.js";
 import { progress } from "./run.js";
 
 export async function show(root, { params }) {
@@ -22,7 +23,8 @@ export async function show(root, { params }) {
       h("p", { class: "back" }, h("a", { href: "#/today", onClick: goBack }, "Back")),
       head(job.title, job.company, job.closed && badge("Closed"), badge(job.status)),
       actions(job, load, tools),
-      h("div", { class: "columns" }, made.element, details(job), timeline(job, load), score, fit, description(job)),
+      h("div", { class: "columns" },
+        made.element, details(job), timeline(job, load), receipts(job.receipts), score, fit, description(job)),
     );
   };
   await load();
