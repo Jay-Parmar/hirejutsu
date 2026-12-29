@@ -1,4 +1,6 @@
 import json
+import sqlite3
+from contextlib import closing
 from datetime import date, datetime, timedelta, timezone
 
 import pytest
@@ -133,6 +135,33 @@ def test_restore_does_not_publish_a_damaged_or_invalid_snapshot(tmp_path):
     with pytest.raises(HirejutsuError, match="Invalid"):
         restore(saved, target, True)
     assert not target.exists()
+
+
+def test_copy_drops_provider_explanations_and_preserves_pick_history(tmp_path):
+    home, saved, restored = (tmp_path / name for name in ("home", "saved", "restored"))
+    app = App(home)
+    local = ["Skills: Python", "Title: AI: team"]
+    reasons = ["AI: private-marker", *local]
+    with app.store as store:
+        store.upsert_jobs([Job("demo", "1", "Dev", "Acme", "https://example.org")], datetime.now(timezone.utc))
+        store.record_picks(date.today(), [Match(store.get_job(1), 0.8, reasons)])
+        backup(app, saved, True)
+        assert store.picks(date.today())[0].reasons == reasons
+    database = saved / "hirejutsu.db"
+    assert b"private-marker" not in database.read_bytes()
+    with closing(sqlite3.connect(database)) as db, db:
+        assert json.loads(db.execute("SELECT reasons FROM picks").fetchone()[0]) == local
+        # Simulate an older backup which still includes the provider text.
+        db.execute("UPDATE picks SET reasons = ?", (json.dumps(reasons),))
+    manifest = saved / "snapshot.json"
+    data = json.loads(manifest.read_text())
+    data["files"][database.name] = digest(database)
+    manifest.write_text(json.dumps(data))
+    restore(saved, restored, True)
+    assert b"private-marker" not in (restored / database.name).read_bytes()
+    with Store(restored / database.name) as store:
+        pick = store.picks(date.today())[0]
+        assert pick.reasons == local and pick.score == 0.8
 
 
 def test_preview_leaves_both_homes_untouched_and_existing_folders_are_refused(tmp_path):

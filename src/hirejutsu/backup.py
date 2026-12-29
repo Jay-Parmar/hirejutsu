@@ -201,6 +201,23 @@ def new_folder(target: Path) -> Path:
     return target
 
 
+def remove_model_reasons(db: sqlite3.Connection) -> int:
+    """Keep the original pick scores and local explanations."""
+    updates = []
+    for rowid, raw in db.execute("SELECT rowid, reasons FROM picks WHERE instr(reasons, 'AI: ') > 0"):
+        try:
+            reasons = json.loads(raw)
+            if not isinstance(reasons, list) or not all(isinstance(item, str) for item in reasons):
+                raise ValueError
+        except (TypeError, ValueError, RecursionError) as exc:
+            raise HirejutsuError("Invalid saved pick explanations.") from exc
+        local = [item for item in reasons if not item.startswith("AI: ")]
+        if local != reasons:
+            updates.append((json.dumps(local), rowid))
+    db.executemany("UPDATE picks SET reasons = ? WHERE rowid = ?", updates)
+    return len(updates)
+
+
 def snapshot_db(path: Path, destination: Path) -> None:
     if path.exists():
         with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as source, closing(
@@ -215,6 +232,7 @@ def snapshot_db(path: Path, destination: Path) -> None:
             db.execute("DELETE FROM application_plans")
             db.execute("DELETE FROM ai_scores")
             db.execute("DELETE FROM ai_replies")
+            remove_model_reasons(db)
             db.execute("UPDATE fetches SET error = 'fetch failed' WHERE error <> ''")
         db.execute("VACUUM")
 
@@ -347,7 +365,11 @@ def restore(source: Path, target: Path, write: bool) -> dict:
                     raise HirejutsuError("Snapshot file changed. Restore stopped.")
             resume = check_config(stage, files)
             counts = database_counts(stage / DATABASE)
-            with Store(stage / DATABASE):
-                pass
+            with Store(stage / DATABASE) as store:
+                # Early snapshots kept model explanations alongside local reasons.
+                with store.conn:
+                    changed = remove_model_reasons(store.conn)
+                if changed:
+                    store.conn.execute("VACUUM")
             stage.rename(new_folder(target))
     return {"files": len(files), "resume": resume, **counts, "written": write}
