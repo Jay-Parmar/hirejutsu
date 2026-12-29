@@ -47,3 +47,27 @@ def test_bad_config_reports_error(tmp_path, capsys):
     (tmp_path / "config.yaml").write_text("- not a mapping\n", encoding="utf-8")
     assert main(["--home", str(tmp_path), "config"]) == 2
     assert "error" in capsys.readouterr().out
+
+
+def test_quiet_skips_reports_and_keeps_failures_short(tmp_path, capsys):
+    args = ["--home", str(tmp_path), "-q"]
+    assert main([*args, "init"]) == 0
+    assert capsys.readouterr() == ("", "")
+    assert (tmp_path / "config.yaml").is_file()
+    assert main([*args, "stats"]) == 0
+    assert capsys.readouterr() == ("", "")
+    assert main([*args, "save", "99"]) == 1
+    assert capsys.readouterr() == ("", "command failed\n")
+    (tmp_path / "config.yaml").write_text("key: [private", encoding="utf-8")
+    assert main([*args, "today"]) == 2
+    assert capsys.readouterr() == ("", "command failed\n")
+
+
+def test_quiet_preserves_machine_output_and_normal_commands_are_unchanged(tmp_path, capsys):
+    args = ["--home", str(tmp_path)]
+    assert main([*args, "--quiet", "agent", "today", "--ids"]) == 0
+    assert capsys.readouterr() == ('{"ids":[]}\n', "")
+    assert main([*args, "--quiet", "applications", "status"]) == 0
+    assert '"counts":{}' in capsys.readouterr().out
+    assert main([*args, "today"]) == 1
+    assert "No picks" in capsys.readouterr().out
