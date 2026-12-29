@@ -52,6 +52,7 @@ MAX_REASONS = 4
 WORD_CHARS = frozenset("abcdefghijklmnopqrstuvwxyz0123456789")
 WORD = re.compile(r"[a-z0-9+#]+")
 ALNUM = re.compile(r"[a-z0-9]+")
+WORD_BREAKS = {code: " " for code in range(128) if chr(code) not in WORD_CHARS}
 COMPOUND = re.compile(r"\b(back|front|full)[ -](end|stack)\b")
 YEARS = re.compile(r"(\d{1,2})\s*(\+|plus)?\s*(?:(?:-|\N{EN DASH}|to)\s*(\d{1,2})\s*\+?\s*)?(?:years?|yrs?)\b")
 # Experience right after the years, as in "5 years of relevant experience" or "4 yrs exp".
@@ -138,7 +139,7 @@ class _Run:
     settings: dict
     now: datetime
     skills: list[str] = field(init=False)
-    spellings: dict[str, list[tuple[str, bool]]] = field(init=False)
+    spellings: dict[str, list[tuple[str, str, bool]]] = field(init=False)
     titles: list[tuple[str, list[str]]] = field(init=False)
     places: dict[str, str] = field(init=False)
     wants_remote: bool = field(init=False)
@@ -153,7 +154,7 @@ class _Run:
 
     def __post_init__(self):
         self.skills = _unique(skill.strip() for skill in self.profile.skills if skill.strip())
-        self.spellings = {skill: spellings(skill) for skill in self.skills}
+        self.spellings = {skill: _skill_terms(skill) for skill in self.skills}
         self.titles = [(title, _role_words(_title_words(title))) for title in self.profile.titles]
         self.places = _places(self.profile.locations)
         self.wants_remote = any(location.strip().lower() == "remote" for location in self.profile.locations)
@@ -359,20 +360,34 @@ def _entry(job: Job, text: str, run: _Run) -> _Entry:
     return _Entry(job, found, _title_words(job.title), titled)
 
 
+def _skill_terms(skill: str) -> list[tuple[str, str, bool]]:
+    """Pick a required word for each spelling so most phrases need no full search."""
+    terms = []
+    for spelling, exact in spellings(skill):
+        term = spelling.lower()
+        word = term if exact or term.isalnum() else max(ALNUM.findall(term), key=len, default="")
+        terms.append((word, spelling if exact else term, exact))
+    return terms
+
+
 def _skills_in(raw: str, text: str, skills: list[str], run: _Run) -> list[str]:
     """The skills that raw names in any of their spellings. text is raw in lower case."""
-    words = set(ALNUM.findall(text))
+    if not skills:
+        return []
+    # The same ASCII word boundaries as has_term, including for text with non-ASCII separators.
+    words = set(text.translate(WORD_BREAKS).split()) if text.isascii() else set(ALNUM.findall(text))
     return [skill for skill in skills if _mentions(raw, text, words, run.spellings[skill])]
 
 
-def _mentions(raw: str, text: str, words: set[str], spellings: list[tuple[str, bool]]) -> bool:
-    for spelling, exact in spellings:
-        term = spelling.lower()
+def _mentions(raw: str, text: str, words: set[str], terms: list[tuple[str, str, bool]]) -> bool:
+    for word, term, exact in terms:
+        if word and word not in words:
+            continue
         if exact:
             # Names like Go or R only count in their own case, as in the resume.
-            if spelling in raw and term in words and term_pattern(spelling, True).search(raw):
+            if term in raw and term_pattern(term, True).search(raw):
                 return True
-        elif term in words if term.isalnum() else has_term(text, term):
+        elif word == term or has_term(text, term):
             return True
     return False
 
