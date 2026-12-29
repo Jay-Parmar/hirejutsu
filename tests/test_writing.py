@@ -33,6 +33,9 @@ def app(home):
     "Describe your annual salary", "Why do you need sponsorship?", "Describe your disability",
     "Tell us your gender", "Why are you authorized to work in India?", "I agree to the terms",
     "Describe your notice period", "What is your age?", "Tell us your email", "Tell us about your religion",
+    "Tell us your social security number", "Tell us your date of birth", "Describe your nationality",
+    "Tell us whether you accept our policies", "Tell us your legal name", "Why this company requires your SSN",
+    "Tell us your salary for this role", "Tell us why you accept the policies for this role",
 ])
 def test_personal_decisions_stay_manual(label):
     assert not writing.writing_field({"label": label, "kind": "textarea", "id": "q"})
@@ -89,4 +92,21 @@ def test_profile_change_blocks_an_approved_answer_before_browser_access(app):
     (app.home / "applicant.yaml").write_text("first_name: Asha\nemail: changed@example.org\n")
     with pytest.raises(Handoff, match="plan_changed"):
         writing.apply_one(app, 1, None)
+    app.store.finish_application(1, {"status": "needs_user", "reason": "plan_changed"})
+    assert writing.apply_one(app, 1, None) is None
+
+
+def test_approval_cannot_be_replaced_while_the_form_is_settling(app):
+    item = draft(app)
+    writing.save(app, [item], approve=True)
+
+    class Page:
+        def checked_fields(self, complete):
+            with pytest.raises(AgentError, match="stale_question"):
+                writing.save(app, [{**item, "text": "Replacement."}], approve=True)
+            return []
+
+    with pytest.raises(Handoff, match="form_changed"):
+        writing.apply_one(app, 1, Page())
+    app.store.finish_application(1, {"status": "needs_user", "reason": "form_changed"})
     assert writing.apply_one(app, 1, None) is None

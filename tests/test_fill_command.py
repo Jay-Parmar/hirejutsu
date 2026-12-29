@@ -4,6 +4,7 @@ from contextlib import contextmanager
 from datetime import date, datetime, timezone
 from pathlib import Path
 
+import pytest
 from docx import Document
 from fakes import FakePage
 
@@ -293,11 +294,15 @@ def test_a_pick_of_today_is_filled_by_its_number(tmp_path, monkeypatch):
     assert page.url == EMBEDDED
 
 
-def test_a_saved_greenhouse_job_uses_the_verified_company_board(tmp_path, monkeypatch):
+@pytest.mark.parametrize("link", [
+    "https://www.acme.com/careers/4012345",
+    "https://www.acme.com/careers?gh_jid=4012345",
+])
+def test_a_saved_greenhouse_job_uses_the_verified_company_board(tmp_path, monkeypatch, link):
     home = make_home(tmp_path)
     (tmp_path / "companies.yaml").write_text("greenhouse:\n  acme: Acme\n", encoding="utf-8")
     (tmp_path / "resume.pdf").write_bytes((Path(__file__).parent / "fixtures" / "resume.pdf").read_bytes())
-    job = Job("greenhouse", "4012345", "Backend Engineer", "Acme", "https://www.acme.com/careers/4012345")
+    job = Job("greenhouse", "4012345", "Backend Engineer", "Acme", link)
     with Store(tmp_path / "hirejutsu.db") as store:
         store.upsert_jobs([job], datetime.now(timezone.utc))
     calls = []
@@ -307,8 +312,36 @@ def test_a_saved_greenhouse_job_uses_the_verified_company_board(tmp_path, monkey
         handoff({"status": "ready_for_review", "reason": "form_filled"})
 
     monkeypatch.setattr(greenhouse_application, "run", checked)
+    opened = fake_window(monkeypatch, embedded())
     assert main(["--home", home, "fill", "1"]) == 0
-    assert calls == [("https://job-boards.greenhouse.io/acme/jobs/4012345", "Asha Rao", "resume.pdf")]
+    assert main(["--home", home, "fill", link]) == 0
+    tracked = link + ("&source=feed" if "?" in link else "?gh_jid=4012345&source=feed")
+    assert main(["--home", home, "fill", tracked]) == 0
+    with Store(tmp_path / "hirejutsu.db") as store:
+        store.set_status(1, "applied")
+    assert main(["--home", home, "fill", link, "--resume", "resume.pdf"]) == 2
+    assert calls == [("https://job-boards.greenhouse.io/acme/jobs/4012345", "Asha Rao", "resume.pdf")] * 3
+    assert not opened
+
+
+@pytest.mark.parametrize("applied", [False, True])
+def test_pasted_url_still_matches_earlier_plans_and_receipts(tmp_path, monkeypatch, capsys, applied):
+    home = make_home(tmp_path)
+    original = "https://jobs.lever.co/acme/engineer"
+    job = Job("linkedin", "engineer", "Engineer", "Acme", original)
+    with Store(tmp_path / "hirejutsu.db") as store:
+        store.upsert_jobs([job], datetime.now(timezone.utc))
+        if applied:
+            store.set_status(1, "applied")
+        else:
+            store.prepare_application(1, {"url": original + "/apply"})
+        job.url = original.replace("acme", "acme-new")
+        store.upsert_jobs([job], datetime.now(timezone.utc))
+    opened = fake_window(monkeypatch, embedded())
+    write_docx(tmp_path / "resume.docx", "Asha Rao")
+    assert main(["--home", home, "fill", original + "?source=feed", "--resume", "resume.docx"]) == 2
+    assert "duplicate application" in capsys.readouterr().out
+    assert not opened
 
 
 def test_pasted_hosted_url_checks_the_saved_plan_before_filling(tmp_path, monkeypatch):

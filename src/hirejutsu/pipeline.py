@@ -47,9 +47,15 @@ def fetch_all(sources: list, store: Store, workers: int = 8, now: datetime | Non
             if not current:
                 result.error = "Skipped because a newer refresh already finished."
                 continue
-            result.added = store.upsert_jobs(result.jobs, now)
+            result.jobs, result.added, skipped = store.save_fetched(result.jobs, now)
+            if skipped:
+                message = f"Skipped conflicting posting IDs ({len(skipped)})."
+                if result.jobs:
+                    result.warning = f"{result.warning} {message}".strip()
+                else:
+                    result.error = message
             if result.listings is not None:
-                result.closed = store.record_listings(result.source, result.listings, now)
+                result.closed = store.record_listings(result.source, result.listings, now, skipped=skipped)
             store.log_fetch(result.source, now, result.seconds, result.found, result.added, result.error, result.warning)
     return results
 
@@ -57,7 +63,8 @@ def fetch_all(sources: list, store: Store, workers: int = 8, now: datetime | Non
 def _fetch_one(source) -> FetchResult:
     started = time.monotonic()
     try:
-        jobs = _usable(source.fetch())
+        # Keep duplicate keys until the store has checked their destinations.
+        jobs = [job for job in source.fetch() if job.title.strip() and job.url.strip()]
         error = ""
     except Exception as exc:
         log.warning("%s failed: %s", source.name, exc, exc_info=log.isEnabledFor(logging.DEBUG))
@@ -66,9 +73,3 @@ def _fetch_one(source) -> FetchResult:
     listings = None if error else getattr(source, "listings", None)
     return FetchResult(source.name, jobs, round(time.monotonic() - started, 2), error, warning=source.warning,
                        listings=listings)
-
-
-def _usable(jobs: list[Job]) -> list[Job]:
-    """Drop jobs without a title or link and keep the last copy of duplicates."""
-    unique = {job.key: job for job in jobs if job.title.strip() and job.url.strip()}
-    return list(unique.values())

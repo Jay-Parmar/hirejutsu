@@ -187,6 +187,8 @@ def test_a_different_file_of_the_same_name_is_replaced_only_when_you_say_so(page
     expect(dialog.locator("h2")).to_have_text("Replace Asha Rao CV.txt?")
     dialog.get_by_role("button", name="Cancel").click()
     expect(dialog).to_have_count(0)
+    # Cancel closes the dialog before its close handler re-enables the file picker.
+    expect(page.get_by_role("button", name="Choose your resume")).to_be_enabled()
     assert (home / "Asha Rao CV.txt").read_bytes() == b"An older resume\nPython\n"
     picker.set_input_files(str(resume))
     dialog.get_by_role("button", name="Replace").click()

@@ -851,6 +851,19 @@ hirejutsu export           # CSV of tracked jobs in the data folder
 `status` takes new, saved, applied, interview, offer, rejected or skipped. Jobs you mark are left
 out of later picks.
 
+After submitting a reviewed form, close the application window and check the filenames with
+`hj applications status 42`. If you submitted those exact files, run `hj applied 42 --confirm-plan`.
+This works for one reviewed application at a time, including a form whose remaining questions you
+answered yourself. If you changed files or applied elsewhere, use `hj applied 42` instead.
+
+Each time you mark a job applied, Hirejutsu keeps a local receipt. Open the job in the app or run
+`hj show 42` to see each attempt. Planned files stay unconfirmed unless you explicitly confirm
+them when recording the submission. Job details include the filenames and content hashes.
+
+Moving an application back to new, saved or skipped and then applying again starts a fresh attempt.
+Stats, learned preferences and the CSV export use that attempt. The job's history keeps earlier
+changes, notes and receipts.
+
 `stats` also shows what gets answers: how many of your applications led to an interview, offer or
 rejection, by where and how soon you applied and by the pick's score, and how long answers took.
 A group of fewer than 5 applications is too few to tell. When you skip a job, say why with
@@ -894,6 +907,9 @@ skipped need no follow-up. An application with no answer `followups.no_reply_day
 you applied, and `after_days` working days after its follow-up was done or due, gets "No reply after
 21 days" in its history and leaves the list. Its status stays applied.
 
+Today, Follow-ups and `hj agent tasks` use the same waiting periods. They preview applications that
+have reached the no-reply cutoff. Running `hj run` or `hj followups` records the notes.
+
 The list is saved in `reports/todo-YYYY-MM-DD.md` and `.html` in the data folder. The daily report
 and notification start with a short Today part: the counts and the first few of each.
 
@@ -928,9 +944,10 @@ The pack has, in this order:
 - A checklist: the resume you sent, the links to have ready, and the time and place to confirm.
 - The job post as it was saved, as posts are often taken down before the interview.
 
-The resume you sent is taken to be the newest one `tailor` wrote for the company by the day you
-applied, or else the version of your resume that fits the job best. Without `resume.yaml` the
-evidence comes from your resume alone.
+Prep checks the confirmed resume against the receipt for the current attempt. If the file has
+changed or is missing, the checklist names the version used for examples. Without confirmed files,
+the checklist labels its suggestion as unconfirmed. Without `resume.yaml` the evidence comes from
+your resume alone.
 
 The pack is saved in `reports/prep-Acme-2026-11-13.md` and `.html` in the data folder, named for
 the company and the day. Writing it again the same day replaces it. A pack for another job at the
@@ -959,6 +976,9 @@ hirejutsu outreach sent 42 jane@acme.com   # after you sent one
 
 Picks from job boards are left out, as their listings rarely say who to write to. Picks from
 company career pages and Hacker News are kept. `outreach.sources` in the config changes the list.
+
+Both recruiter emails and referral asks skip closed jobs and jobs marked skipped, rejected,
+interview or offer before searching or drafting. Previous emails and asks remain in the history.
 
 For each job it looks for:
 

@@ -65,6 +65,7 @@
   }
 
   function kindOf(box) {
+    if (within(box, 'input[type="password"]').length) return 'other';
     if (within(box, 'input[type="file"]').length) return 'file';
     if (box.querySelector(YES_NO) || within(box, 'input[type="radio"]').length) return 'radio';
     if (within(box, `select, ${SEARCH}`).length) return 'select';
@@ -146,6 +147,7 @@
         entry: 0,
         options: optionsOf(box, kind, control),
         max_length: control?.maxLength >= 0 ? control.maxLength : null,
+        input_type: control?.type || '',
       });
     }
     return found;

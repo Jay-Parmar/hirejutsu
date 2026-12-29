@@ -1,0 +1,45 @@
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install test and browser dependencies
+        run: python -m pip install -e ".[dev,workday]"
+      - name: Verify offline Edge fixtures can run
+        shell: pwsh
+        run: |
+          @'
+          from playwright.sync_api import sync_playwright
+
+          with sync_playwright() as driver:
+              browser = driver.chromium.launch(channel="msedge", headless=True)
+              page = browser.new_page(offline=True)
+              page.set_content("<h1>Local fixture</h1>")
+              assert page.locator("h1").inner_text() == "Local fixture"
+              browser.close()
+          '@ | python -
+      - name: Run tests
+        env:
+          HIREJUTSU_HOME: ${{ runner.temp }}\hirejutsu
+        run: python -m pytest -q -rs --tb=short

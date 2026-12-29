@@ -48,25 +48,26 @@ def fill(app, args) -> int:
     settings = load_settings(app.config)
     link, job = named(app, args)
     found = posting(link)
-    if found is None:
-        raise HirejutsuError(
-            f"{link} is not a job on Greenhouse, Lever, Ashby or Workday. "
-            "For a Workday site at a company's own address, use 'hirejutsu workday <link>'."
-        )
-    system = found[0]
     job = job or saved_job(app, link, found)
     target = applications.target_for(link)
     try:
         if job:
             applications.eligible_job(app, job.id)
+            target = target or applications.job_target(app, job)
         if target:
             return fill_hosted(app, args, job, details, settings, target)
+        if found is None:
+            raise HirejutsuError(
+                f"{link} is not a job on Greenhouse, Lever, Ashby or Workday. "
+                "For a Workday site at a company's own address, use 'hirejutsu workday <link>'."
+            )
         if not assisted(link, found):
             raise HirejutsuError("Cannot verify this posting. Open its employer page to check the link.")
     except applications.ApplicationBlocked as exc:
         raise HirejutsuError(f"Cannot fill this application: {exc.reason.replace('_', ' ')}.") from exc
     except OSError as exc:
         raise HirejutsuError("Check the application folder and selected files before filling.") from exc
+    system = found[0]
     resume, letter = choose_files(app, args, job, details)
     if system == "workday" and letter:
         app.console.print(f"hirejutsu uploads no cover letter on Workday, so {escape(letter.name)} is left for you.")
@@ -107,6 +108,8 @@ def fill_hosted(app, args, job: Job | None, details: Applicant, settings: dict, 
                 job = applications.eligible_job(app, job.id)
                 if applications.job_target(app, job) != target:
                     raise applications.ApplicationBlocked("plan_changed")
+            elif app.store.application_conflict(0, url):
+                raise applications.ApplicationBlocked("duplicate_application")
             if details != load_applicant(app.config):
                 raise applications.ApplicationBlocked("plan_changed")
             missing_name = portal == "greenhouse" and not (details.first_name and details.last_name)
@@ -137,11 +140,12 @@ def named(app, args) -> tuple[str, Job | None]:
     return (args.job if "://" in args.job else f"https://{args.job}"), None
 
 
-def saved_job(app, link: str, found: tuple[str, str]) -> Job | None:
+def saved_job(app, link: str, found: tuple[str, str] | None) -> Job | None:
     """Match the posting and actual form destination before using a saved job's documents."""
-    system = found[0]
     destination = applications.target_for(link)
-    expected = urlparse(form_page(link, system))
+    if not destination and found and not assisted(link, found):
+        return None
+    expected = urlparse(link)
     matches = []
     for job in app.store.find_jobs():
         if destination:
@@ -153,15 +157,22 @@ def saved_job(app, link: str, found: tuple[str, str]) -> Job | None:
             if stored == destination:
                 matches.append(job)
             continue
-        if posting(job.url) != found and (job.source, job.external_id) != found:
+        target = urlparse(job.url)
+        if (target.scheme, target.netloc.lower()) != (expected.scheme, expected.netloc.lower()):
             continue
-        stored = saved_link(app.config, job)
-        target = urlparse(form_page(stored, system))
-        if (
-            posting(stored) == found
-            and (target.scheme, target.netloc.lower()) == (expected.scheme, expected.netloc.lower())
-            and (system == "workday" or target.path.rstrip("/") == expected.path.rstrip("/"))
-        ):
+        if found and found[0] == "workday":
+            if posting(job.url) == found:
+                matches.append(job)
+            continue
+        if target.path.rstrip("/") != expected.path.rstrip("/") or target.params != expected.params:
+            continue
+        if found and posting(job.url) == found:
+            matches.append(job)
+            continue
+        # Some companies use a numeric path with or without a gh_jid query parameter.
+        number = expected.path.rstrip("/").rsplit("/", 1)[-1]
+        if (job.source == "greenhouse" and number == job.external_id and number.isdigit()
+                and (not found or found == ("greenhouse", number)) and applications.job_target(app, job)):
             matches.append(job)
     if len(matches) > 1:
         raise HirejutsuError("Several saved jobs point to this form. Use the saved job ID.")

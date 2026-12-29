@@ -240,7 +240,7 @@ def test_a_day_without_picks_leads_to_run(page, home):
 
 
 def test_follow_ups_lead_to_the_messages_on_people(page):
-    page.get_by_role("link", name="Follow-ups").click()
+    page.get_by_role("link", name="Follow-ups", exact=True).click()
     page.get_by_role("link", name="See the messages on People").click()
     expect(page.locator("h1")).to_have_text("People")
     expect(page.locator(".person")).to_have_count(2)

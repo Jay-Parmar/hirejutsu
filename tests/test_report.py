@@ -19,6 +19,7 @@ from hirejutsu.report import (
     html_page,
     markdown,
     print_picks,
+    render,
     salary,
     source_label,
     write_reports,
@@ -203,10 +204,27 @@ def make_files(folder, *names):
 def test_write_reports_deletes_reports_older_than_keep_days(tmp_path):
     folder = tmp_path / "reports"
     old = make_files(folder, "2026-08-17.md", "2026-08-17.html", "2026-01-02.csv", "2026-01-02.json")
+    for path in old:
+        report = render(path.suffix[1:], [Match(job("a", id=1), 0.5)], date.fromisoformat(path.stem))
+        path.write_text(report, encoding="utf-8-sig" if path.suffix == ".csv" else "utf-8")
     kept = make_files(folder, "2026-08-18.md", "notes.txt", "2026-01-02.txt", "2026-01-02 copy.md")
     write_reports([Match(job("a", id=1), 0.5)], Config({"report": {"keep_days": 60}}, tmp_path), DAY)
     assert [path.name for path in old if path.exists()] == []
     assert [path.name for path in kept if not path.exists()] == []
+
+
+@pytest.mark.parametrize("suffix, body", [
+    ("md", "# Job picks for 2026-01-01\n"),
+    ("html", "<title>Job picks for 2020-01-01</title>"),
+    ("csv", "date,amount\n2020-01-01,18.75"),
+    ("json", '[\n  {\n    "rank": 1, "name": "my list"\n  }\n]'),
+    ("json", "[]"),
+])
+def test_report_retention_keeps_other_dated_files(tmp_path, suffix, body):
+    path = make_files(tmp_path / "reports", f"2020-01-01.{suffix}")[0]
+    path.write_text(body, encoding="utf-8")
+    write_reports([Match(job("a", id=1), 0.5)], Config({}, tmp_path), DAY)
+    assert path.read_text(encoding="utf-8") == body
 
 
 def test_keep_days_zero_keeps_every_report(tmp_path):

@@ -1,8 +1,11 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+
+import pytest
 
 from fakes import FakeClient, board_config, fixture
 
 from hirejutsu.companies import Company
+from hirejutsu.errors import HirejutsuError
 from hirejutsu.models import Job
 from hirejutsu.pipeline import fetch_all
 from hirejutsu.sources.greenhouse import Greenhouse
@@ -86,3 +89,63 @@ def test_saved_details_follow_the_listing_even_when_the_publish_date_stays_the_s
         fetch_all([source(tmp_path, client)], store)
         saved = store.get_job(1)
         assert (saved.title, saved.url, saved.description) == ("Senior Engineer", item["absolute_url"], "Third")
+
+
+def hosted(tmp_path, boards):
+    config = board_config(tmp_path, "greenhouse", {name: name.title() for name in boards},
+                          search={"max_age_days": 100000})
+    routes = {}
+    for name, items in boards.items():
+        base = f"https://boards-api.greenhouse.io/v1/boards/{name}/jobs"
+        routes[base] = {"jobs": items}
+        for item in items:
+            routes[f"{base}/{item['id']}"] = {**item, "content": "Python"}
+    return Greenhouse(config, FakeClient(routes))
+
+
+def posting(host, slug, number=8262032):
+    row = fixture("greenhouse_jobs.json")["jobs"][0]
+    url = f"https://{host}/{slug}/jobs/{number}"
+    return {**row, "id": number, "absolute_url": url, "company_name": slug.title()}
+
+
+def test_conflicting_board_ids_leave_other_postings_available(tmp_path):
+    eu = posting("job-boards.eu.greenhouse.io", "europe")
+    us = posting("job-boards.greenhouse.io", "states")
+    other = posting("job-boards.greenhouse.io", "states", 9200001)
+    boards = hosted(tmp_path, {"europe": [eu], "states": [us, other]})
+    with Store(tmp_path / "hirejutsu.db") as store:
+        result, = fetch_all([boards], store)
+        assert not result.error and "conflicting" in result.warning
+        assert (result.found, result.added) == (1, 1)
+        assert [job.url for job in store.find_jobs()] == [other["absolute_url"]]
+
+
+def test_reused_id_cannot_retarget_an_application_or_refresh_its_age(tmp_path):
+    now = datetime.now(timezone.utc)
+    first = posting("job-boards.eu.greenhouse.io", "europe")
+    second = posting("job-boards.greenhouse.io", "states")
+    with Store(tmp_path / "hirejutsu.db") as store:
+        fetch_all([hosted(tmp_path, {"europe": [first]})], store, now=now)
+        store.set_status(1, "applied", at=now)
+        result, = fetch_all([hosted(tmp_path, {"states": [second]})], store, now=now + timedelta(days=1))
+        assert "conflicting" in result.error
+        saved = store.get_job(1)
+        assert (saved.url, saved.company, saved.status) == (first["absolute_url"], "Europe", "applied")
+        assert saved.last_seen == now and saved.closed_at is None
+        assert len(store.history(1)) == 1
+        refreshed = posting("boards.eu.greenhouse.io", "europe")
+        refreshed["title"] = "Senior Accountant"
+        updated, = fetch_all([hosted(tmp_path, {"europe": [refreshed]})], store, now=now + timedelta(days=2))
+        assert not updated.error and not updated.warning
+        assert store.get_job(1).title == "Senior Accountant"
+
+
+def test_direct_save_rolls_back_a_cross_board_collision(tmp_path):
+    reader = source(tmp_path, FakeClient())
+    jobs = [reader.to_job(Company("greenhouse", name, name.title()), posting("boards.greenhouse.io", name))
+            for name in ("east", "west")]
+    with Store(tmp_path / "hirejutsu.db") as store:
+        with pytest.raises(HirejutsuError, match="conflicting"):
+            store.upsert_jobs(jobs, datetime.now(timezone.utc))
+        assert store.find_jobs() == []

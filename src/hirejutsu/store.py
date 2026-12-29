@@ -9,7 +9,7 @@ from itertools import groupby
 from pathlib import Path, PureWindowsPath
 from typing import Iterable
 
-from .destinations import target_for
+from .destinations import target_for, target_url
 from .errors import HirejutsuError
 from .models import Job, Match
 
@@ -313,29 +313,59 @@ class Store:
             ).fetchone()
             yield newer is None
 
+    def _posting_conflicts(self, jobs: list[Job]) -> set[str]:
+        """Only a different verified page on the same provider proves a key was reused."""
+        targets, conflicts = {}, set()
+        for job in jobs:
+            url = target_url(job.url, job.source)
+            if url and targets.setdefault(job.key, url) != url:
+                conflicts.add(job.key)
+        keys = list(targets)
+        for start in range(0, len(keys), 500):
+            batch = keys[start:start + 500]
+            slots = ", ".join("?" for _ in batch)
+            for row in self.conn.execute(f"SELECT key, source, url FROM jobs WHERE key IN ({slots})", batch):
+                saved = target_url(row["url"], row["source"])
+                if saved and targets[row["key"]] != saved:
+                    conflicts.add(row["key"])
+        return conflicts
+
     def upsert_jobs(self, jobs: Iterable[Job], seen_at: datetime) -> int:
         """Insert new jobs and refresh known ones. Returns how many were new."""
+        jobs = list(jobs)
+        with self._write():
+            if self._posting_conflicts(jobs):
+                raise HirejutsuError("Cannot save conflicting posting IDs.")
+            return self._save_jobs(jobs, seen_at)
+
+    def save_fetched(self, jobs: list[Job], seen_at: datetime) -> tuple[list[Job], int, set[str]]:
+        """Keep the last copy of each job unless its ID points to two different postings."""
+        with self._write():
+            skipped = self._posting_conflicts(jobs)
+            unique = {job.key: job for job in jobs if job.key not in skipped}
+            return list(unique.values()), self._save_jobs(unique.values(), seen_at), skipped
+
+    def _save_jobs(self, jobs: Iterable[Job], seen_at: datetime) -> int:
         seen = _to_text(seen_at)
         added = 0
-        with self._write():
-            for job in jobs:
-                values = self._job_values(job)
-                cursor = self.conn.execute(
-                    f"UPDATE jobs SET {', '.join(f'{name} = ?' for name in values)}, last_seen = ? WHERE key = ?",
-                    [*values.values(), seen, job.key],
+        for job in jobs:
+            values = self._job_values(job)
+            cursor = self.conn.execute(
+                f"UPDATE jobs SET {', '.join(f'{name} = ?' for name in values)}, last_seen = ? WHERE key = ?",
+                [*values.values(), seen, job.key],
+            )
+            if not cursor.rowcount:
+                self.conn.execute(
+                    f"INSERT INTO jobs (key, {', '.join(values)}, first_seen, last_seen) "
+                    f"VALUES (?, {', '.join('?' for _ in values)}, ?, ?)",
+                    [job.key, *values.values(), seen, seen],
                 )
-                if not cursor.rowcount:
-                    self.conn.execute(
-                        f"INSERT INTO jobs (key, {', '.join(values)}, first_seen, last_seen) "
-                        f"VALUES (?, {', '.join('?' for _ in values)}, ?, ?)",
-                        [job.key, *values.values(), seen, seen],
-                    )
-                    added += 1
-                if job.detail_revision and job.description:
-                    self.conn.execute(
-                        "INSERT OR REPLACE INTO job_details (job_id, listing_revision, checked_at) "
-                        "SELECT id, ?, ? FROM jobs WHERE key = ?", (job.detail_revision, seen, job.key),
-                    )
+                added += 1
+            if job.detail_revision and job.description:
+                self.conn.execute(
+                    "INSERT OR REPLACE INTO job_details (job_id, listing_revision, checked_at) "
+                    "SELECT id, ?, ? FROM jobs WHERE key = ?", (job.detail_revision, seen, job.key),
+                )
         return added
 
     def recent_details(self, source: str, since: datetime) -> dict[str, tuple[Job, str]]:
@@ -349,22 +379,27 @@ class Store:
         )
         return {row["key"]: (self._row_to_job(row), row["listing_revision"]) for row in rows}
 
-    def record_listings(self, source: str, listings: dict[str, set[str]], seen_at: datetime) -> list[Job]:
+    def record_listings(
+        self, source: str, listings: dict[str, set[str]], seen_at: datetime, *, skipped: set[str] | None = None
+    ) -> list[Job]:
         """Refresh the jobs a source still lists and close the ones taken down. Returns the jobs closed now."""
         with self._write():
-            return self._update_listings(source, listings, seen_at)
+            return self._update_listings(source, listings, seen_at, skipped or set())
 
-    def _update_listings(self, source: str, listings: dict[str, set[str]], seen_at: datetime) -> list[Job]:
+    def _update_listings(
+        self, source: str, listings: dict[str, set[str]], seen_at: datetime, skipped: set[str]
+    ) -> list[Job]:
         # listings has the keys of every job on the boards that loaded, by company name. Jobs of other
         # companies are left alone, as their board may have failed.
         seen = _to_text(seen_at)
-        listed = set().union(*listings.values())
+        listed = set().union(*listings.values()) - skipped
         rows = self.conn.execute(
             "SELECT id, key, company, status, closed_at FROM jobs WHERE source = ?", (source,)
         ).fetchall()
         gone = [
             row for row in rows
-            if not row["closed_at"] and row["company"] in listings and row["key"] not in listings[row["company"]]
+            if row["key"] not in skipped and not row["closed_at"]
+            and row["company"] in listings and row["key"] not in listings[row["company"]]
         ]
         back = [row for row in rows if row["closed_at"] and row["key"] in listed]
         notes = [(row, "Posting closed") for row in gone] + [(row, "Posting reopened") for row in back]
@@ -776,6 +811,12 @@ class Store:
             )
             if not cursor.rowcount:
                 raise HirejutsuError(f"Application {job_id} is not running")
+            # Keep the answer locked against edits until its handoff is visible.
+            pending = result.get("questions", []) if result.get("reason") == "required_fields" else []
+            self.conn.execute("""
+                UPDATE writing_drafts SET approved = 0
+                WHERE job_id = ? AND approved = 1 AND field NOT IN (SELECT value FROM json_each(?))
+            """, (job_id, json.dumps([item["id"] for item in pending if "id" in item])))
 
     def release_application(self, job_id: int) -> None:
         """Release the browser slot once the runner closes, preserving any result it reported."""
