@@ -1,5 +1,7 @@
 # Hirejutsu merge requests
 
+[Open the 25-step PR checklist](PR_CHECKLIST.md) for the merge order and creation links in one table.
+
 GitHub calls these pull requests. Each branch includes the earlier changes. Choose **one** route to avoid duplicate reviews.
 
 - **One combined PR** is the quickest route if the earlier branches are still open. [Review the full diff](https://github.com/Jay-Parmar/hirejutsu/compare/main...feature/review-workflow) or [create the combined PR][create-all]. Start with the combined Windows checks and use the sections below for focused review.
