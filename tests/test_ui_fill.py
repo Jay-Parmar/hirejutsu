@@ -7,14 +7,17 @@ import sys
 import threading
 import time
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 import pytest
 from docx import Document
 from fakes import FakePage
 
-from hirejutsu import browser
+from hirejutsu import browser, tailor
+from hirejutsu.applicant import load_applicant
+from hirejutsu.bank import Bank
+from hirejutsu.config import load_config
 from hirejutsu.errors import HirejutsuError
 from hirejutsu.forms import Field, WindowClosed
 from hirejutsu.models import Job
@@ -171,11 +174,17 @@ def write_docx(path: Path, text: str) -> None:
     document.save(path)
 
 
-def test_what_tailor_wrote_for_the_company_is_uploaded(client, windows, home):
-    folder = home / "tailored"
-    folder.mkdir()
-    write_docx(folder / "Asha_Rao_Resume_Acme_2026-11-12.docx", "Asha Rao\nPlatform Engineer")
-    write_docx(folder / "Asha_Rao_Cover_Note_Acme_2026-11-12.docx", "Dear Hiring Manager,")
+def tailor_files(home, job_id):
+    config = load_config(home)
+    with Store(config.db_path) as store:
+        job = store.get_job(job_id)
+    resume = tailor.resume_for(job, Bank(), load_applicant(config), 52)
+    return tailor.save(resume, tailor.cover_note(resume, 5), config, date(2026, 11, 12))
+
+
+def test_what_tailor_wrote_for_the_posting_is_uploaded(client, windows, home):
+    tailor_files(home, 1)
+    tailor_files(home, 2)
     windows.page = Form([Field(1, ("resume",), "Resume/CV", "file"),
                          Field(2, ("cover_letter",), "Cover Letter", "file")])
     client.post("/api/jobs/1/fill")
@@ -222,10 +231,7 @@ def test_a_workday_job_is_filled_step_by_step(client, windows, home):
 
 
 def test_workday_leaves_the_cover_letter_for_you(client, windows, home):
-    folder = home / "tailored"
-    folder.mkdir()
-    write_docx(folder / "Asha_Rao_Resume_Acme_2026-11-12.docx", "Asha Rao")
-    write_docx(folder / "Asha_Rao_Cover_Note_Acme_2026-11-12.docx", "Dear Hiring Manager,")
+    tailor_files(home, 2)
     windows.page = FakePage(steps=["current step 3 of 3 Review"])
     client.post("/api/jobs/2/fill")
     assert finish(client)["lines"][2] == (

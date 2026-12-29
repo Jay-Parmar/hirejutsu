@@ -5,8 +5,8 @@ small page object, so it runs the same against the browser (see browser.py) and 
 in the tests.
 """
 
+import json
 import re
-from datetime import date
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
@@ -15,7 +15,7 @@ from .companies import GREENHOUSE_HOSTS, companies_for, segment_after
 from .config import Config
 from .forms import ANSWERABLE, PAUSE, UPLOADS, Field, Report, Want, answer_key, fill_values, find, settle, words
 from .models import Job
-from .tailor import FOLDER, file_name
+from .tailor import FOLDER, binding_path
 from .workday import job_page
 
 NAMES = {"greenhouse": "Greenhouse", "lever": "Lever", "ashby": "Ashby", "workday": "Workday"}
@@ -89,23 +89,26 @@ def saved_link(config: Config, job: Job) -> str:
     return f"https://job-boards.greenhouse.io/{board}/jobs/{job.external_id}" if board else job.url
 
 
-def tailored(config: Config, details: Applicant, company: str) -> tuple[Path | None, Path | None]:
-    """The newest resume hirejutsu tailor wrote for a company and the cover note written with it, or None."""
-    # Tailor names them like Asha_Rao_Resume_Acme_2026-11-12_2, with a number for a second run on a day.
-    today = date.today()
-    resume = file_name(details, "Resume", company, today).removesuffix(today.isoformat())
-    note = file_name(details, "Cover_Note", company, today).removesuffix(today.isoformat())
-    written = re.compile(re.escape(resume) + r"(\d{4}-\d{2}-\d{2})(?:_(\d+))?")
-    found = {}
-    for path in (config.home / FOLDER).glob("*.docx"):
-        parts = written.fullmatch(path.stem)
-        if parts:
-            found[(parts[1], int(parts[2] or 1))] = path
-    if not found:
+def tailored_for(config: Config, job: Job) -> tuple[Path | None, Path | None]:
+    """The documents tailored for this saved posting, if its binding and files still match."""
+    if job.id is None:
         return None, None
-    newest = found[max(found)]
-    letter = newest.with_name(note + newest.stem[len(resume):] + ".docx")
-    return newest, letter if letter.exists() else None
+    try:
+        binding = json.loads(binding_path(config, job.id).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None, None
+    if not isinstance(binding, dict) or (binding.get("key"), binding.get("url")) != (job.key, job.url):
+        return None, None
+    folder = config.home / FOLDER
+    resume = bound_file(folder, binding.get("resume"))
+    return (resume, bound_file(folder, binding.get("note"))) if resume else (None, None)
+
+
+def bound_file(folder: Path, name: object) -> Path | None:
+    if not isinstance(name, str) or Path(name).name != name:
+        return None
+    path = folder / name
+    return path if path.suffix.lower() == ".docx" and not path.is_symlink() and path.is_file() else None
 
 
 def wait_for_form(page) -> None:
