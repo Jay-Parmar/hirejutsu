@@ -297,3 +297,22 @@ def test_status_requires_a_stage_to_continue_after_an_id(home, capsys):
     assert run(home, capsys, "status", "--after", "4") == (
         1, {"job_id": None, "status": "blocked", "reason": "stage_required"},
     )
+
+
+@pytest.mark.parametrize("args", [
+    ("prepare", "0"), ("fill", str(2**63)), ("status", str(2**63)), ("status", "abc"),
+    ("status", "--stage", "prepared", "--after", str(2**63)),
+    ("questions", "--after", str(2**63)), ("questions", "--after", "-1"),
+])
+def test_invalid_application_ids_are_usage_errors(tmp_path, capsys, args):
+    with pytest.raises(SystemExit) as error:
+        main(["--home", str(tmp_path), "applications", *args])
+    assert error.value.code == 2
+    assert "job ID" in capsys.readouterr().err
+
+
+def test_application_cursor_bounds(home, capsys):
+    assert run(home, capsys, "prepare", "1")[0] == 0
+    args = ("status", "--stage", "prepared", "--after")
+    assert run(home, capsys, *args, "0")[1]["job_ids"] == [1]
+    assert run(home, capsys, *args, str(2**63 - 1))[1] == {"job_ids": [], "next_after": None}

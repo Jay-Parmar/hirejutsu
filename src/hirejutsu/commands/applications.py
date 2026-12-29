@@ -2,6 +2,7 @@
 
 import json
 import sys
+from argparse import ArgumentTypeError
 from collections import Counter
 from datetime import datetime
 from itertools import islice
@@ -12,7 +13,22 @@ from .. import applications
 from ..errors import HirejutsuError
 
 ATTENTION_LIMIT = 10
+MAX_JOB_ID = 2**63 - 1
 STAGES = ("prepared", "filling", "needs_input", "needs_user", "blocked", "ready_for_review")
+
+
+def parse_job_id(value: str, minimum: int = 1) -> int:
+    try:
+        number = int(value)
+    except ValueError:
+        raise ArgumentTypeError("expected an integer job ID") from None
+    if not minimum <= number <= MAX_JOB_ID:
+        raise ArgumentTypeError(f"expected a job ID between {minimum} and {MAX_JOB_ID}")
+    return number
+
+
+def parse_cursor(value: str) -> int:
+    return parse_job_id(value, minimum=0)
 
 
 def register(sub) -> None:
@@ -20,20 +36,20 @@ def register(sub) -> None:
     commands = parser.add_subparsers(dest="operation", required=True)
     prepare = commands.add_parser("prepare", help="prepare the documents for a saved job")
     selection = prepare.add_mutually_exclusive_group(required=True)
-    selection.add_argument("job_id", type=int, nargs="?", metavar="JOB_ID")
+    selection.add_argument("job_id", type=parse_job_id, nargs="?", metavar="JOB_ID")
     selection.add_argument("--today", action="store_true", help="prepare today's open, unreviewed picks")
     prepare.set_defaults(func=prepare_job)
     fill = commands.add_parser("fill", help="fill a prepared application and open it for review")
-    fill.add_argument("job_id", type=int, metavar="JOB_ID")
+    fill.add_argument("job_id", type=parse_job_id, metavar="JOB_ID")
     fill.set_defaults(func=fill_job)
     status = commands.add_parser("status", help="show the queue summary or one application's result")
     selection = status.add_mutually_exclusive_group()
-    selection.add_argument("job_id", type=int, nargs="?", metavar="JOB_ID")
+    selection.add_argument("job_id", type=parse_job_id, nargs="?", metavar="JOB_ID")
     selection.add_argument("--stage", choices=STAGES, help="list active job IDs at this stage")
-    status.add_argument("--after", type=int, metavar="JOB_ID", help="continue a stage after this job ID")
+    status.add_argument("--after", type=parse_cursor, metavar="JOB_ID", help="continue a stage after this job ID")
     status.set_defaults(func=show_status)
     questions = commands.add_parser("questions", help="list unanswered fields for open applications")
-    questions.add_argument("--after", type=int, default=0, metavar="JOB_ID", help="continue after this job ID")
+    questions.add_argument("--after", type=parse_cursor, default=0, metavar="JOB_ID", help="continue after this job ID")
     questions.set_defaults(func=show_questions)
 
 
