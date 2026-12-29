@@ -77,3 +77,15 @@ runner whose OS lock disappeared. Reading the inbox leaves saved results intact.
 or filling again releases abandoned claims and preserves published answers for unchanged plans.
 The runner checks the actual document bytes at fill time. Review and submit each application
 yourself in the browser.
+
+## Choose the next portal
+
+`hj agent coverage` summarizes the last 30 local days of actual picks. Use `--days 7` for
+the last seven days or choose any window from 1 through 365 days. Source counts use the saved job's
+source. Portal counts use its current application destination. Support means the verified
+runner recognizes the destination. Assisted Workday forms still count as manual.
+
+`manual_hosts` ranks up to eight hosts by pick count, with ties sorted alphabetically.
+Hidden or malformed hosts and the remaining picks count toward `other_manual`. The source
+breakdown also shows up to eight known sources. `outcomes` counts the latest saved form
+results matching the current destination. A successful handoff still requires the applicant to submit.
