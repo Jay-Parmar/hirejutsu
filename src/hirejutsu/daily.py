@@ -1,5 +1,6 @@
 """Choosing the day's picks."""
 
+import logging
 from collections import Counter
 from datetime import datetime, timedelta
 
@@ -11,6 +12,8 @@ from .models import Job, Match, Profile
 from .ranking import RANKING_DEFAULTS, SHORTLIST, rank
 from .sources.base import SEARCH_DEFAULTS
 from .store import Store
+
+log = logging.getLogger(__name__)
 
 STALE_AFTER_DAYS = 3
 
@@ -43,19 +46,54 @@ def pick_today(store: Store, config: Config, profile: Profile, now: datetime, cl
     ai_settings = ai.load_settings(config) if allow_ai else None
     jobs = candidates(store, now)
     earlier = store.picks(now.date())
-    if ai_settings and ai_settings["enabled"]:
+    enabled = ai_settings and ai_settings["enabled"]
+    margin = ai_settings["borderline_margin"] if enabled else None
+    if enabled and margin is None:
         # Room for the earlier picks, which are likely on the shortlist again.
         shortlist = rank(jobs, profile, {**settings, "top": ai_settings["candidates"] + len(earlier)}, now)
-        rescored = ai.rerank(shortlist, profile, ai_settings, store, client or ai.make_client(ai_settings))
-        matches = pick_more(lessons.rerank(network.rerank(rescored)), earlier, settings["top"], settings["per_company"])
+        shortlist = ai.rerank(shortlist, profile, ai_settings, store, client or ai.make_client(ai_settings))
     else:
-        # Any job ranked in full can move up when you know someone there.
-        shortlist = lessons.rerank(network.rerank(rank_all(jobs, profile, settings, now)))
-        matches = pick_more(shortlist, earlier, settings["top"], settings["per_company"])
+        shortlist = rank_all(jobs, profile, settings, now)
+    ranked = lessons.rerank(network.rerank(shortlist))
+    top, per_company = settings["top"], settings["per_company"]
+    if margin is None:
+        matches = pick_more(ranked, earlier, top, per_company)
+    else:
+        eligible = pick_more(ranked, earlier, len(ranked), per_company)
+        matches = eligible[:max(0, top)]
+        selected = borderline_ids(eligible, top, ai_settings)
+        before = {match.job.id for match in matches}
+        if selected:
+            # Blend the original scores so referral and learning adjustments still apply in full.
+            batch = [match for match in shortlist if match.job.id in selected]
+            scores = ai.rerank(batch, profile, ai_settings, store, client or ai.make_client(ai_settings))
+            updates = {match.job.id: match for match in scores}
+            combined = [updates.get(match.job.id, match) for match in shortlist]
+            ranked = lessons.rerank(network.rerank(combined))
+            matches = pick_more(ranked, earlier, top, per_company)
+        changed = len(before.difference(match.job.id for match in matches))
+        log.info("Borderline scoring selected %d of %d roles and changed %d of %d local picks",
+                 len(selected), len(eligible), changed, len(before))
     # Picks from job boards point you to the company's own site, where applications get read.
     matches = direct.point(matches, jobs, profile, settings, now, config)
     matches = fit.add_best_resume(matches, profile, config)
     return store.record_picks(now.date(), matches)
+
+
+def borderline_ids(eligible: list[Match], top: int, settings: dict) -> set[int]:
+    """Compare the closest scores only when another role could take the last slot."""
+    if not 0 < top < len(eligible) or not settings["weight"] or settings["candidates"] <= 0:
+        return set()
+    cutoff = eligible[top - 1].score
+
+    def distance(match: Match) -> float:
+        return round(abs(match.score - cutoff), 3)
+
+    margin = settings["borderline_margin"]
+    if distance(eligible[top]) > margin:
+        return set()
+    close = [match for match in eligible if distance(match) <= margin]
+    return {match.job.id for match in sorted(close, key=distance)[:settings["candidates"]]}
 
 
 def first_number(today: list[Match], added: list[Match]) -> int:

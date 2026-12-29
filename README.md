@@ -1240,6 +1240,12 @@ Ranking sends up to `candidates` matches (30 by default), with `batch_size` jobs
 The app trims extra whitespace inside the configured text limits. It reuses a score when the job,
 model, endpoint and scoring prompt still match. On a failed request, the local scores stand.
 
+To spend fewer tokens, set `borderline_margin: 0.05` under `ai`. If the last local pick scores
+0.60, only scores from 0.55 through 0.65 qualify, up to the closest `candidates` jobs. Ranking
+skips the model when no other eligible job is that close. Use 0 for exact ties or leave this
+setting blank for regular scoring. With `hj -v`, the log counts how many picks changed.
+`hj agent run` always ranks locally.
+
 For AI explanations and recruiter drafts, matching requests reuse the last generated reply per
 job and task for seven days. The local database stores the reply and a digest of the input.
 Replies can contain personal information. Expired entries are ignored and removed on the next
