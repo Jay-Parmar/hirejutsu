@@ -129,19 +129,22 @@ def from_resume(app, max_skills: int, link: str, chosen: Path | None) -> tuple[l
             return [], None
         resume = best_resume(app, profile, link)
         skills = (profile.skills[:max_skills] if resume == resume_path(app.config)
-                  else resume_skills(app, max_skills, resume))
+                  else resume_skills(app, max_skills, resume, auto_selected=True))
     if resume.suffix.lower() not in UPLOADS:
         app.console.print(f"Workday takes a PDF or DOCX resume, so {escape(resume.name)} is left for you to upload.")
     return skills, resume
 
 
-def resume_skills(app, most: int, resume: Path | None) -> list[str]:
-    """Use the selected attachment for skills without changing the configured default."""
+def resume_skills(app, most: int, resume: Path | None, *, auto_selected: bool = False) -> list[str]:
+    """Prefer the attachment. A shortened automatic variant can omit the skills section."""
     if not resume:
         return []
     config = Config({**app.config.data, "resume": str(resume)}, app.config.home)
     try:
-        return load_profile(config).skills[:most]
+        skills = load_profile(config).skills
+        if auto_selected and not skills and resume != resume_path(app.config):
+            skills = load_profile(app.config).skills
+        return skills[:most]
     except (HirejutsuError, OSError):
         return []
 

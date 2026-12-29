@@ -69,6 +69,23 @@ def test_explicit_resume_controls_both_upload_and_skills(home, monkeypatch, comm
     assert page.value(2) == "Python"
 
 
+@pytest.mark.parametrize("command", ["workday", "fill"])
+def test_an_explicit_resume_without_skills_does_not_borrow_default_skills(home, monkeypatch, command):
+    (home / "config.yaml").write_text("resume: default.txt\n")
+    (home / "default.txt").write_text("Django")
+    document = Document()
+    document.add_paragraph("Asha Rao")
+    document.save(home / "chosen.docx")
+    page = FakePage([
+        Field(1, ("file-upload-input-ref",), "Resume", "file"),
+        Field(2, ("skills",), "Skills", "prompt", options=("Django",)),
+    ], steps=["My Experience", "Review"])
+    monkeypatch.setattr(browser, "open_window", lambda *args, **kwargs: nullcontext(page))
+    assert main(["--home", str(home), command, URL, "--resume", "chosen.docx"]) == 0
+    assert page.value(1) == str(home / "chosen.docx")
+    assert not page.value(2)
+
+
 def test_do_not_choose_between_two_open_aliases(home):
     app = App(home)
     with app.store as store:

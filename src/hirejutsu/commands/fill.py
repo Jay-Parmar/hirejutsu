@@ -83,7 +83,7 @@ def fill(app, args) -> int:
     with browser.open_window(settings, form=system != "workday") as page:
         page.goto(link)
         if system == "workday":
-            skills = resume_skills(app, settings["max_skills"], resume)
+            skills = resume_skills(app, settings["max_skills"], resume, auto_selected=not args.resume)
             return fill_steps(app, page, details, skills, resume, args.dump, expected_link=link)
         return fill_page(app, page, system, details, resume, letter, args.dump)
 
