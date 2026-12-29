@@ -88,7 +88,8 @@ So far it has these screens:
   like, or keep it for later. The keys do the same: `j` and `k` move between the picks, `a`, `s`
   and `l` mark the selected one, `o` opens it and Enter shows it in full.
 - **Applications**: prepare today's picks and see which documents go with each job. Fill supported
-  Lever forms, review the questions left for you, and mark the job applied after you submit it.
+  Lever and hosted Greenhouse forms, review the questions left for you, and mark the job applied
+  after you submit it.
   The screen also shows jobs prepared from the `applications` command.
 - **Job**: one job in full, with its details and description, how it scored and which filters it
   passed, which of its skills your resume shows and which it doesn't, and its history and notes.
@@ -452,7 +453,7 @@ The settings go under `workday` in the config:
 | `profile_folder` | `browser` | the browser's own profile, a folder inside the data folder |
 | `max_skills` | 10 | most skills from your resume to add to a Workday form |
 
-### Application automation for Lever
+### Application automation
 
 `applications` gives an agent the fill workflow through compact JSON. Use the saved job ID from
 the `id` column, or prepare today's open picks together. These commands use the same optional
@@ -469,17 +470,19 @@ hj applications status 42
 - **Prepare** chooses the exact job's tailored documents, or the best uploadable version of your
   resume. This step stays local. Run `hj tailor 42` first to generate a resume and cover note from
   your bullet bank. Repeating preparation with the same inputs preserves the previous result.
-- **Fill** checks that the posting, profile, and documents still match the plan, then opens a Lever
-  form in the application browser. It fills recognized empty fields and prints the result while the
-  window stays open. Use `prepare` again if the plan changed. Only one runner fills at a time.
+- **Fill** checks that the posting, profile, and documents still match the plan, then opens the
+  Lever or hosted Greenhouse form in the application browser. It fills recognized empty fields and
+  prints the result while the window stays open. Use `prepare` again if the plan changed. Only one
+  runner fills at a time.
 - **Status** gives counts and up to ten IDs ready to fill or needing attention. For one job, it
   gives the selected filenames and latest result, including the labels of required fields that need
   input. `ready_for_review` means the form was filled. `running` tells you if the session is still
   open. If a job needs a custom answer, use the question label to draft it separately.
 
 The runner uses zero model calls. Review the form, make any corrections, and submit it yourself.
-Record the application with `hj applied 42` after submission. On other portals, use the existing
-`fill` command where supported. A forced exit is recovered when the next fill starts.
+Record the application with `hj applied 42` after submission. For Greenhouse forms embedded on an
+employer's site and other supported portals, use the existing `fill` command. A forced exit is
+recovered when the next fill starts.
 
 ## Fetching jobs
 
@@ -1143,7 +1146,7 @@ ai:
 | `init`, `config --edit`, `doctor` | create the data folder, edit the config, check the setup |
 | `resume`, `applicant` | show what was read from your resume, and your details for forms and emails |
 | `fill <link>`, `workday <link>` | fill a Greenhouse, Lever, Ashby or Workday application in a browser window, for you to check and submit |
-| `applications prepare`, `applications fill`, `applications status` | prepare and fill saved Lever jobs and report the result as JSON |
+| `applications prepare`, `applications fill`, `applications status` | prepare and fill Lever and hosted Greenhouse jobs with JSON results |
 | `tailor <id>`, `tailor --init` | write a resume and cover note for one job from your own bullets |
 | `sources`, `fetch`, `companies` | list sources, download jobs, manage company career pages |
 | `run`, `today`, `top` | pick today's jobs, show them again, rank without recording |

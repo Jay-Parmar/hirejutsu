@@ -166,3 +166,20 @@ def test_prepare_today_reports_only_open_unreviewed_picks(home, capsys, monkeypa
         "attention": [{"job_id": 3, "status": "blocked", "reason": "unsupported_portal"}],
     }
     assert run(home, capsys, "prepare", "--today")[1] == status
+
+
+def test_hosted_greenhouse_uses_the_same_plan_and_review_flow(home, capsys, monkeypatch):
+    job = Job("greenhouse", "12345", "Data Engineer", "Acme", "https://boards.greenhouse.io/acme/jobs/12345")
+    with Store(home / "hirejutsu.db") as store:
+        store.upsert_jobs([job], datetime.now(timezone.utc))
+
+    def review(settings, url, details, resume, letter, handoff):
+        assert url == "https://job-boards.greenhouse.io/acme/jobs/12345"
+        assert details.name == "Asha Rao"
+        assert resume.name == "resume.pdf"
+        handoff({"status": "ready_for_review", "reason": "form_filled", "filled": 4, "questions": []})
+
+    monkeypatch.setattr(applications.greenhouse_application, "run", review)
+    assert run(home, capsys, "prepare", "4")[1]["portal"] == "greenhouse"
+    assert run(home, capsys, "fill", "4")[1]["status"] == "ready_for_review"
+    assert run(home, capsys, "status", "4")[1]["status"] == "ready_for_review"

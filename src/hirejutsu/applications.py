@@ -9,7 +9,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Callable
 
-from . import lever_application
+from . import greenhouse_application, lever_application
 from .app import App
 from .applicant import Applicant, load_applicant
 from .errors import HirejutsuError
@@ -19,6 +19,8 @@ from .forms import UPLOADS
 from .models import Job
 from .resume import load_profile
 from .workday import load_settings
+
+PORTALS = {"lever": lever_application, "greenhouse": greenhouse_application}
 
 
 class ApplicationBlocked(Exception):
@@ -48,8 +50,10 @@ def eligible_job(app: App, job_id: int) -> Job:
 
 def target_for(link: str) -> tuple[str, str] | None:
     """The portal and exact application URL for a supported posting."""
-    url = lever_application.target(link)
-    return ("lever", url) if url else None
+    for name, portal in PORTALS.items():
+        if url := portal.target(link):
+            return name, url
+    return None
 
 
 def make_plan(app: App, job: Job) -> tuple[dict, Applicant]:
@@ -58,7 +62,8 @@ def make_plan(app: App, job: Job) -> tuple[dict, Applicant]:
         raise ApplicationBlocked("unsupported_portal")
     portal, url = destination
     details = load_applicant(app.config)
-    if not details.name or not details.email:
+    name = details.name if portal == "lever" else details.first_name and details.last_name
+    if not name or not details.email:
         raise ApplicationBlocked("applicant_needs_name_and_email")
     try:
         applicant_revision = revision(asdict(details))
@@ -166,6 +171,6 @@ def execute(app: App, job_id: int, handoff: Callable[[dict], None]) -> None:
                 except OSError:
                     publish({"status": "blocked", "reason": "attachment_unavailable"})
                     return
-                lever_application.run(settings, plan["url"], details, resume, letter, publish)
+                PORTALS[plan["portal"]].run(settings, plan["url"], details, resume, letter, publish)
         finally:
             app.store.release_application(job_id)
