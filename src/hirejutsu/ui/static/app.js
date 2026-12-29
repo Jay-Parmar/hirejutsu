@@ -4,7 +4,7 @@ import { get, post } from "./api.js";
 import { enso, icon } from "./icons.js";
 import { palette } from "./palette.js";
 import { ask, empty, fill, h, status, toast } from "./parts.js";
-import { route, start, stop } from "./router.js";
+import { hasEdits, route, start, stop } from "./router.js";
 import * as applications from "./screens/applications.js";
 import * as companies from "./screens/companies.js";
 import * as details from "./screens/details.js";
@@ -122,9 +122,10 @@ function showTask(task, ended) {
 // work without the app. A window that was only ever on its first screen closes by itself. A task runs inside
 // the app, so it stops with it.
 async function quit() {
-  const text = seen && seen.running
+  const warning = seen && seen.running
     ? `${seen.name} is still running. Quitting stops it before it ends.`
     : "The app stops until you open it again.";
+  const text = hasEdits() ? `Unsaved changes will be lost. ${warning}` : warning;
   const sure = await ask({ title: "Quit hirejutsu?", text, confirm: "Quit" });
   if (!sure) return;
   await post("/api/quit");

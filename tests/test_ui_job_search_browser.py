@@ -1,0 +1,60 @@
+"""Search and page through jobs that have never been marked."""
+
+from datetime import datetime, timezone
+
+from hirejutsu.models import Job
+from hirejutsu.store import Store
+from test_ui_browser import browser, client, expect, home, page, problems
+
+
+def test_jump_finds_new_jobs_and_the_tracked_view_stays_separate(page):
+    page.keyboard.press("Control+k")
+    page.keyboard.type("globex")
+    page.keyboard.press("Enter")
+    listing = page.locator(".job-results")
+    expect(listing).to_contain_text("Platform Engineer")
+    expect(listing).to_contain_text("new")
+    page.get_by_role("button", name="Tracked").click()
+    expect(page.locator(".empty h2")).to_have_text("No jobs match")
+    expect(page.get_by_label("Search")).to_have_value("globex")
+    page.get_by_role("button", name="All jobs").click()
+    expect(listing).to_contain_text("Platform Engineer")
+    page.get_by_label("Search").fill("#1")
+    expect(listing.locator("a")).to_have_count(1)
+    expect(listing).to_contain_text("Backend Engineer")
+    listing.get_by_role("link").click()
+    expect(page.locator("h1")).to_have_text("Backend Engineer")
+    page.get_by_role("link", name="Back").click()
+    expect(page.get_by_label("Search")).to_have_value("#1")
+    expect(listing).to_contain_text("Backend Engineer")
+
+
+def test_new_filter_and_paging_on_a_small_screen(page, home):
+    now = datetime.now(timezone.utc)
+    with Store(home / "hirejutsu.db") as store:
+        store.upsert_jobs([Job("lever", str(i), f"Designer {i}", "Acme", f"https://jobs.lever.co/acme/{i}")
+                           for i in range(50)], now)
+        store.set_status(2, "applied")
+        store.record_listings("greenhouse", {"Globex": set()}, now)
+    page.set_viewport_size({"width": 320, "height": 720})
+    page.get_by_role("link", name="Jobs", exact=True).click()
+    page.get_by_role("button", name="All jobs").click()
+    results = page.locator(".job-results li")
+    expect(results).to_have_count(50)
+    assert page.locator("main").evaluate("main => main.scrollWidth <= main.clientWidth")
+    page.get_by_role("button", name="Next").first.click()
+    expect(results).to_have_count(3)
+    expect(results.filter(has_text="Globex")).to_contain_text("Closed")
+    page.get_by_label("Status").select_option("new")
+    expect(results).to_have_count(50)
+    expect(page.locator(".job-pager").first).to_contain_text("Page 1 of 2")
+    assert "page=" not in page.url
+    page.get_by_role("button", name="Tracked").click()
+    expect(page.get_by_label("Status")).to_have_value("")
+    expect(page.locator("tbody")).to_contain_text("Globex")
+
+
+def test_sidebar_fits_laptop_heights(page):
+    for height in (720, 768, 840, 900, 920):
+        page.set_viewport_size({"width": 1280, "height": height})
+        assert page.locator("#nav").evaluate("nav => nav.scrollHeight <= nav.clientHeight"), height

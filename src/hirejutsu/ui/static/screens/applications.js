@@ -31,7 +31,7 @@ const FILTERS = [
 export async function show(root, { query }) {
   const { items } = await get(PATH);
   const search = h("input", { type: "search", "aria-label": "Search applications",
-    placeholder: "Job, company or portal", value: query.get("q") || "" });
+    placeholder: "Job, company, portal or #ID", value: query.get("q") || "" });
   const stage = FILTERS.find(([key]) => key === query.get("stage"))?.[0] || "all";
   const screen = { items, stage, search, task: null, pending: false, request: 0,
     bulk: h("div"), progress: h("div"), list: h("div", { class: "applications" }) };
@@ -92,8 +92,9 @@ async function prepareToday() {
 function render(screen) {
   const { items, task, search, stage } = screen;
   const term = search.value.trim().toLowerCase();
-  const matches = items.filter((item) => [item.company, item.title, item.portal]
-    .some((text) => text.toLowerCase().includes(term)));
+  const byId = /^#\d+$/.test(term);
+  const matches = items.filter((item) => byId ? item.id === Number(term.slice(1))
+    : [item.company, item.title, item.portal].some((text) => text.toLowerCase().includes(term)));
   let visible = matches;
   for (const { key, states, count, control } of screen.filters) {
     const group = states ? matches.filter((item) => states.includes(item.status)) : matches;
@@ -102,17 +103,18 @@ function render(screen) {
     if (key === stage) visible = group;
   }
   const prepare = !term && visible.some((item) => item.status === "unprepared");
-  fill(screen.bulk, prepare && action(screen, "Prepare today's picks", prepareToday, { kind: "primary", icon: "fill" }));
+  const clear = () => {
+    search.value = "";
+    filter(screen, "all");
+    search.focus();
+  };
+  fill(screen.bulk, byId && visible.length > 0 && button("Show all applications", clear),
+    prepare && action(screen, "Prepare today's picks", prepareToday, { kind: "primary", icon: "fill" }));
   fill(screen.progress, task?.running && task.name === "Fill application" && progress(task));
   if (visible.length) {
     fill(screen.list, visible.map((item) => application(screen, item)));
   } else if (term || stage !== "all") {
-    const clear = button("Clear filters", () => {
-      search.value = "";
-      filter(screen, "all");
-      search.focus();
-    });
-    fill(screen.list, empty("No applications match", clear));
+    fill(screen.list, empty("No applications match", button("Clear filters", clear)));
   } else {
     fill(screen.list, empty("No open applications", "New picks will appear here after a run."));
   }

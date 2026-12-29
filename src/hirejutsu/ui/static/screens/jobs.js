@@ -1,6 +1,7 @@
-// Jobs: the jobs you marked, by status and by a search, each leading to its Job screen.
+// Jobs you marked and a search across every saved posting.
 import { get } from "../api.js";
-import { badge, empty, fill, h, head, keys, table } from "../parts.js";
+import { icon } from "../icons.js";
+import { badge, button, empty, fill, h, head, keys, monogram, table } from "../parts.js";
 
 const COLUMNS = [
   ["ID", (job) => job.id, "number"],
@@ -12,43 +13,88 @@ const COLUMNS = [
   ["Note", (job) => job.note],
 ];
 
+function params(filter, page = 1) {
+  const values = new URLSearchParams(Object.entries(filter).filter(([, value]) => value));
+  if (page > 1) values.set("page", page);
+  return values.size ? `?${values}` : "";
+}
+
 export async function show(root, { query }) {
-  // What the status filter and the search box are set to. The address keeps both, so coming back from a
-  // job shows the same list.
-  const filter = { status: query.get("status") || "", q: query.get("q") || "" };
-  const first = await get(`/api/jobs?${new URLSearchParams(filter)}`);
+  const browse = query.get("scope") === "all";
+  const filter = { scope: browse ? "all" : "", status: query.get("status") || "", q: query.get("q") || "" };
+  const first = await get(`/api/jobs${params(filter, browse && Number(query.get("page")))}`);
   const all = h("option", { value: "" }, "All statuses");
   const status = h("select", { "aria-label": "Status" }, all, first.statuses.map((name) => h("option", {}, name)));
   status.value = filter.status;
-  const search = h("input", { type: "search", "aria-label": "Search", placeholder: "Search title, company or place" });
-  search.value = filter.q;
-  const count = h("span", {});
+  const search = h("input", { type: "search", "aria-label": "Search", value: filter.q, maxlength: 256,
+    placeholder: browse ? "Title, company, place or #ID" : "Title, company or place" });
+  const count = h("span", { "aria-live": "polite" });
   const list = h("div", {});
+  const scope = (label, value) => button(label, () => {
+    if (filter.scope === value) return;
+    const status = filter.status === "new" ? "" : filter.status;
+    location.hash = `#/jobs${params({ ...filter, scope: value, status })}`;
+  }, { pressed: filter.scope === value });
+  const tabs = h("div", { role: "group", "aria-label": "Job list" }, scope("Tracked", ""), scope("All jobs", "all"));
+  const tools = h("div", { class: "inbox-tools job-tools" }, tabs, status,
+    h("div", { class: "inbox-search" }, icon("search"), search));
   let asked = 0;
-  // Show the jobs for what the filter and the search box say now. Only the answer to the last thing asked
-  // counts, as answers to what was typed before can come later.
-  const refresh = async () => {
+  let timer;
+  const refresh = (event) => {
+    clearTimeout(timer);
     Object.assign(filter, { status: status.value, q: search.value.trim() });
-    const wanted = new URLSearchParams(Object.entries(filter).filter(([, value]) => value));
-    history.replaceState(null, "", wanted.size ? `#/jobs?${wanted}` : "#/jobs");
+    const wanted = params(filter);
+    history.replaceState(null, "", `#/jobs${wanted}`);
     const mine = ++asked;
-    const data = await get(`/api/jobs?${wanted}`);
-    if (mine === asked) showJobs(data.jobs, filter, count, list);
+    const load = async () => {
+      const data = await get(`/api/jobs${wanted}`);
+      if (mine === asked) showJobs(data, filter, count, list);
+    };
+    if (browse && event.type === "input") timer = setTimeout(load, 160);
+    else load();
   };
   status.addEventListener("change", refresh);
   search.addEventListener("input", refresh);
-  fill(root, head("Jobs", count), h("div", { class: "toolbar" }, status, search), list);
-  showJobs(first.jobs, filter, count, list);
-  return keys({ "/": () => search.focus() });
+  fill(root, head("Jobs", count), tools, list);
+  showJobs(first, filter, count, list);
+  const stop = keys({ "/": () => search.focus() });
+  return () => {
+    clearTimeout(timer);
+    stop();
+  };
 }
 
-function showJobs(jobs, filter, count, list) {
-  count.textContent = jobs.length === 1 ? "1 job" : `${jobs.length} jobs`;
-  if (jobs.length) {
+function showJobs({ jobs, total = jobs.length, page, page_size }, filter, count, list) {
+  count.textContent = total === 1 ? "1 job" : `${total.toLocaleString()} jobs`;
+  if (page > 1 && !jobs.length) {
+    fill(list, empty("No more jobs", h("a", { href: `#/jobs${params(filter)}` }, "Back to the first page")));
+  } else if (jobs.length && filter.scope) {
+    const pages = Math.ceil(total / page_size);
+    const go = (number) => { location.hash = `#/jobs${params(filter, number)}`; };
+    const pager = () => h("div", { class: "job-pager" },
+      button("Previous", () => go(page - 1), { disabled: page === 1 }),
+      h("span", {}, `Page ${page} of ${pages}`),
+      button("Next", () => go(page + 1), { disabled: page === pages }));
+    fill(list, pages > 1 && pager(), h("ul", { class: "job-results" }, jobs.map(result)),
+      pages > 1 && jobs.length > 8 && pager());
+  } else if (jobs.length) {
     fill(list, table(COLUMNS, jobs), h("p", { class: "keys" }, h("span", {}, h("kbd", {}, "/"), " search")));
   } else if (filter.status || filter.q) {
     fill(list, empty("No jobs match", "Try another status or search."));
+  } else if (filter.scope) {
+    fill(list, empty("No jobs yet", h("a", { href: "#/run" }, "Run a job search")));
   } else {
-    fill(list, empty("No jobs marked yet", "Jobs you apply to, skip or keep for later show here."));
+    fill(list, empty("No jobs marked yet", "Jobs you apply to, skip or keep for later show here.",
+      h("a", { href: "#/jobs?scope=all" }, "Browse all jobs")));
   }
+}
+
+function result(job) {
+  const details = [job.company, job.place, `#${job.id}`].filter(Boolean).join(" · ");
+  return h("li", {}, h("a", { href: `#/jobs/${job.id}` },
+    monogram(job.company),
+    h("span", { class: "job-summary" }, h("strong", {}, job.title), h("span", {}, details)),
+    h("span", { class: "job-state" }, job.closed && badge("Closed"), (!job.closed || job.status !== "new")
+      && badge(job.status), h("time", {}, job.since)),
+    icon("arrow")));
 }

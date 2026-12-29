@@ -86,7 +86,7 @@ So far it has these screens:
   jobs. Press `j` and `k` to move between picks, `o` to open the posting or Enter to see details.
   Press `a` to mark a job applied, `s` to skip it or `l` to save it for later.
 - **Applications** shows today's open picks and earlier jobs prepared with `applications`.
-  Filter by stage or press `/` to search by title, company or portal. Check the documents, then
+  Filter by stage or press `/` to search by title, company, portal or `#ID`. Check the documents, then
   fill a hosted Lever, Greenhouse or Ashby form. **Copy questions** copies the job ID, title,
   company and remaining questions as JSON for a separate drafting step. Review and submit the
   form in the browser before marking it applied.
@@ -100,7 +100,11 @@ So far it has these screens:
   application** fills its form in a browser window of its own, as `fill` does, and shows each step
   here and in the header until you close that window. A run from the app waits until then, as the
   app does one of these at a time.
-- **Jobs**: the jobs you marked, with a status filter and a search box.
+  **Prepare application** adds an open, supported job to Applications and shows the selected
+  documents. You can do this for a new or saved job even if it was never a daily pick.
+- **Jobs** opens on **Tracked**. Choose **All jobs** or use Ctrl+K to search every posting
+  by title, company, place or exact ID (for example, `#42`). Results are newest first in
+  pages of 50. Use **Back** on a job to return to the same filters and page.
 - **People**: what `referrals` and `outreach` draft for the day's picks. Under **Referrals**, who
   you know at each company, from `Connections.csv` and `people.yaml`, with a message asking each of
   them to refer you. Without `Connections.csv` it says how to get it from LinkedIn. Under

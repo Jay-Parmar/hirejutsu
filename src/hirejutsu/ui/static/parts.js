@@ -238,6 +238,59 @@ export function changes(element) {
   return changed;
 }
 
+// A refresh can finish after the user starts typing or a newer save reloads the file.
+export async function editForm({ protect, read, render, failed, save, invalid }) {
+  let pending = () => null;
+  let version = 0;
+  protect(() => Boolean(pending()));
+  const load = async (refreshing = false) => {
+    const request = ++version;
+    const stale = () => request !== version || (refreshing && pending());
+    let data;
+    try {
+      data = await read();
+    } catch (error) {
+      if (stale()) return;
+      pending = () => null;
+      failed(error);
+      return;
+    }
+    if (stale()) return;
+    const screen = render(data);
+    pending = screen.pending;
+    screen.form.addEventListener("submit", submit);
+  };
+  const submit = async (event) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    if (form.inert) return;
+    const body = pending();
+    if (!body) return toast("Nothing to save");
+    form.inert = true;
+    let answer;
+    try {
+      answer = await save(body);
+      if (!Object.keys(answer.errors || {}).length) {
+        await load();
+        toast("Saved");
+        return;
+      }
+    } finally {
+      form.inert = false;
+    }
+    if (form.isConnected) {
+      mistakes(form, answer.errors);
+      toast(invalid, { error: true });
+    }
+  };
+  const refresh = () => {
+    if (!pending()) load(true);
+  };
+  await load();
+  window.addEventListener("focus", refresh);
+  return () => window.removeEventListener("focus", refresh);
+}
+
 // Shows what the server found wrong with the boxes in an element next to each, by key, and moves to the first.
 // It gives true when something was wrong.
 export function mistakes(element, errors) {

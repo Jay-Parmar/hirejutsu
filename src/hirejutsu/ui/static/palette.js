@@ -15,7 +15,7 @@ export function palette(screens) {
 }
 
 function open(screens) {
-  const box = h("input", { type: "text", "aria-label": "Go to", autocomplete: "off", spellcheck: "false",
+  const box = h("input", { type: "text", "aria-label": "Go to", autocomplete: "off", spellcheck: "false", maxlength: 256,
     placeholder: "Go to a screen, or type a company or title to search the jobs" });
   const list = h("ul", { class: "choices", role: "listbox", "aria-label": "Where to go" });
   const find = h("div", { class: "find" }, icon("search"), box);
@@ -30,7 +30,7 @@ function open(screens) {
     const typed = box.value.trim();
     choices = screens.filter(([, name]) => name.toLowerCase().includes(typed.toLowerCase()))
       .map(([path, name, mark]) => ({ hash: `#${path}`, name, mark }));
-    if (typed) choices.push({ hash: `#/jobs?q=${encodeURIComponent(typed)}`, name: `Search jobs for "${typed}"`,
+    if (typed) choices.push({ hash: `#/jobs?scope=all&q=${encodeURIComponent(typed)}`, name: `Search jobs for "${typed}"`,
       mark: "search" });
     chosen = Math.max(0, Math.min(chosen, choices.length - 1));
     fill(list, choices.map((choice, index) => h(

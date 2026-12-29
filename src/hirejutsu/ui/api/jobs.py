@@ -1,7 +1,9 @@
-"""The Jobs and Job screens: the jobs you marked, one job in full, and what you do with it."""
+"""Search, track and inspect jobs."""
 
+import re
 from datetime import datetime
 
+from ... import applications
 from ...app import App
 from ...commands.fit import resume_line, title_line, years_line
 from ...commands.track import TRACKED, changed_at, local, note_reason, place, tracked_jobs
@@ -16,16 +18,40 @@ from ...resume import load_profile
 from ...store import STATUSES
 from ..routes import ApiError, NotFound, Request, route
 
+PAGE_SIZE = 50
+
 
 @route("GET", "/api/jobs")
 def tracked(request: Request) -> dict:
-    """The jobs you marked, latest change first, with the status and the words asked for."""
+    """List tracked jobs by default or search all postings by page."""
+    all_jobs = request.query.get("scope") == "all"
+    statuses = STATUSES if all_jobs else TRACKED
     status = request.query.get("status", "")
-    if status and status not in TRACKED:
-        raise ApiError(f"Unknown status '{status}'. Use one of: {', '.join(TRACKED)}")
-    words = request.query.get("q", "").lower().split()
+    if status and status not in statuses:
+        raise ApiError(f"Unknown status '{status}'. Use one of: {', '.join(statuses)}")
+    query = request.query.get("q", "")
+    if all_jobs:
+        return search(request, status, query)
+    words = query.lower().split()
     jobs = [job for job in tracked_jobs(request.app.store, [status] if status else None) if found(job, words)]
     return {"jobs": [row(job) for job in jobs], "statuses": list(TRACKED)}
+
+
+def search(request: Request, status: str, query: str) -> dict:
+    value = request.query.get("page", "1")
+    if not re.fullmatch(r"[0-9]{1,6}", value) or int(value) < 1:
+        raise ApiError("Page must be a number from 1 to 999999")
+    if len(query) > 256:
+        raise ApiError("Search for up to 256 characters")
+    page = int(value)
+    jobs, total = request.app.store.search_jobs(query, status, limit=PAGE_SIZE, offset=(page - 1) * PAGE_SIZE)
+    return {
+        "jobs": [{**row(job), "closed": job.closed_at is not None} for job in jobs],
+        "statuses": list(STATUSES),
+        "page": page,
+        "page_size": PAGE_SIZE,
+        "total": total,
+    }
 
 
 def found(job: Job, words: list[str]) -> bool:
@@ -57,6 +83,9 @@ def details(request: Request) -> dict:
         "company": job.company,
         "url": web_link(job.url),
         "status": job.status,
+        "closed": job.closed_at is not None,
+        "can_prepare": job.closed_at is None and job.status in ("new", "saved")
+                       and applications.target_for(job.url) is not None,
         "since": local(job.status_at),
         "facts": facts(job),
         "description": job.description,

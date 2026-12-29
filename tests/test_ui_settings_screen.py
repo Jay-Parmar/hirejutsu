@@ -183,6 +183,81 @@ def test_what_you_typed_stays_when_you_come_back(page, home):
     expect(page.get_by_label("Picks a day")).to_have_value("15")
 
 
+def test_cancel_keeps_the_form_and_discard_leaves_the_file_alone(page, home):
+    picks = page.get_by_label("Picks a day")
+    picks.fill("14")
+    jobs = page.get_by_role("link", name="Jobs", exact=True)
+    jobs.click()
+    dialog = page.get_by_role("dialog", name="Discard unsaved changes?")
+    dialog.get_by_role("button", name="Cancel").click()
+    expect(page).to_have_url(re.compile(r"#/settings$"))
+    expect(picks).to_have_value("14")
+    expect(page.locator('#nav a[aria-current="page"]')).to_have_text("Settings")
+    jobs.click()
+    dialog.get_by_role("button", name="Discard changes").click()
+    expect(page.locator("h1")).to_have_text("Jobs")
+    assert saved(home) == CONFIG
+
+
+def test_back_can_be_cancelled_and_saved_changes_need_no_warning(page, home):
+    page.get_by_label("Prefer remote jobs").check()
+    page.go_back()
+    expect(page.get_by_role("dialog", name="Discard unsaved changes?")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(page).to_have_url(re.compile(r"#/settings$"))
+    expect(page.get_by_label("Prefer remote jobs")).to_be_checked()
+    page.get_by_role("button", name="Save").click()
+    expect(page.locator(".toast span")).to_have_text("Saved")
+    page.go_back()
+    expect(page.locator("h1")).to_have_text("Today")
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    assert "prefer_remote: true" in saved(home)
+
+
+def test_quit_warns_about_edits_and_reverting_clears_the_warning(page):
+    titles = page.get_by_label("Target titles")
+    titles.fill("Data Engineer")
+    page.get_by_role("button", name="Quit").click()
+    dialog = page.get_by_role("dialog", name="Quit hirejutsu?")
+    expect(dialog).to_contain_text("Unsaved changes will be lost.")
+    dialog.get_by_role("button", name="Cancel").click()
+    expect(titles).to_have_value("Data Engineer")
+    titles.fill("Backend Engineer")
+    page.get_by_role("link", name="People").click()
+    expect(page.locator("h1")).to_have_text("People")
+    expect(page.get_by_role("dialog")).to_have_count(0)
+
+
+def test_refresh_does_not_replace_a_change_made_while_it_was_loading(page):
+    def delayed(route):
+        response = route.fetch()
+        page.get_by_label("Picks a day").fill("21")
+        route.fulfill(response=response)
+
+    page.route("**/api/settings", delayed, times=1)
+    with page.expect_response("**/api/settings"):
+        page.evaluate("window.dispatchEvent(new Event('focus'))")
+    page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+    expect(page.get_by_label("Picks a day")).to_have_value("21")
+
+
+def test_save_locks_the_form_until_the_new_values_arrive(page):
+    requests = []
+
+    def during_save(route):
+        requests.append(route.request.method)
+        assert page.locator("main form").evaluate("form => form.inert")
+        route.continue_()
+
+    page.route("**/api/settings", during_save)
+    page.get_by_label("Picks a day").fill("13")
+    page.get_by_role("button", name="Save").click()
+    expect(page.locator(".toast span")).to_have_text("Saved")
+    assert requests == ["POST", "GET"]
+    assert not page.locator("main form").evaluate("form => form.inert")
+    expect(page.get_by_label("Picks a day")).to_have_value("13")
+
+
 def test_a_config_that_can_not_be_read_can_be_opened_to_mend_it(page, home, monkeypatch, problems):
     opened = queue.Queue()
     monkeypatch.setattr(settings, "edit_file", opened.put)

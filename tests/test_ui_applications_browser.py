@@ -121,3 +121,44 @@ def test_only_hosted_ashby_postings_with_a_job_id_can_be_prepared(page, home):
     expect(cards).to_contain_text("Security Engineer")
     cards.get_by_role("button", name="Prepare", exact=True).click()
     expect(cards.get_by_role("button", name="Fill application")).to_be_enabled()
+
+
+def test_prepare_a_job_outside_today_and_find_the_exact_plan(page, client, home):
+    with Store(home / "hirejutsu.db") as store:
+        store.upsert_jobs([Job("lever", str(i), f"Designer {i}", "Acme", f"https://jobs.lever.co/acme/{i}")
+                           for i in range(7)], datetime.now(timezone.utc))
+    client.post("/api/applications/10/prepare")
+    page.keyboard.press("Control+k")
+    page.keyboard.type("backend")
+    page.keyboard.press("Enter")
+    page.get_by_role("link", name=re.compile("Backend Engineer")).click()
+    page.get_by_role("button", name="Prepare application").click()
+    expect(page.get_by_role("searchbox", name="Search applications")).to_have_value("#1")
+    cards = page.locator(".applications .card")
+    expect(cards).to_have_count(1)
+    expect(cards).to_contain_text("Backend Engineer")
+    expect(cards).to_contain_text("resume.pdf")
+    expect(cards.get_by_role("button", name="Fill application")).to_be_enabled()
+    page.get_by_role("button", name="Show all applications").click()
+    expect(cards).to_have_count(2)
+    with Store(home / "hirejutsu.db") as store:
+        assert store.get_job(1).status == "new"
+        assert store.application(1)["result"]["status"] == "prepared"
+
+
+def test_only_open_supported_unreviewed_jobs_offer_preparation(page, home, client):
+    with Store(home / "hirejutsu.db") as store:
+        store.record_listings("lever", {"Acme": {"lever:frontend"}}, datetime.now(timezone.utc))
+    assert not client.get("/api/jobs/1")["can_prepare"]
+    assert not client.get("/api/jobs/3")["can_prepare"]
+    page.goto(page.url.split("#")[0] + "#/jobs/1")
+    expect(page.locator(".head")).to_contain_text("Closed")
+    expect(page.get_by_role("button", name="Fill application")).to_have_count(0)
+    prepare = page.get_by_role("button", name="Prepare application")
+    expect(prepare).to_have_count(0)
+    page.goto(page.url.split("#")[0] + "#/jobs/2")
+    expect(prepare).to_be_enabled()
+    page.get_by_label("Status").select_option("applied")
+    page.get_by_role("button", name="Set status").click()
+    expect(page.locator(".head .badge")).to_have_text("applied")
+    expect(prepare).to_have_count(0)
