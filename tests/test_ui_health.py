@@ -1,10 +1,14 @@
 """What the Health screen gets: the checks doctor makes, and a test message to the notify channels."""
 
+import time
+from datetime import datetime, timedelta, timezone
+
 import pytest
 
 from hirejutsu import http, schedule, sources
 from hirejutsu.models import Job
 from hirejutsu.sources import Source
+from hirejutsu.store import Store
 from hirejutsu.ui import api
 from uiclient import AppClient
 
@@ -52,6 +56,42 @@ def test_health_has_every_check_doctor_makes(client):
     assert found["schedule"] == {
         "status": "warn", "part": "schedule", "detail": "not scheduled, run 'hirejutsu schedule install'",
     }
+
+
+def test_health_distinguishes_empty_partial_and_failed_fetches(client, home):
+    now = datetime.now(timezone.utc)
+    yesterday = now - timedelta(days=1)
+    with Store(home / "hirejutsu.db") as store:
+        store.upsert_jobs([Job("demo", "1", "Developer", "Acme", "https://x/1",
+                               description="Python", detail_revision="v1")], yesterday)
+        store.log_fetch("demo", yesterday, 1, 8, 1)
+        store.log_fetch("demo", now - timedelta(minutes=2), 1, 2, 0, warning="partial")
+        partial, = client.get("/api/health")["sources"]
+        assert partial == {"source": "demo", "status": "partial", "found": 2, "change": None,
+                           "last_complete": yesterday.astimezone().strftime("%d %b %Y %H:%M"), "oldest_hours": 24}
+        store.log_fetch("demo", now - timedelta(minutes=1), 1, 0, 0, "offline")
+        failed, = client.get("/api/health")["sources"]
+        assert failed["status"] == "failed" and failed["found"] is None
+        assert failed["last_complete"] == partial["last_complete"]
+        store.log_fetch("demo", now, 1, 0, 0)
+    empty, = client.get("/api/health")["sources"]
+    assert (empty["status"], empty["found"], empty["change"]) == ("empty", 0, -8)
+
+
+def test_retry_saves_jobs_without_picking_or_sending(client, home, posts):
+    with Store(home / "hirejutsu.db") as store:
+        store.log_fetch("demo", datetime.now(timezone.utc), 1, 0, 0, "offline")
+        task = client.post("/api/health/retry")["task"]
+        deadline = time.monotonic() + 10
+        while task["running"]:
+            assert time.monotonic() < deadline
+            time.sleep(0.02)
+            task = client.get("/api/task")["task"]
+        assert not task["error"]
+        assert len(store.find_jobs()) == 1
+        assert store.pick_count() == 0
+        assert not store.failed_sources()
+    assert posts == []
 
 
 @pytest.fixture

@@ -127,6 +127,19 @@ def test_check_again_shows_what_changed(page, home):
     expect(row(page, "last fetch").locator("a")).to_have_count(0)
 
 
+def test_retry_only_appears_for_a_failed_source(page, home):
+    with Store(home / "hirejutsu.db") as store:
+        store.log_fetch("demo", datetime.now(timezone.utc), 1.0, 0, 0, "offline")
+    page.get_by_role("button", name="Check again").click()
+    history = card(page, "Source history")
+    expect(history.locator(".badge")).to_have_text("failed")
+    retry = page.get_by_role("button", name="Retry failed sources")
+    retry.click()
+    expect(history.locator(".badge")).to_have_text("ok")
+    expect(retry).to_have_count(0)
+    expect(row(page, "last fetch").locator(".badge")).to_have_text("ok")
+
+
 @pytest.fixture
 def posts(home, monkeypatch):
     """Discord turned on, and what the HTTP client would post to it, kept instead of sent."""
