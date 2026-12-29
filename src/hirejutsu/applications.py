@@ -144,7 +144,7 @@ def runner_lock(home: Path):
         yield
 
 
-def execute(app: App, job_id: int, handoff: Callable[[dict], None]) -> None:
+def execute(app: App, job_id: int, handoff: Callable[[dict], None], *, dump_folder: Path | None = None) -> None:
     """Fill a prepared posting and publish its result while the window is open."""
     with runner_lock(app.home):
         app.store.recover_applications()
@@ -170,6 +170,8 @@ def execute(app: App, job_id: int, handoff: Callable[[dict], None]) -> None:
                     if plan != current:
                         raise ApplicationBlocked("plan_changed")
                     settings = load_settings(app.config)
+                    if dump_folder:
+                        settings["dump_folder"] = dump_folder
                     folder = Path(staged.enter_context(TemporaryDirectory(
                         prefix="hirejutsu-application-", ignore_cleanup_errors=True,
                     )))

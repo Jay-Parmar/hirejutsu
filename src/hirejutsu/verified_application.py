@@ -10,7 +10,7 @@ from . import browser
 from .applicant import Applicant
 from .errors import HirejutsuError
 from .fill import ANYTHING_ELSE, COVER_LETTER, RESUME, contact, fill_form
-from .forms import PAUSE, Field, WindowClosed, best_option, fillable, place_option, settle, words
+from .forms import PAUSE, Field, WindowClosed, best_option, dump_fields, fillable, place_option, settle, words
 from .resume import read_text
 
 
@@ -336,6 +336,8 @@ def run(settings: dict, expected: str | None, details: Applicant, resume: Path, 
             page = page_type(window, expected)
             page.goto(expected)
             outcome = fill_for_review(page, details, resume, letter, form_wait)
+            if settings.get("dump_folder") and outcome["status"] in ("ready_for_review", "needs_input"):
+                dump_fields(page, page.system, "form", expected, settings["dump_folder"])
         except WindowClosed:
             outcome = result("needs_user", "window_closed_before_review")
         except Handoff as exc:

@@ -1,14 +1,17 @@
 """fill command: your details in a Greenhouse, Lever, Ashby or Workday application form, in a browser window."""
 
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from urllib.parse import urlparse
 
 from rich.markup import escape
 
-from .. import browser
+from .. import applications, browser
 from ..applicant import Applicant, applicant_path, load_applicant
 from ..errors import HirejutsuError
-from ..fill import NAMES, OutdatedDocuments, fill_form, form_page, posting, saved_link, tailored_for, wait_for_form
+from ..fill import (
+    NAMES, OutdatedDocuments, assisted, fill_form, form_page, posting, saved_link, tailored_for, wait_for_form,
+)
 from ..fit import fits, resume_texts
 from ..forms import UPLOADS, WindowClosed, dump_fields
 from ..models import Job
@@ -51,7 +54,18 @@ def fill(app, args) -> int:
             "For a Workday site at a company's own address, use 'hirejutsu workday <link>'."
         )
     system = found[0]
-    resume, letter = choose_files(app, args, job or saved_job(app, link, found), details)
+    job = job or saved_job(app, link, found)
+    target = applications.target_for(link)
+    try:
+        if job:
+            applications.eligible_job(app, job.id)
+        if target:
+            return fill_hosted(app, args, job, details, settings, target)
+        if not assisted(link, found):
+            raise HirejutsuError("Cannot verify this posting. Open its employer page to check the link.")
+    except applications.ApplicationBlocked as exc:
+        raise HirejutsuError(f"Cannot fill this application: {exc.reason.replace('_', ' ')}.") from exc
+    resume, letter = choose_files(app, args, job, details)
     if system == "workday" and letter:
         app.console.print(f"hirejutsu uploads no cover letter on Workday, so {escape(letter.name)} is left for you.")
     link = form_page(link, system)
@@ -61,6 +75,50 @@ def fill(app, args) -> int:
         if system == "workday":
             return fill_steps(app, page, details, resume_skills(app, settings["max_skills"]), resume, args.dump)
         return fill_page(app, page, system, details, resume, letter, args.dump)
+
+
+def fill_hosted(app, args, job: Job | None, details: Applicant, settings: dict, target: tuple[str, str]) -> int:
+    """Use the same verified runner for saved jobs, pasted links and explicit attachments."""
+    portal, url = target
+    folder = app.config.logs_dir if args.dump else None
+    outcome = {}
+
+    def review(result: dict) -> None:
+        outcome.update(result)
+        app.console.print(f"{NAMES[portal]}: {result['reason'].replace('_', ' ')}.")
+        if result["status"] in ("needs_input", "ready_for_review"):
+            if folder:
+                app.console.print(f"Saved the fields of the form in {escape(str(folder))}")
+            app.console.print("Check the form, fill in the rest and submit it yourself.")
+        elif result["reason"] == "identity_mismatch":
+            app.console.print("Check the account in your browser before trying again.")
+
+    if job and not args.resume and not args.cover_letter:
+        record = app.store.application(job.id) or applications.prepare(app, job.id)
+        if (record["plan"]["portal"], record["plan"]["url"]) != target:
+            raise applications.ApplicationBlocked("plan_changed")
+        applications.execute(app, job.id, review, dump_folder=folder)
+    else:
+        if not details.name or not details.email or (portal == "greenhouse" and
+                                                     not (details.first_name and details.last_name)):
+            raise applications.ApplicationBlocked("applicant_needs_name_and_email")
+        with applications.runner_lock(app.home), TemporaryDirectory(ignore_cleanup_errors=True) as temp:
+            app.store.recover_applications()
+            if job and applications.job_target(app, applications.eligible_job(app, job.id)) != target:
+                raise applications.ApplicationBlocked("plan_changed")
+            resume, letter = choose_files(app, args, job, details)
+            if not resume or resume.suffix.lower() not in UPLOADS:
+                raise applications.ApplicationBlocked("no_uploadable_resume")
+            try:
+                resume = applications.stage_file(Path(temp) / "resume", applications.attachment(resume))
+                if letter:
+                    letter = applications.stage_file(Path(temp) / "cover-letter", applications.attachment(letter))
+            except OSError as exc:
+                raise applications.ApplicationBlocked("attachment_unavailable") from exc
+            if folder:
+                settings["dump_folder"] = folder
+            applications.PORTALS[portal].run(settings, url, details, resume, letter, review)
+    return int(outcome.get("status") not in ("needs_input", "ready_for_review"))
 
 
 def named(app, args) -> tuple[str, Job | None]:
@@ -76,10 +134,15 @@ def named(app, args) -> tuple[str, Job | None]:
 def saved_job(app, link: str, found: tuple[str, str]) -> Job | None:
     """Match the posting and actual form destination before using a saved job's documents."""
     system = found[0]
+    destination = applications.target_for(link)
     expected = urlparse(form_page(link, system))
     matches = []
     for job in app.store.find_jobs():
         if posting(job.url) != found and (job.source, job.external_id) != found:
+            continue
+        if destination:
+            if applications.job_target(app, job) == destination:
+                matches.append(job)
             continue
         stored = saved_link(app.config, job)
         target = urlparse(form_page(stored, system))
@@ -89,7 +152,9 @@ def saved_job(app, link: str, found: tuple[str, str]) -> Job | None:
             and (system == "workday" or target.path.rstrip("/") == expected.path.rstrip("/"))
         ):
             matches.append(job)
-    return matches[0] if len(matches) == 1 else None
+    if len(matches) > 1:
+        raise HirejutsuError("Several saved jobs point to this form. Use the saved job ID.")
+    return matches[0] if matches else None
 
 
 def choose_files(app, args, job: Job | None, details: Applicant) -> tuple[Path | None, Path | None]:

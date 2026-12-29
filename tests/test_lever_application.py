@@ -391,3 +391,30 @@ def test_sensitive_questions_without_confirmed_answers_keep_the_form_in_review(w
     assert (outcome["status"], outcome["filled"]) == ("needs_input", 3)
     assert [item["label"] for item in outcome["questions"]] == questions
     assert outcome["questions"][0]["options"] == ["Yes", "No"]
+
+
+@pytest.mark.parametrize("mismatch", [True, False])
+def test_pasted_links_verify_the_account_before_raw_uploads(window, tmp_path, monkeypatch, mismatch):
+    from hirejutsu.cli import main
+    from hirejutsu.forms import WindowClosed
+
+    (tmp_path / "applicant.yaml").write_text("first_name: Asha\nlast_name: Rao\nemail: asha@example.com\n")
+    form = FORM.replace('id="email"', 'id="email" value="other@example.com"') if mismatch else FORM
+    window.context.route("**/*", lambda route: route.fulfill(body=form, content_type="text/html")
+                         if route.request.url == URL else route.abort())
+    inspected = []
+
+    def close(seconds):
+        inspected.append(True)
+        assert window.tab.locator("#resume").evaluate("input => input.files.length") == int(not mismatch)
+        assert window.tab.locator("#full").input_value() == ("" if mismatch else "Asha Rao")
+        window.tab.close()
+        raise WindowClosed
+
+    monkeypatch.setattr(window, "wait", close)
+    assert main(["--home", str(tmp_path), "fill", URL, "--resume", str(RESUME), "--dump"]) == int(mismatch)
+    assert inspected == [True]
+    dumps = list((tmp_path / "logs").glob("lever-*-form.json"))
+    assert len(dumps) == int(not mismatch)
+    if dumps:
+        assert "asha@example.com" not in dumps[0].read_text(encoding="utf8")
