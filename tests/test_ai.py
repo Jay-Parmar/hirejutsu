@@ -227,6 +227,64 @@ def test_rerank_asks_again_for_a_new_resume_or_model(store):
     assert len(client.calls) == 3
 
 
+@pytest.mark.parametrize("field, value", [
+    ("title", "Team Lead"), ("company", "Acme"), ("location", "Pune"), ("remote", True), ("description", "Go"),
+])
+def test_rerank_only_rescores_the_changed_job(store, field, value):
+    first, second = saved_matches(store, 0.8, 0.5)
+    scores = {first.job.id: 7, second.job.id: 4}
+    client = FakeClient({CLAUDE_URL: claude_scorer(scores)})
+    ai.rerank([first, second], PROFILE, settings(), store, client)
+    setattr(first.job, field, value)
+    scores[first.job.id] = 9
+    ranked = ai.rerank([first, second], PROFILE, settings(), store, client)
+    assert [match.reasons[0] for match in ranked] == ["AI: Fit 9", "AI: Fit 4"]
+    prompt = client.calls[1][3]["messages"][0]["content"]
+    assert f'<job id="{first.job.id}">' in prompt and f'<job id="{second.job.id}">' not in prompt
+
+
+@pytest.mark.parametrize("part", ["SYSTEM", "SCORE_REQUEST"])
+def test_rerank_asks_again_when_the_prompt_changes(store, monkeypatch, part):
+    matches = saved_matches(store, 0.5)
+    client = FakeClient({CLAUDE_URL: claude_scorer({matches[0].job.id: 8})})
+    ai.rerank(matches, PROFILE, settings(), store, client)
+    monkeypatch.setattr(ai, part, "New instructions")
+    ai.rerank(matches, PROFILE, settings(), store, client)
+    assert len(client.calls) == 2
+
+
+def test_rerank_separates_providers_and_endpoints_with_the_same_model(store):
+    matches = saved_matches(store, 0.5)
+    job_id = matches[0].job.id
+    base = "https://example.test"
+    reply = json.dumps([{"id": job_id, "score": 4}])
+    client = FakeClient({
+        CLAUDE_URL: claude_scorer({job_id: 8}),
+        f"{base}/v1/messages": claude_scorer({job_id: 6}),
+        f"{base}/chat/completions": {"choices": [{"message": {"content": reply}}]},
+    })
+    config = settings(model="shared", weight=1)
+    assert ai.rerank(matches, PROFILE, config, store, client)[0].score == 0.8
+    config["base_url"] = base
+    assert ai.rerank(matches, PROFILE, config, store, client)[0].score == 0.6
+    config["provider"] = "openai"
+    assert ai.rerank(matches, PROFILE, config, store, client)[0].score == 0.4
+
+
+def test_rerank_ignores_credentials_and_text_past_the_limits(store, monkeypatch):
+    matches = saved_matches(store, 0.5)
+    client = FakeClient({CLAUDE_URL: claude_scorer({matches[0].job.id: 8})})
+    config = settings(max_resume_chars=10, max_description_chars=10)
+    ai.rerank(matches, PROFILE, config, store, client)
+    monkeypatch.setenv("OTHER_KEY", "rotated-test-key")
+    config["api_key_env"] = "OTHER_KEY"
+    config["base_url"] = "https://user:pass@api.anthropic.com/"
+    matches[0].job.description += "Extra text"
+    ranked = ai.rerank(matches, Profile(text=PROFILE.text + " extra"), config, store, client)
+    assert ranked[0].reasons[0] == "AI: Fit 8"
+    assert len(client.calls) == 1
+
+
 def test_rerank_keeps_usual_scores_when_requests_fail(store, caplog):
     matches = saved_matches(store, 0.9, 0.5)
     client = FakeClient({CLAUDE_URL: requests.ConnectionError("no network")})
