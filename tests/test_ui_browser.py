@@ -241,6 +241,45 @@ def test_today_starts_with_what_to_do_and_keeps_it_up_to_date(page):
     expect(page.locator(".card")).to_have_count(0)
 
 
+def test_new_only_keeps_pick_numbers_and_updates_progress_after_undo(page, home):
+    progress = page.get_by_role("progressbar", name="Picks reviewed")
+    expect(progress).to_have_attribute("value", "0")
+    expect(progress).to_have_attribute("max", "3")
+    toggle = page.get_by_role("button", name="New only")
+    toggle.click()
+    expect(toggle).to_have_attribute("aria-pressed", "true")
+    page.keyboard.press("l")
+    page.keyboard.press("a")
+    expect(page.locator(".pick .number")).to_have_text(["3"])
+    expect(progress).to_have_attribute("value", "2")
+    assert statuses(home) == {1: "saved", 2: "applied", 3: "new"}
+    page.get_by_role("button", name="Undo").last.click()
+    expect(page.locator(".pick .number")).to_have_text(["2", "3"])
+    expect(progress).to_have_attribute("value", "1")
+    page.reload()
+    expect(toggle).to_have_attribute("aria-pressed", "true")
+    page.keyboard.press("a")
+    page.keyboard.press("l")
+    expect(page.locator(".empty h2")).to_have_text("All picks reviewed")
+    expect(progress).to_have_attribute("value", "3")
+    toggle.click()
+    expect(page.locator(".pick")).to_have_count(3)
+    page.get_by_role("link", name="Review applications").click()
+    expect(page.locator("h1")).to_have_text("Applications")
+
+
+def test_today_keeps_the_top_in_view_on_open_and_the_scroll_position_on_refresh(page):
+    page.set_viewport_size({"width": 360, "height": 600})
+    page.reload()
+    expect(page.locator("h1")).to_be_in_viewport()
+    main = page.locator("main")
+    assert main.evaluate("main => main.scrollWidth === main.clientWidth")
+    main.evaluate("main => main.scrollTop = main.scrollHeight")
+    with page.expect_response("**/api/today"):
+        page.evaluate("window.dispatchEvent(new Event('focus'))")
+    expect(page.locator(".pick").last).to_be_in_viewport()
+
+
 def test_what_to_do_leads_to_the_full_list_on_follow_ups(page):
     page.locator(".card").get_by_role("link", name="See the full list on Follow-ups").click()
     expect(page.locator("h1")).to_have_text("Follow-ups")
@@ -380,6 +419,16 @@ def test_j_and_k_move_between_picks(page):
     assert texts(page, ".keys kbd") == ["j", "k", "a", "s", "l", "o", "Enter"]
 
 
+def test_enter_opens_the_selected_job_after_filtering(page):
+    page.get_by_role("button", name="New only").click()
+    page.keyboard.press("j")
+    page.keyboard.press("Enter")
+    expect(page.locator("h1")).to_have_text("Platform Engineer")
+    page.get_by_role("link", name="Back").click()
+    expect(page.get_by_role("button", name="New only")).to_have_attribute("aria-pressed", "true")
+    expect(page.locator(".pick.selected .number")).to_have_text("2")
+
+
 def test_a_s_and_l_mark_the_selected_pick_and_go_on_to_the_next(page, home):
     page.wait_for_selector(".pick")
     page.keyboard.press("a")
@@ -403,6 +452,16 @@ def test_two_quick_presses_mark_two_picks_and_none_twice(page, home):
     assert statuses(home) == {1: "applied", 2: "applied", 3: "new"}
     with Store(home / "hirejutsu.db") as store:
         assert (len(store.history(1)), len(store.history(2))) == (1, 1)
+
+
+def test_double_clicking_a_filtered_pick_does_not_mark_its_neighbor(page, home, opened):
+    page.get_by_role("button", name="New only").click()
+    later = page.locator(".pick").first.get_by_role("button", name="Later")
+    later.evaluate("button => { button.click(); button.click(); }")
+    page.keyboard.press("o")
+    expect(page.locator(".toast").last).to_have_text("Opened #2 in your browser")
+    assert opened == ["https://boards.greenhouse.io/globex/b"]
+    assert statuses(home) == {1: "saved", 2: "new", 3: "new"}
 
 
 def test_o_opens_the_selected_pick(page, opened):
