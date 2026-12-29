@@ -1,7 +1,7 @@
 """Search, track and inspect jobs."""
 
 import re
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
 from ... import applications
 from ...app import App
@@ -19,6 +19,7 @@ from ...store import STATUSES
 from ..routes import ApiError, NotFound, Request, route
 
 PAGE_SIZE = 50
+AGE_WINDOWS = {"posted24": timedelta(hours=24), "seen24": timedelta(hours=24), "posted7": timedelta(days=7)}
 
 
 @route("GET", "/api/jobs")
@@ -43,10 +44,22 @@ def search(request: Request, status: str, query: str) -> dict:
         raise ApiError("Page must be a number from 1 to 999999")
     if len(query) > 256:
         raise ApiError("Search for up to 256 characters")
+    age = request.query.get("age", "")
+    if age and age not in AGE_WINDOWS:
+        raise ApiError("Use posted24, seen24 or posted7 for age, or leave it empty")
+    for flag in ("remote", "open"):
+        if request.query.get(flag, "") not in ("", "1"):
+            raise ApiError(f"Use {flag}=1 or leave it empty")
     page = int(value)
-    jobs, total = request.app.store.search_jobs(query, status, limit=PAGE_SIZE, offset=(page - 1) * PAGE_SIZE)
+    now = datetime.now(timezone.utc)
+    jobs, total = request.app.store.search_jobs(
+        query, status, limit=PAGE_SIZE, offset=(page - 1) * PAGE_SIZE,
+        window=(now - AGE_WINDOWS[age], now) if age else None, by_posted=age.startswith("posted"),
+        remote_only=request.query.get("remote") == "1", open_only=request.query.get("open") == "1",
+    )
     return {
-        "jobs": [{**row(job), "closed": job.closed_at is not None} for job in jobs],
+        "jobs": [{**row(job), "closed": job.closed_at is not None, "posted": local(job.posted_at, "%Y-%m-%d %H:%M")}
+                 for job in jobs],
         "statuses": list(STATUSES),
         "page": page,
         "page_size": PAGE_SIZE,

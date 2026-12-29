@@ -107,6 +107,10 @@ So far it has these screens:
 - **Jobs** opens on **Tracked**. Choose **All jobs** or use Ctrl+K to search every posting
   by title, company, place or exact ID (for example, `#42`). Results are newest first in
   pages of 50. Use **Back** on a job to return to the same filters and page.
+  Filter by **Remote only** or **Hide closed**. The **Posted** filters use dates supplied by
+  job sites and omit listings without dates. **First seen in the last 24 hours** includes
+  older postings discovered recently, even if the site didn't give a date. Hiding closed
+  roles removes known closures but does not recheck links.
 - **People**: what `referrals` and `outreach` draft for the day's picks. Under **Referrals**, who
   you know at each company, from `Connections.csv` and `people.yaml`, with a message asking each of
   them to refer you. Without `Connections.csv` it says how to get it from LinkedIn. Under

@@ -82,9 +82,9 @@ def test_all_jobs_includes_new_and_closed_postings(client, tmp_path):
     assert [row["id"] for row in data["jobs"]] == [4, 3, 2, 1]
     assert data["jobs"][0] == {
         "id": 4, "title": "Engineer d", "company": "Company d", "place": "", "status": "new",
-        "since": first_seen, "note": "", "closed": False,
+        "since": first_seen, "note": "", "closed": False, "posted": "",
     }
-    assert data["jobs"][-1] == {**client.get("/api/jobs?status=applied")["jobs"][0], "closed": True}
+    assert data["jobs"][-1] == {**client.get("/api/jobs?status=applied")["jobs"][0], "closed": True, "posted": ""}
     assert ids(client, "/api/jobs?scope=all&status=new") == [4]
 
 
