@@ -45,6 +45,38 @@ def test_clean_preview_matches_write_and_keeps_history(tmp_path):
         assert cleanup(app, 90, False)["expired_replies"] == 0
 
 
+def test_clean_skips_external_reports_and_does_not_initialize_a_profile(tmp_path):
+    home = tmp_path / "profile"
+    app = App(home)
+    assert cleanup(app, 90, False)["jobs"] == 0
+    assert not home.exists()
+    home.mkdir()
+    (home / "config.yaml").write_text("reports_dir: ../external\n")
+    external = tmp_path / "external"
+    external.mkdir()
+    daily = external / "2020-02-02.md"
+    daily.write_text("# Job picks for 2020-02-02\n")
+    assert cleanup(App(home), 90, True)["reports"] == 0
+    assert daily.exists()
+    assert not (home / "hirejutsu.db").exists()
+
+
+def test_clean_refuses_a_linked_database(tmp_path):
+    home = tmp_path / "profile"
+    home.mkdir()
+    outside = tmp_path / "unrelated.db"
+    with Store(outside) as db:
+        db.upsert_jobs([Job("demo", "a", "Dev", "Acme", "https://x")], datetime.now(timezone.utc) - timedelta(days=95))
+    try:
+        (home / "hirejutsu.db").hardlink_to(outside)
+    except OSError:
+        pytest.skip("Hard links unavailable")
+    with pytest.raises(HirejutsuError, match="linked"):
+        cleanup(App(home), 90, True)
+    with Store(outside) as db:
+        assert db.get_job(1) is not None
+
+
 def test_snapshot_round_trip_excludes_sessions_and_provider_data(tmp_path):
     home, saved, restored = (tmp_path / name for name in ("profile", "copy", "restored"))
     home.mkdir()

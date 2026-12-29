@@ -56,6 +56,14 @@ def local_folder(path: Path) -> Path:
     return path.absolute()
 
 
+def profile_home(app: App) -> Path:
+    home = local_folder(app.home)
+    for path in (home / "config.yaml", home / DATABASE):
+        if path.is_symlink() or (path.name == DATABASE and path.exists() and path.stat().st_nlink > 1):
+            raise HirejutsuError("Use a local profile without linked settings or databases.")
+    return home
+
+
 def without_credentials(data):
     if isinstance(data, dict):
         return {key: without_credentials(value) for key, value in data.items() if not PRIVATE.search(str(key))}
@@ -213,9 +221,7 @@ def snapshot_db(path: Path, destination: Path) -> None:
 
 def backup(app: App, target: Path, write: bool) -> dict:
     target = new_folder(target)
-    home = local_folder(app.home)
-    if any((home / name).is_symlink() for name in ("config.yaml", DATABASE)):
-        raise HirejutsuError("Use a local profile without linked settings or databases.")
+    home = profile_home(app)
     try:
         data, files, skipped = selection(app)
     except (TypeError, ValueError, RecursionError) as exc:

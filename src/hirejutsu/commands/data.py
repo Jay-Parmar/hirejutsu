@@ -29,16 +29,19 @@ def register(sub) -> None:
 def cleanup(app, days: int, write: bool) -> dict:
     if not 1 <= days <= 36500:
         raise HirejutsuError("Choose a retention period between 1 and 36500 days.")
+    home = backup.profile_home(app)
     age = timedelta(days=days)
     reports = []
     folder = app.config.reports_dir
-    if folder.resolve().is_relative_to(app.home.resolve()) and folder.resolve() != app.home.resolve():
+    if home in folder.absolute().parents and home.resolve() in folder.resolve().parents:
         reports = old_reports(folder, date.today() - age)
     size = sum(path.stat().st_size for path in reports)
-    expired = app.store.conn.execute(
-        "SELECT COUNT(*) FROM ai_replies WHERE created_at <= datetime('now', '-7 days')"
-    ).fetchone()[0]
-    jobs = app.store.prune(datetime.now(timezone.utc) - age, preview=not write)
+    expired = jobs = 0
+    if app.config.db_path.exists():
+        expired = app.store.conn.execute(
+            "SELECT COUNT(*) FROM ai_replies WHERE created_at <= datetime('now', '-7 days')"
+        ).fetchone()[0]
+        jobs = app.store.prune(datetime.now(timezone.utc) - age, preview=not write)
     if write:
         for path in reports:
             path.unlink(missing_ok=True)
