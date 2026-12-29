@@ -145,6 +145,15 @@ def test_ctrl_k_goes_to_a_screen_by_part_of_its_name(page):
     expect(page.locator("dialog")).to_have_count(0)
 
 
+def test_quick_search_opens_the_palette_and_keeps_the_active_screen_in_view(page):
+    page.set_viewport_size({"width": 360, "height": 700})
+    page.get_by_role("button", name="Jump to a job or screen").click()
+    page.get_by_role("textbox", name="Go to").fill("health")
+    page.keyboard.press("Enter")
+    expect(page.locator("#nav a[aria-current=page]")).to_have_text("Health")
+    expect(page.locator("#nav a[aria-current=page]")).to_be_in_viewport(ratio=1)
+
+
 def test_ctrl_k_searches_the_jobs_for_what_is_typed(page):
     page.wait_for_selector(".pick")
     page.keyboard.press("Control+k")

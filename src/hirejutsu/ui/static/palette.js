@@ -4,6 +4,9 @@ import { fill, h } from "./parts.js";
 
 // Listen for Ctrl+K. Each screen is [path, name, icon].
 export function palette(screens) {
+  const jump = document.getElementById("jump");
+  jump.prepend(icon("search"));
+  jump.addEventListener("click", () => open(screens));
   document.addEventListener("keydown", (event) => {
     if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "k") return;
     event.preventDefault();

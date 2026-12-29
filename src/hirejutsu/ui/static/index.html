@@ -4,8 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="token" content="$token">
-<meta name="theme-color" content="#e4eae7" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#131c19" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#112f2c">
 <title>hirejutsu</title>
 <link rel="icon" href="/icon.svg">
 <link rel="stylesheet" href="/app.css">
@@ -23,13 +22,13 @@
 <span class="seal" id="seal" aria-hidden="true"></span>
 <span class="name">hirejutsu</span>
 </header>
+<button type="button" id="jump" aria-label="Jump to a job or screen" aria-haspopup="dialog" aria-keyshortcuts="Control+K">
+<span>Jump to...</span><kbd>Ctrl K</kbd>
+</button>
 <nav id="nav" aria-label="Screens"></nav>
 <div class="foot">
 <span class="status" id="status" role="status"></span>
-<div class="row">
 <button type="button" class="quit" id="quit">Quit</button>
-<span class="jump"><kbd>Ctrl</kbd> <kbd>K</kbd> to jump</span>
-</div>
 </div>
 </aside>
 <main id="content" tabindex="-1"></main>
