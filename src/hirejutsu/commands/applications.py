@@ -4,6 +4,7 @@ import json
 import sys
 from collections import Counter
 from datetime import datetime
+from itertools import islice
 from pathlib import Path
 from sqlite3 import Error as DatabaseError
 
@@ -27,6 +28,9 @@ def register(sub) -> None:
     status = commands.add_parser("status", help="show the queue summary or one application's result")
     status.add_argument("job_id", type=int, nargs="?", metavar="JOB_ID")
     status.set_defaults(func=show_status)
+    questions = commands.add_parser("questions", help="list unanswered fields for open applications")
+    questions.add_argument("--after", type=int, default=0, metavar="JOB_ID", help="continue after this job ID")
+    questions.set_defaults(func=show_questions)
 
 
 def output(data: dict) -> None:
@@ -123,6 +127,18 @@ def show_status(app, args) -> int:
     except (HirejutsuError, DatabaseError, OSError):
         output(issue(args.job_id, "storage_unavailable"))
         return 1
+
+
+def show_questions(app, args) -> int:
+    try:
+        rows = app.store.application_questions(args.after)
+        items = list(islice(rows, ATTENTION_LIMIT + 1))
+    except (HirejutsuError, DatabaseError, OSError):
+        output(issue(None, "storage_unavailable"))
+        return 1
+    page = items[:ATTENTION_LIMIT]
+    output({"items": page, "next_after": page[-1]["job_id"] if len(items) > ATTENTION_LIMIT else None})
+    return 0
 
 
 def summary(items: list[dict]) -> dict:

@@ -213,3 +213,45 @@ def test_ashby_prepares_a_full_name_and_returns_only_the_unanswered_fields(home,
     assert run(home, capsys, "status", "4")[1]["questions"] == questions
     with Store(home / "hirejutsu.db") as store:
         assert store.get_job(4).status == "new"
+
+
+def test_questions_only_shows_open_jobs_and_excludes_saved_answers(home, capsys):
+    assert run(home, capsys, "questions") == (0, {"items": [], "next_after": None})
+    question = {"id": "motivation", "kind": "textarea", "label": "Why Acme?"}
+    result = {"status": "needs_input", "questions": [{**question, "value": "private"}]}
+    for job_id in (1, 2):
+        assert run(home, capsys, "prepare", str(job_id))[0] == 0
+    with Store(home / "hirejutsu.db") as store:
+        store.set_status(2, "saved")
+        for job_id in (1, 2):
+            assert store.claim_application(job_id, store.application(job_id)["plan"])
+            store.finish_application(job_id, result)
+            if job_id == 1:
+                store.release_application(job_id)
+        store.set_status(1, "applied")
+        assert run(home, capsys, "questions") == (0, {
+            "items": [{"job_id": 2, "title": "Frontend Engineer", "company": "Acme", "questions": [question]}],
+            "next_after": None,
+        })
+        assert store.application(2)["running"]
+        store.release_application(2)
+        store.record_listings("lever", {"Acme": set()}, datetime.now(timezone.utc))
+    assert run(home, capsys, "questions") == (0, {"items": [], "next_after": None})
+
+
+def test_questions_can_page_through_jobs_without_repeating_them(home, capsys):
+    jobs = [Job("lever", str(n), "Developer", "Acme", f"https://jobs.lever.co/acme/{n}") for n in range(11)]
+    with Store(home / "hirejutsu.db") as store:
+        store.upsert_jobs(jobs, datetime.now(timezone.utc))
+        for job_id in range(4, 15):
+            plan = {"url": store.get_job(job_id).url}
+            store.prepare_application(job_id, plan)
+            assert store.claim_application(job_id, plan)
+            store.finish_application(job_id, {"status": "needs_input", "questions": [{"label": "Why us?"}]})
+            store.release_application(job_id)
+    _, first = run(home, capsys, "questions")
+    assert [item["job_id"] for item in first["items"]] == list(range(4, 14))
+    assert first["next_after"] == 13
+    _, second = run(home, capsys, "questions", "--after", str(first["next_after"]))
+    assert [item["job_id"] for item in second["items"]] == [14]
+    assert second["next_after"] is None
