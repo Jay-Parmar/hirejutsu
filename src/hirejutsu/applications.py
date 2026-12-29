@@ -51,7 +51,8 @@ def eligible_job(app: App, job_id: int) -> Job:
         raise ApplicationBlocked("posting_closed")
     if job.status not in ("new", "saved"):
         raise ApplicationBlocked("job_already_reviewed")
-    if app.store.application_conflict(job_id, job.url):
+    destination = job_target(app, job)
+    if destination and app.store.application_conflict(job_id, destination[1]):
         raise ApplicationBlocked("duplicate_application")
     return job
 
@@ -60,7 +61,7 @@ def job_target(app: App, job: Job) -> tuple[str, str] | None:
     """Only use a saved Greenhouse board when its link still identifies the same posting."""
     try:
         return target_for(saved_link(app.config, job))
-    except HirejutsuError:
+    except (ValueError, HirejutsuError):
         return None
 
 

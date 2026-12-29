@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 from . import agent_coverage, tailor
 from .agent_common import AgentError, job_id, positive, short
 from .app import App
-from .applications import target_for
+from .applications import job_target
 from .bank import Bank, load_bank
 from .errors import HirejutsuError
 from .fit import OPTIONAL, fits, resume_texts
@@ -48,7 +48,7 @@ def pagination(parser) -> None:
     parser.add_argument("--ids", action="store_true", help="return only job IDs")
 
 
-def summary(job: Job) -> dict:
+def summary(app: App, job: Job) -> dict:
     item = {"id": job.id, "title": short(job.title, 72), "company": short(job.company, 48), "status": job.status}
     if job.location:
         item["place"] = short(job.location, 48)
@@ -56,13 +56,13 @@ def summary(job: Job) -> dict:
         item["remote"] = job.remote
     if job.closed_at:
         item["closed"] = True
-    elif job.status in ("new", "saved") and (target := target_for(job.url)):
+    elif job.status in ("new", "saved") and (target := job_target(app, job)):
         item["portal"] = target[0]
     return item
 
 
-def page(args, jobs: list[Job], total: int) -> dict:
-    data = {"ids": [job.id for job in jobs]} if args.ids else {"jobs": [summary(job) for job in jobs]}
+def page(app: App, args, jobs: list[Job], total: int) -> dict:
+    data = {"ids": [job.id for job in jobs]} if args.ids else {"jobs": [summary(app, job) for job in jobs]}
     if args.page * PAGE_SIZE < total:
         data["next"] = args.page + 1
     return data
@@ -72,14 +72,14 @@ def search(app: App, args) -> dict:
     if len(args.text) > 256:
         raise AgentError("query_too_long")
     jobs, total = app.store.search_jobs(args.text, args.status, limit=PAGE_SIZE, offset=(args.page - 1) * PAGE_SIZE)
-    return page(args, jobs, total)
+    return page(app, args, jobs, total)
 
 
 def today(app: App, args) -> dict:
     picks = app.store.picks(date.today())
     start = (args.page - 1) * PAGE_SIZE
     selected = picks[start:start + PAGE_SIZE]
-    data = page(args, [match.job for match in selected], len(picks))
+    data = page(app, args, [match.job for match in selected], len(picks))
     if not args.ids:
         for item, match in zip(data["jobs"], selected):
             item["score"] = round(match.score, 2)
@@ -96,7 +96,7 @@ def details(app: App, args) -> dict:
     if args.offset:
         data = {"id": job.id}
     else:
-        data = summary(job)
+        data = summary(app, job)
         data["source"] = short(job.source, 32)
         if pay := salary(job):
             data["salary"] = short(pay, 64)

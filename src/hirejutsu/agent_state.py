@@ -70,7 +70,7 @@ def stages(app: App, today: date) -> tuple[dict, list]:
         job = match.job
         if job.id in planned or job.closed_at or job.status not in ("new", "saved"):
             continue
-        stage = "unprepared" if applications.target_for(job.url) else "manual"
+        stage = "unprepared" if applications.job_target(app, job) else "manual"
         groups.setdefault(stage, []).append(job.id)
     for row in rows:
         groups.setdefault(row["status"], []).append(row["job_id"])

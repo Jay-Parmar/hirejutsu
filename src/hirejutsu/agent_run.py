@@ -6,7 +6,7 @@ from datetime import date, datetime
 from .agent_common import AgentError, job_id
 from .agent_state import recover_runner
 from .app import App
-from .applications import target_for
+from .applications import job_target
 from .commands.applications import prepare_one
 from .commands.fetch import fetch_jobs
 from .daily import pick_today
@@ -62,7 +62,7 @@ def plan(app: App, day: date, ids: list[int] | None = None) -> dict:
     interrupted = recover_runner(app)
     selected = dict.fromkeys(ids) if ids else [
         match.job.id for match in app.store.picks(day)
-        if match.job.status in ("new", "saved") and not match.job.closed_at and target_for(match.job.url)
+        if match.job.status in ("new", "saved") and not match.job.closed_at and job_target(app, match.job)
     ]
     planned = kept = 0
     issues = Counter()
