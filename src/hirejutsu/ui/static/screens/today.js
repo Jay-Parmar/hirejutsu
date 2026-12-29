@@ -58,10 +58,15 @@ async function load(screen, reveal = false) {
 
 function draw(screen, data, reveal = false) {
   const { picks, todo } = data;
-  screen.picks = screen.newOnly ? picks.filter((pick) => pick.status === "new") : picks;
-  screen.items = screen.picks.map((pick, index) => pickItem(screen, pick, index));
+  const active = picks.filter((pick) => !pick.closed);
+  // Keep closed postings in the history, outside the list that the keys act on.
+  screen.picks = screen.newOnly ? active.filter((pick) => pick.status === "new") : active;
+  const visible = screen.newOnly ? screen.picks : picks;
+  const rows = visible.map((pick) => pickItem(screen, pick));
+  screen.items = rows.filter((_, index) => !visible[index].closed);
   const count = picks.length === 1 ? "1 pick" : `${picks.length} picks`;
-  const intro = head("Today", data.date, count);
+  const closed = picks.length - active.length;
+  const intro = head("Today", data.date, count, closed > 0 && `${closed} closed`);
   const all = h("a", { href: "#/followups" }, "See the full list on Follow-ups");
   const tasks = todo.length > 0 && card("To do", h("ul", {}, todo.map((line) => h("li", {}, line))),
     h("p", { class: "more" }, all));
@@ -78,14 +83,14 @@ function draw(screen, data, reveal = false) {
     screen.root.querySelector(".new-only")?.focus();
   }), { kind: "new-only", pressed: screen.newOnly });
   const inbox = h("a", { class: "primary-link", href: "#/applications" }, "Review applications", icon("arrow"));
-  const list = screen.items.length ? h("ol", { class: "picks" }, screen.items)
-    : empty("All picks reviewed", "Turn off New only to see your earlier picks.");
+  const list = rows.length ? h("ol", { class: "picks" }, rows)
+    : empty(active.length ? "All picks reviewed" : "No open picks", "Turn off New only to see your earlier picks.");
   fill(screen.root,
     h("div", { class: "today-head" }, intro, h("div", { class: "today-tools" }, toggle, inbox)),
-    h("div", { class: "today-grid" },
-      h("aside", { class: "daily" }, progress(picks), tasks, keysLine()),
+    active.length || tasks ? h("div", { class: "today-grid" },
+      h("aside", { class: "daily" }, active.length > 0 && progress(active), tasks, screen.items.length > 0 && keysLine()),
       list,
-    ),
+    ) : list,
   );
   select(screen, screen.selected, reveal);
 }
@@ -118,15 +123,16 @@ function noPicks() {
   );
 }
 
-function pickItem(screen, pick, index) {
+function pickItem(screen, pick) {
   const marked = pick.status !== "new";
+  const choose = () => select(screen, screen.picks.indexOf(pick), false);
   return h(
     "li",
-    { class: marked ? "pick marked" : "pick", onClick: () => select(screen, index, false) },
+    { class: marked || pick.closed ? "pick marked" : "pick", onClick: !pick.closed && choose },
     monogram(pick.company),
     h("div", { class: "pick-title" }, title(pick), h("span", { class: "number" }, pick.number),
-      marked && badge(pick.status)),
-    score(pick.score), facts(pick), reasons(pick), actions(screen, pick),
+      marked && badge(pick.status), pick.closed && badge("Closed")),
+    score(pick.score), facts(pick), reasons(pick), !pick.closed && actions(screen, pick),
   );
 }
 

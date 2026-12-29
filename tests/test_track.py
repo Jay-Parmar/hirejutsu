@@ -263,6 +263,18 @@ def test_review_leaves_out_picks_that_have_a_status(home, capsys):
     assert "Pick 2 of 2" in out and "Pick 1 of 2" not in out
 
 
+def test_review_skips_closed_postings_without_renumbering(home, capsys):
+    pick_today(home, 1, 2)
+    with Store(home / "hirejutsu.db") as store:
+        store.record_listings("demo", {"Company a": set()}, NOW)
+    assert review(home, answers("l")) == 0
+    assert statuses(home) == {1: "new", 2: "saved", 3: "new"}
+    out = capsys.readouterr().out
+    assert "Pick 2 of 2" in out and "Pick 1 of 2" not in out
+    assert review(home, answers()) == 0
+    assert "No open picks" in capsys.readouterr().out
+
+
 def test_review_stops_at_end_of_input(home):
     def closed(prompt):
         raise EOFError

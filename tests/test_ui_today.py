@@ -50,7 +50,7 @@ def test_today_has_the_picks_in_order_with_what_the_screen_shows(client):
         "number": 1, "id": 1, "title": "Backend Engineer", "company": "Acme", "place": "Pune", "remote": True,
         "salary": "INR 18,00,000 - 25,00,000 / year", "posted": "2 days ago", "source": "Lever career pages",
         "score": 0.82,
-        "status": "new", "url": "https://x/a", "reasons": REASONS,
+        "status": "new", "closed": False, "url": "https://x/a", "reasons": REASONS,
     }
     assert (second["number"], second["id"], second["status"], second["remote"]) == (2, 2, "applied", False)
 
@@ -94,3 +94,21 @@ def test_reading_today_changes_nothing(busy):
         client.get("/api/today")
     with Store(busy / "hirejutsu.db") as store:
         assert store.histories() == before
+
+
+def test_closed_picks_keep_their_numbers_without_new_tasks(busy):
+    now = datetime.now(timezone.utc)
+    with Store(busy / "hirejutsu.db") as store:
+        store.record_listings("lever", {"Acme": set(), "Company c": set()}, now)
+        store.set_status(2, "new")
+    with AppClient(busy) as client:
+        picks = client.get("/api/today")["picks"]
+        assert [(pick["number"], pick["closed"], pick["status"]) for pick in picks] == [
+            (1, True, "new"), (2, False, "new"),
+        ]
+        assert picks[0]["reasons"] == []
+        assert client.get("/api/status")["left"] == 1
+        todo = client.get("/api/followups")
+        assert [item["number"] for item in todo["apply"]] == [2]
+        assert todo["asks"] == []
+        assert [item["id"] for item in todo["due"]] == [4, 3]

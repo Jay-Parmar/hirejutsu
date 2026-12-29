@@ -120,6 +120,12 @@ def follow_up(found: list[Followup], at: datetime, after_days: int) -> None:
         item.done = at
 
 
+def unreviewed(picks: list[Match]) -> list[tuple[int, Match]]:
+    """Open picks still awaiting a decision, with their original numbers."""
+    return [(number, match) for number, match in enumerate(picks, start=1)
+            if match.job.status == "new" and match.job.closed_at is None]
+
+
 def make_todo(store: Store, picks: list[Match], network: Network, settings: dict, now: datetime) -> Todo:
     """The to-do list for the day of now, given its picks. First notes no reply on applications that waited too long."""
     note_no_replies(store, settings, now)
@@ -132,16 +138,15 @@ def make_todo(store: Store, picks: list[Match], network: Network, settings: dict
             due.append(Due(store.get_job(job_id), waiting, all(item.kind == "applied" for item in found)))
         if any(NO_REPLY.fullmatch(note) and at.astimezone().date() == today for _, at, note in history):
             quiet.append(store.get_job(job_id))
-    unmarked = [(number, match) for number, match in enumerate(picks, start=1) if match.job.status == "new"]
     due.sort(key=lambda item: item.followups[0].at)
-    return Todo(unmarked, referral_asks(store, picks, network), due, quiet)
+    return Todo(unreviewed(picks), referral_asks(store, picks, network), due, quiet)
 
 
 def referral_asks(store: Store, picks: list[Match], network: Network) -> list[tuple[Match, Referrer]]:
     """Everyone you know at the picks that you have not asked about them, leaving out jobs that moved on."""
     asks = []
     for match in picks:
-        if match.job.status not in MOVED_ON:
+        if match.job.closed_at is None and match.job.status not in MOVED_ON:
             done = asked(store, match.job.id)
             asks += [(match, person) for person in network.at(match.job.company) if person.name.lower() not in done]
     return asks

@@ -241,6 +241,42 @@ def test_today_starts_with_what_to_do_and_keeps_it_up_to_date(page):
     expect(page.locator(".card")).to_have_count(0)
 
 
+def test_closed_picks_stay_visible_but_keys_and_progress_skip_them(page, home, opened):
+    now = datetime.now(timezone.utc)
+    with Store(home / "hirejutsu.db") as store:
+        store.record_listings("greenhouse", {"Globex": set()}, now)
+    page.reload()
+    closed = page.locator(".pick").nth(1)
+    expect(closed.locator(".badge")).to_have_text("Closed")
+    expect(closed.get_by_role("button")).to_have_count(0)
+    expect(closed.locator(".reasons")).to_have_count(0)
+    expect(page.get_by_role("progressbar")).to_have_attribute("max", "2")
+    expect(page.locator("#nav a").first).to_have_attribute("data-count", "2")
+    page.keyboard.press("j")
+    expect(page.locator(".selected .number")).to_have_text("3")
+    page.keyboard.press("k")
+    page.keyboard.press("l")
+    expect(page.locator(".selected .number")).to_have_text("3")
+    page.get_by_role("button", name="New only").click()
+    expect(page.locator(".pick .number")).to_have_text(["3"])
+    with Store(home / "hirejutsu.db") as store:
+        store.record_listings("lever", {"Acme": set(), "Initech": set()}, now)
+    page.evaluate("window.dispatchEvent(new Event('focus'))")
+    expect(page.locator(".empty h2")).to_have_text("No open picks")
+    page.get_by_role("button", name="New only").click()
+    expect(page.locator(".pick")).to_have_count(3)
+    expect(page.locator(".pick.selected, .keys")).to_have_count(0)
+    for key in "jkaol":
+        page.keyboard.press(key)
+    assert opened == []
+    assert statuses(home) == {1: "saved", 2: "new", 3: "new"}
+    with Store(home / "hirejutsu.db") as store:
+        store.record_listings("greenhouse", {"Globex": {"greenhouse:b"}}, now)
+    page.evaluate("window.dispatchEvent(new Event('focus'))")
+    expect(page.locator(".selected .number")).to_have_text("2")
+    expect(closed.get_by_role("button", name="Open")).to_be_enabled()
+
+
 def test_new_only_keeps_pick_numbers_and_updates_progress_after_undo(page, home):
     progress = page.get_by_role("progressbar", name="Picks reviewed")
     expect(progress).to_have_attribute("value", "0")
