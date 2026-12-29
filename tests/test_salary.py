@@ -40,6 +40,35 @@ def test_single_amount():
     assert parse_salary("$181K base + 15% bonus") == salary(181000, 181000, "USD", "year")
 
 
+def test_annual_lakh_salaries():
+    assert parse_salary("₹12–22 LPA") == salary(1_200_000, 2_200_000, "INR", "year")
+    assert parse_salary("18 LPA") == salary(1_800_000, 1_800_000, "INR", "year")
+    assert parse_salary("INR 20 to 25 lakhs per annum") == salary(2_000_000, 2_500_000, "INR", "year")
+    assert parse_salary("12.5 lpa - ₹18.75 LPA") == salary(1_250_000, 1_875_000, "INR", "year")
+    assert parse_salary("USD 18 LPA") == {}
+    assert parse_salary("₹1.5 lakhs per month") == {}
+
+
+def test_starting_pay_in_lakhs_does_not_set_a_maximum():
+    for text in ("from ₹18 LPA", "18+ LPA", "18 LPA+"):
+        assert parse_salary(text) == salary(1_800_000, None, "INR", "year")
+    assert parse_salary("18 LPA + equity") == salary(1_800_000, 1_800_000, "INR", "year")
+
+
+def test_salary_uses_pay_units_instead_of_experience_numbers():
+    text = "3–5 years of experience, 5 days per week. CTC ₹12.5–₹18LPA plus benefits"
+    assert parse_salary(text) == salary(1_250_000, 1_800_000, "INR", "year")
+    assert parse_salary("3-5 years of experience, salary negotiable") == {}
+    assert parse_salary("Minimum 2+ yrs, CTC in INR") == {}
+
+
+def test_full_rupee_amounts_are_already_in_rupees():
+    assert parse_salary("₹12,00,000–₹22,00,000 per annum") == salary(1_200_000, 2_200_000, "INR", "year")
+    assert parse_salary("INR 1800000 per annum") == salary(1_800_000, 1_800_000, "INR", "year")
+    assert parse_salary("₹18,00,000 (18 LPA)") == salary(1_800_000, 1_800_000, "INR", "year")
+    assert parse_salary("INR 1800000 LPA") == salary(1_800_000, 1_800_000, "INR", "year")
+
+
 def test_numbers_inside_words_are_ignored():
     assert parse_salary("B2B from 200 PLN/h+") == salary(200, 200, "PLN", "hour")
 

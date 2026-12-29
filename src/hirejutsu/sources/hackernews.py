@@ -4,7 +4,7 @@ import html
 import re
 
 from ..models import Job
-from ..salary import parse_salary
+from ..salary import LAKH_PAY, parse_salary
 from ..text import clean, html_to_text, parse_date
 from . import register
 from .base import Source
@@ -88,7 +88,7 @@ def read_header(header: str) -> dict | None:
             title = strip_links(part)
         elif LINK.search(part):
             continue
-        elif "salary_min" not in fields and SALARY.search(part):
+        elif "salary_min" not in fields and (SALARY.search(part) or LAKH_PAY.search(part)):
             fields.update(parse_salary(part))
         elif "employment_type" not in fields and JOB_TYPE.search(part):
             fields["employment_type"] = part
