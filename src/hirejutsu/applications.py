@@ -46,10 +46,17 @@ def eligible_job(app: App, job_id: int) -> Job:
     return job
 
 
+def target_for(link: str) -> tuple[str, str] | None:
+    """The portal and exact application URL for a supported posting."""
+    url = lever_application.target(link)
+    return ("lever", url) if url else None
+
+
 def make_plan(app: App, job: Job) -> tuple[dict, Applicant]:
-    url = lever_application.target(job.url)
-    if url is None:
+    destination = target_for(job.url)
+    if destination is None:
         raise ApplicationBlocked("unsupported_portal")
+    portal, url = destination
     details = load_applicant(app.config)
     if not details.name or not details.email:
         raise ApplicationBlocked("applicant_needs_name_and_email")
@@ -70,7 +77,7 @@ def make_plan(app: App, job: Job) -> tuple[dict, Applicant]:
     plan = {
         "version": 1,
         "job_key": job.key,
-        "portal": "lever",
+        "portal": portal,
         "url": url,
         "posting_revision": revision([job.company, job.title, job.location, job.description]),
         "applicant_revision": applicant_revision,

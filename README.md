@@ -87,6 +87,9 @@ So far it has these screens:
   Open a pick on its site in your own browser, then mark it applied, skip it, with a reason if you
   like, or keep it for later. The keys do the same: `j` and `k` move between the picks, `a`, `s`
   and `l` mark the selected one, `o` opens it and Enter shows it in full.
+- **Applications**: prepare today's picks and see which documents go with each job. Fill supported
+  Lever forms, review the questions left for you, and mark the job applied after you submit it.
+  The screen also shows jobs prepared from the `applications` command.
 - **Job**: one job in full, with its details and description, how it scored and which filters it
   passed, which of its skills your resume shows and which it doesn't, and its history and notes.
   Set its status or add a note here. **Tailor resume** writes a resume and cover note for it, as
