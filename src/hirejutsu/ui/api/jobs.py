@@ -3,6 +3,7 @@
 import re
 from datetime import datetime
 
+from ... import applications
 from ...app import App
 from ...commands.fit import resume_line, title_line, years_line
 from ...commands.track import TRACKED, changed_at, local, note_reason, place, tracked_jobs
@@ -82,6 +83,9 @@ def details(request: Request) -> dict:
         "company": job.company,
         "url": web_link(job.url),
         "status": job.status,
+        "closed": job.closed_at is not None,
+        "can_prepare": job.closed_at is None and job.status in ("new", "saved")
+                       and applications.target_for(job.url) is not None,
         "since": local(job.status_at),
         "facts": facts(job),
         "description": job.description,

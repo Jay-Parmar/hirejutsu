@@ -20,7 +20,7 @@ export async function show(root, { params }) {
     fill(
       root,
       h("p", { class: "back" }, h("a", { href: "#/today", onClick: goBack }, "Back")),
-      head(job.title, job.company, badge(job.status)),
+      head(job.title, job.company, job.closed && badge("Closed"), badge(job.status)),
       actions(job, load, tools),
       h("div", { class: "columns" }, made.element, details(job), timeline(job, load), score, fit, description(job)),
     );
@@ -44,16 +44,21 @@ function actions(job, load, tools) {
     await load();
     toast(`Marked as ${choice.value}`);
   };
+  const prepare = button("Prepare application", () => busy(prepare, async () => {
+    await post(`/api/applications/${job.id}/prepare`);
+    if (prepare.isConnected) location.hash = `#/applications?q=%23${job.id}`;
+  }), { kind: "primary", icon: "jobs" });
+  prepare.title = "Choose documents locally and review the plan in Applications";
   return h(
     "div",
     { class: "actions" },
     // A job whose link is not a web link has "#" for it and nothing to open.
-    button("Open", () => open(job), { kind: "primary", disabled: job.url === "#", icon: "open" }),
+    job.can_prepare && prepare,
+    button("Open", () => open(job), { kind: job.can_prepare ? null : "primary", disabled: job.url === "#", icon: "open" }),
     tools.tailor,
-    tools.form,
+    !job.closed && tools.form,
     tools.prep,
-    h("label", {}, "Status", choice),
-    button("Set status", set),
+    h("div", { class: "job-mark" }, h("label", {}, "Status", choice), button("Set status", set)),
   );
 }
 
