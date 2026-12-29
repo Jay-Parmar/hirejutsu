@@ -17,7 +17,7 @@ function open(root) {
     h("label", {}, "Company", h("input", { name: "company", required: true, autofocus: true })),
     h("label", {}, "Job title", h("input", { name: "title", required: true })),
     h("label", {}, "Public job URL", h("input", { type: "url", name: "url", required: true,
-      placeholder: "https://example.com/jobs/123" })),
+      placeholder: "Paste the full posting link" })),
     h("label", {}, "Note (optional)", h("textarea", { name: "note", rows: 2 })),
     error, h("div", { class: "buttons" }, cancel, save));
   const dialog = h("dialog", { class: "log-application", "aria-label": title }, form);
