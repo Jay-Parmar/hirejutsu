@@ -1,0 +1,117 @@
+"""The agent inbox and open questions on a local profile."""
+
+import json
+import logging
+from datetime import date, datetime, timezone
+
+from hirejutsu import doctor
+from hirejutsu.cli import main
+from hirejutsu.models import Job, Match
+from hirejutsu.store import Store
+from test_applications_command import home
+
+
+def run(home, capsys, *args, code=0):
+    assert main(["--home", str(home), "agent", *args]) == code
+    output = capsys.readouterr()
+    assert output.err == ""
+    assert len(output.out.splitlines()) == 1
+    assert str(home) not in output.out and "private" not in output.out
+    return json.loads(output.out)
+
+
+def record(store, number, questions):
+    plan = {"doc": "private"}
+    store.prepare_application(number, plan)
+    assert store.claim_application(number, plan)
+    store.finish_application(number, {"status": "needs_input", "reason": "required_fields", "questions": questions})
+    store.release_application(number)
+
+
+def test_inbox_only_returns_actionable_ids_and_tracks_browser_ownership(home, capsys):
+    with Store(home / "hirejutsu.db") as store:
+        store.record_picks(date.today(), [Match(store.get_job(i), 0.9) for i in (1, 2, 3)])
+        store.prepare_application(1, {"doc": "private"})
+    inbox = run(home, capsys)
+    rev = inbox.pop("rev")
+    assert inbox == {"prepared": [1], "unprepared": [2], "manual": [3]}
+    assert run(home, capsys, "--since", rev) == {}
+    with Store(home / "hirejutsu.db") as store:
+        store.set_status(2, "applied")
+        assert store.claim_application(1, {"doc": "private"})
+        store.finish_application(1, {"status": "ready_for_review", "filled": 3})
+    current = run(home, capsys, "--since", rev)
+    assert current["running"] == 1 and current["ready_for_review"] == [1]
+    assert "unprepared" not in current
+    with Store(home / "hirejutsu.db") as store:
+        store.release_application(1)
+    final = run(home, capsys, "--since", current["rev"])
+    assert "running" not in final and final["ready_for_review"] == [1]
+
+
+def test_queue_pages_and_revision_cover_jobs_beyond_the_first_five(home, capsys):
+    with Store(home / "hirejutsu.db") as store:
+        store.upsert_jobs([Job("lever", str(i), "private" * 50, "private", f"https://jobs.lever.co/test/{i}")
+                           for i in range(4, 25)], datetime.now(timezone.utc))
+        for i in range(1, 24):
+            store.prepare_application(i, {"doc": "private"})
+    first = run(home, capsys)
+    assert first["prepared"] == [1, 2, 3, 4, 5] and first["more"] == {"prepared": 18}
+    assert run(home, capsys, "queue", "prepared") == {"ids": list(range(1, 21)), "next": 2}
+    assert run(home, capsys, "queue", "prepared", "--page", "2") == {"ids": [21, 22, 23]}
+    with Store(home / "hirejutsu.db") as store:
+        store.set_status(23, "skipped")
+        store.prepare_application(24, {"doc": "private"})
+    changed = run(home, capsys, "--since", first["rev"])
+    assert changed["rev"] != first["rev"]
+    assert changed["more"] == first["more"]
+
+
+def test_grouped_questions_keep_job_field_pairs_and_page_within_a_job(home, capsys):
+    def field(i):
+        return {"id": f"q{i}", "label": "Why Zürich?", "kind": "text", "value": "private"}
+
+    with Store(home / "hirejutsu.db") as store:
+        record(store, 1, [field(1)])
+        record(store, 2, [field(i) for i in range(2, 8)])
+    first = run(home, capsys, "questions")
+    assert first == {"questions": [{"label": "Why Zürich?", "kind": "text",
+                                    "fields": [[1, "q1"], [2, "q2"], [2, "q3"], [2, "q4"], [2, "q5"]]}],
+                     "next": 2}
+    assert run(home, capsys, "questions", "--page", "2")["questions"][0]["fields"] == [[2, "q6"], [2, "q7"]]
+    assert run(home, capsys, "questions", "1")["questions"][0]["fields"] == [[1, "q1"]]
+    assert run(home, capsys)["questions"] == 7
+    with Store(home / "hirejutsu.db") as store:
+        store.set_status(2, "applied")
+    assert run(home, capsys, "questions", "2") == {"questions": []}
+    assert run(home, capsys)["questions"] == 1
+
+
+def test_revision_tracks_changed_questions_with_identical_counts(home, capsys):
+    question = {"id": "why", "kind": "text", "label": "Why?"}
+    with Store(home / "hirejutsu.db") as store:
+        record(store, 1, [question])
+        record(store, 2, [])
+    rev = run(home, capsys)["rev"]
+    with Store(home / "hirejutsu.db") as store:
+        record(store, 1, [])
+        record(store, 2, [question])
+    assert run(home, capsys, "--since", rev)["rev"] != rev
+
+
+def test_health_only_names_checks_and_restores_logging(home, capsys, monkeypatch):
+    def checks(app):
+        app.console.print("private")
+        logging.warning("private")
+        print("private")
+        return [("fail", "sources", "private"), ("warn", "resume", "private"), ("ok", "ai", "private")]
+
+    before = logging.root.manager.disable
+    monkeypatch.setattr(doctor, "run_checks", checks)
+    assert run(home, capsys, "doctor", code=1) == {"fail": ["sources"], "warn": ["resume"]}
+    assert logging.root.manager.disable == before
+
+
+def test_invalid_config_never_prints_the_yaml(home, capsys):
+    (home / "config.yaml").write_text("token: [private", encoding="utf-8")
+    assert run(home, capsys, code=1) == {"error": "invalid_config"}

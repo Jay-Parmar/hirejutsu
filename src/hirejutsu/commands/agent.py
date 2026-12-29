@@ -1,0 +1,156 @@
+"""Small local commands for agents."""
+
+import hashlib
+import json
+import logging
+import os
+import sqlite3
+import sys
+from contextlib import redirect_stderr, redirect_stdout
+from datetime import datetime
+
+from .. import agent_tasks, applications, doctor
+from ..agent_common import AgentError, job_id, positive
+from ..errors import ConfigError, HirejutsuError
+from .applications import STAGES
+
+PREVIEW = 5
+PAGE_SIZE = 20
+
+
+def register(sub) -> None:
+    parser = sub.add_parser("agent", help="compact JSON for local workflows")
+    parser.add_argument("--since", metavar="REV", help="return {} when the inbox is unchanged")
+    parser.set_defaults(func=dispatch, action=inbox)
+    commands = parser.add_subparsers(dest="operation", metavar="action")
+    agent_tasks.register(commands)
+
+    queue = commands.add_parser("queue", help="page through job IDs in a stage")
+    queue.add_argument("stage", choices=("unprepared", "manual", *STAGES))
+    queue.add_argument("--page", type=positive, default=1)
+    queue.set_defaults(action=list_stage)
+
+    pending = commands.add_parser("questions", help="group unanswered fields by label and type")
+    pending.add_argument("id", type=job_id, nargs="?")
+    pending.add_argument("--page", type=positive, default=1)
+    pending.set_defaults(action=questions)
+
+    check = commands.add_parser("doctor", help="list only failed checks and warnings")
+    check.set_defaults(action=health)
+
+
+def write(data: dict) -> None:
+    line = json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n"
+    if hasattr(sys.stdout, "buffer"):
+        sys.stdout.buffer.write(line.encode("utf-8"))
+        sys.stdout.buffer.flush()
+    else:
+        sys.stdout.write(line)
+        sys.stdout.flush()
+
+
+def dispatch(app, args) -> int:
+    """Keep progress, library messages and private exception text out of the result."""
+    if args.since is not None and args.operation:
+        write({"error": "since_requires_inbox"})
+        return 1
+    level = logging.root.manager.disable
+    try:
+        logging.disable(logging.CRITICAL)
+        with open(os.devnull, "w") as sink, redirect_stdout(sink), redirect_stderr(sink):
+            result = invoke(args.action, app, args)
+    finally:
+        logging.disable(level)
+    write(result)
+    return int("error" in result or "fail" in result)
+
+
+def invoke(action, app, args) -> dict:
+    try:
+        return action(app, args)
+    except AgentError as exc:
+        return {"error": str(exc)}
+    except (ConfigError, ValueError, TypeError):
+        return {"error": "invalid_config"}
+    except sqlite3.Error:
+        return {"error": "storage_unavailable"}
+    except OSError:
+        return {"error": "files_unavailable"}
+    except HirejutsuError:
+        return {"error": "check_setup"}
+
+
+def stages(app, today) -> tuple[dict, list]:
+    rows = list(app.store.application_statuses())
+    planned = {row["job_id"] for row in rows}
+    groups = {}
+    for match in app.store.picks(today):
+        job = match.job
+        if job.id in planned or job.closed_at or job.status not in ("new", "saved"):
+            continue
+        stage = "unprepared" if applications.target_for(job.url) else "manual"
+        groups.setdefault(stage, []).append(job.id)
+    for row in rows:
+        groups.setdefault(row["status"], []).append(row["job_id"])
+    return groups, rows
+
+
+def inbox(app, args) -> dict:
+    """Fingerprint the full queue, including work outside the preview."""
+    now = datetime.now().astimezone()
+    groups, rows = stages(app, now.date())
+    tasks = agent_tasks.task_groups(app, now)
+    pending = {item["job_id"]: item["questions"] for item in app.store.application_questions(0)}
+    state = [now.date().isoformat(), groups, rows, tasks, pending]
+    rev = hashlib.sha256(json.dumps(state, sort_keys=True).encode()).hexdigest()[:16]
+    if args.since == rev:
+        return {}
+    data = {"rev": rev}
+    data.update({key: ids[:PREVIEW] for key, ids in groups.items()})
+    more = {key: len(ids) - PREVIEW for key, ids in groups.items() if len(ids) > PREVIEW}
+    if more:
+        data["more"] = more
+    if running := next((row["job_id"] for row in rows if row["running"]), None):
+        data["running"] = running
+    if pending:
+        data["questions"] = sum(map(len, pending.values()))
+    if tasks:
+        data["tasks"] = {key: len(ids) for key, ids in tasks.items()}
+    return data
+
+
+def list_stage(app, args) -> dict:
+    groups, _ = stages(app, datetime.now().astimezone().date())
+    ids = groups.get(args.stage, [])
+    end = args.page * PAGE_SIZE
+    result = {"ids": ids[end - PAGE_SIZE:end]}
+    if len(ids) > end:
+        result["next"] = args.page + 1
+    return result
+
+
+def questions(app, args) -> dict:
+    """Send repeated wording once and keep the job and field IDs together."""
+    grouped = {}
+    start = (args.page - 1) * PREVIEW
+    offset = 0
+    for item in app.store.application_questions((args.id or 1) - 1):
+        if args.id and args.id != item["job_id"]:
+            break
+        for field in item["questions"]:
+            if offset == start + PREVIEW:
+                return {"questions": list(grouped.values()), "next": args.page + 1}
+            if offset >= start:
+                key = (field["label"], field["kind"])
+                group = grouped.setdefault(key, {"label": key[0], "kind": key[1], "fields": []})
+                group["fields"].append([item["job_id"], field["id"]])
+            offset += 1
+    return {"questions": list(grouped.values())}
+
+
+def health(app, args) -> dict:
+    result = {}
+    for status, part, _ in doctor.run_checks(app):
+        if status != doctor.OK:
+            result.setdefault(status, []).append(part)
+    return result
