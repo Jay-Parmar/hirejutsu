@@ -13,6 +13,7 @@ from typing import Callable
 from . import ashby_application, greenhouse_application, lever_application, usage
 from .app import App
 from .applicant import Applicant, load_applicant
+from .destinations import target_for
 from .errors import HirejutsuError
 from .fill import OutdatedDocuments, tailored_for
 from .fit import fits, resume_texts
@@ -47,14 +48,6 @@ def eligible_job(app: App, job_id: int) -> Job:
     if job.status not in ("new", "saved"):
         raise ApplicationBlocked("job_already_reviewed")
     return job
-
-
-def target_for(link: str) -> tuple[str, str] | None:
-    """The portal and exact application URL for a supported posting."""
-    for name, portal in PORTALS.items():
-        if url := portal.target(link):
-            return name, url
-    return None
 
 
 def make_plan(app: App, job: Job) -> tuple[dict, Applicant]:
