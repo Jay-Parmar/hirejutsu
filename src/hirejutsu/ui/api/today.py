@@ -40,8 +40,9 @@ def pick(number: int, match: Match, day: date) -> dict:
         "source": source_label(job.source),
         "score": match.score,
         "status": job.status,
+        "closed": job.closed_at is not None,
         "url": web_link(job.url),
-        "reasons": match.reasons,
+        "reasons": match.reasons if job.closed_at is None else [],
     }
 
 

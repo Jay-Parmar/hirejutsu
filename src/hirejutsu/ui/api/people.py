@@ -6,11 +6,10 @@ from datetime import date, datetime
 from ... import alumni, referrals
 from ...app import App
 from ...applicant import Applicant, load_applicant
-from ...commands.referrals import people_at
 from ...config import Config
 from ...errors import HirejutsuError
 from ...followups import count
-from ...models import Match
+from ...models import Job
 from ...outreach import search_key
 from ...report import source_label, web_link
 from ...resume import load_profile
@@ -29,49 +28,49 @@ def referral_asks(request: Request) -> dict:
     network = referrals.load_network(app.config)
     applicant = load_applicant(app.config)
     picks = app.store.picks(now.date())
-    years = load_profile(app.config).years if picks else None
+    leads = referrals.picks_for_asks(app.store, picks)
+    closed = sum(match.job.closed_at is not None for match in picks)
     searched, found = load_alumni(app.config, now.date())
-    leads = [lead(app, number, match, network, found, years, applicant.name)
-             for number, match in enumerate(picks, start=1)]
+    if len(picks) > closed:
+        referrals.draft_asks(app.store, leads, network, found, load_profile(app.config).years, applicant.name)
     return {
         "date": f"{now:%A}, {now.day} {now:%B}",
-        "count": referrals.people_to_ask(sum(len(item["asks"]) for item in leads)),
+        "count": referrals.people_to_ask(sum(len(item.asks) for item in leads)),
+        "closed": closed,
         "connections": connections(app.config, settings),
         "search": alumni_search(settings, applicant),
         "searched": searched,
-        "unsigned": not applicant.name and any(item["asks"] for item in leads),
-        "picks": leads,
+        "unsigned": not applicant.name and any(item.asks for item in leads),
+        "picks": [lead(item) for item in leads],
     }
 
 
-def lead(app, number: int, match: Match, network: referrals.Network, found: dict, years: float | None,
-         name: str) -> dict:
-    """A pick with a message to each person you know or the search found there, and the names of those you asked."""
-    job = match.job
-    done = referrals.asked(app.store, job.id)
-    people = people_at(job.company, network, found)
+def lead(item: referrals.Lead) -> dict:
+    job = item.match.job
     return {
-        "number": number,
+        "number": item.number,
+        "closed": job.closed_at is not None,
         "id": job.id,
         "title": job.title,
         "company": job.company,
         "url": web_link(job.url),
         "source": source_label(job.source),
-        "asks": [ask(match, person, years, name) for person in people if person.name.lower() not in done],
-        "asked": [person.name for person in people if person.name.lower() in done],
+        "asks": [ask(job, message) for message in item.asks],
+        "asked": item.asked,
     }
 
 
-def ask(match: Match, person: referrals.Referrer, years: float | None, name: str) -> dict:
+def ask(job: Job, message: referrals.Ask) -> dict:
     """Someone to ask for a referral, how you know them and the message to send."""
+    person = message.person
     return {
         "name": person.name,
         "position": person.position,
         "how": person.how,
         "link": "" if web_link(person.link) == "#" else person.link,
         "email": person.email,
-        "subject": referrals.subject(match.job),
-        "text": referrals.message(match, person, years, name),
+        "subject": referrals.subject(job),
+        "text": message.text,
     }
 
 
@@ -124,7 +123,7 @@ def search(app: App, task: Task) -> dict:
     ready = alumni_search(settings, applicant)
     if not ready["ready"]:
         raise HirejutsuError(ready["note"] or "The alumni search is off. Turn it on in Settings.")
-    companies = [match.job.company for match in app.store.picks(now.date())]
+    companies = [match.job.company for match in app.store.picks(now.date()) if match.job.closed_at is None]
     if not companies:
         return {"summary": "No picks to search."}
     task.say(f"Looking for alumni at up to {count(settings['max_searches'], 'company', 'companies')}")

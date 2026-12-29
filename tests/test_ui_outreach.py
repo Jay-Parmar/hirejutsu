@@ -95,7 +95,24 @@ def test_a_pick_you_emailed_about_is_not_drafted_again(home):
     assert [draft["id"] for draft in data["drafts"]] == [3]
     assert data["emailed"] == [{"number": 1, "id": 1, "title": "Backend Engineer", "company": "Acme",
                                 "url": "https://acme.com/jobs/1", "source": "Greenhouse career pages",
-                                "to": "jobs@acme.com, jane@acme.com"}]
+                                "to": "jobs@acme.com, jane@acme.com", "closed": False}]
+
+
+def test_closed_picks_are_not_drafted_or_searched_but_keep_sent_mail(client, home, web):
+    with Store(home / "hirejutsu.db") as store:
+        store.record_listings("greenhouse", {"Acme": set()}, datetime.now(timezone.utc))
+    data = client.get("/api/outreach")
+    assert [draft["number"] for draft in data["drafts"]] == [3]
+    assert data["left_out"].endswith("Skipped 1 closed pick.")
+    assert find(client)["error"] == ""
+    assert not any("acme.com" in call[1] for call in web.calls)
+    day = datetime.now().astimezone().date()
+    page = (home / "reports" / f"outreach-{day}.md").read_text(encoding="utf-8")
+    assert "## 3. Platform Engineer at Initech" in page
+    assert "Acme" not in page
+    client.post("/api/outreach/1/sent", {"addresses": "jobs@acme.com"})
+    sent, = client.get("/api/outreach")["emailed"]
+    assert (sent["number"], sent["closed"], sent["to"]) == (1, True, "jobs@acme.com")
 
 
 def notes(home, job_id):

@@ -13,6 +13,7 @@ from rich.text import Text
 
 from ..desktop import open_url
 from ..errors import HirejutsuError
+from ..followups import unreviewed
 from ..learning import FEW, Application, Group, answer_days, by_channel, by_score, by_timing, load_applications
 from ..models import Job, Match
 from ..ranking import RANKING_DEFAULTS
@@ -373,9 +374,9 @@ def review(app, args) -> int:
 def review_picks(app, picks: list[Match], ask) -> int:
     """Ask what to do with each pick that is still new. ask(prompt) returns the reply, like input()."""
     console = app.console
-    todo = [(number, match) for number, match in enumerate(picks, start=1) if match.job.status == "new"]
+    todo = unreviewed(picks)
     if not todo:
-        console.print("All of today's picks have a status already. See 'hirejutsu list'.")
+        console.print("No open picks left to review today. See 'hirejutsu list'.")
         return 0
     done = Counter()
     for number, match in todo:

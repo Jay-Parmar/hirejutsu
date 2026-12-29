@@ -26,10 +26,10 @@ def recruiter_emails(request: Request) -> dict:
     app = request.app
     now = datetime.now().astimezone()
     settings = outreach.load_settings(app.config)
-    picks = list(enumerate(app.store.picks(now.date()), start=1))
-    kept = [(number, match) for number, match in picks if match.job.source in settings["sources"]]
+    picks = app.store.picks(now.date())
+    kept = [(number, match) for number, match in enumerate(picks, start=1) if match.job.source in settings["sources"]]
     sent = {number: emailed_to(app.store, match.job.id) for number, match in kept}
-    fresh = [(number, match) for number, match in kept if not sent[number]]
+    fresh = [(number, match) for number, match in kept if match.job.closed_at is None and not sent[number]]
     applicant = load_applicant(app.config)
     profile = load_profile(app.config) if fresh else None
     looked, found = load_found(app.config, now.date())
@@ -39,7 +39,7 @@ def recruiter_emails(request: Request) -> dict:
         "finding": finding(settings),
         "problem": search_problem(settings),
         "looked": looked,
-        "left_out": left_out(len(picks) - len(kept), len(picks)),
+        "left_out": outreach.left_out(picks, settings),
         "drafts": [draft(number, match, found.get(match.job.id), profile, applicant, settings)
                    for number, match in fresh],
         "emailed": [{**facts(number, match), "to": sent[number]} for number, match in kept if sent[number]],
@@ -74,7 +74,7 @@ def draft(number: int, match: Match, found: dict | None, profile: Profile, appli
 def facts(number: int, match: Match) -> dict:
     job = match.job
     return {"number": number, "id": job.id, "title": job.title, "company": job.company, "url": web_link(job.url),
-            "source": source_label(job.source)}
+            "source": source_label(job.source), "closed": job.closed_at is not None}
 
 
 def emailed_to(store: Store, job_id: int) -> str:
@@ -102,14 +102,6 @@ def search_problem(settings: dict) -> str:
     return ""
 
 
-def left_out(boards: int, picks: int) -> str:
-    """What outreach says about the picks from job boards, which get no email."""
-    if not boards:
-        return ""
-    return (f"Left out {boards} of {picks} picks because they come from job boards. Add their sources to "
-            "outreach.sources to write about them too.")
-
-
 @route("POST", "/api/outreach/<int:id>/sent")
 def note_sent(request: Request) -> dict:
     """Note that you emailed about a job, as outreach sent does. addresses are the ones you wrote to."""
@@ -134,7 +126,8 @@ def look(app: App, task: Task) -> dict:
     """hirejutsu outreach, with a line for each company: its site read, its recruiters searched, the drafts saved."""
     now = datetime.now().astimezone()
     settings = outreach.load_settings(app.config)
-    matches = [match for match in outreach.picks_to_write(app.store.picks(now.date()), settings)
+    picks = app.store.picks(now.date())
+    matches = [match for match in outreach.picks_to_write(picks, settings)
                if not outreach.emailed(app.store, match.job.id)]
     if not matches:
         return {"summary": "No picks to write about."}
@@ -149,7 +142,7 @@ def look(app: App, task: Task) -> dict:
                                      settings))
     rewritten = rewrite(app, task, drafts, profile) if settings["ai"] else set()
     task.say("Saving the drafts")
-    files = outreach.save_drafts(drafts, app.config, now.date())
+    files = outreach.save_drafts(drafts, app.config, now.date(), picks)
     save_found(app.config, now, drafts, rewritten)
     found = sum(1 for draft in drafts if draft.contacts)
     return {"summary": f"Found who to write to for {found} of {count(len(drafts), 'pick')}.",

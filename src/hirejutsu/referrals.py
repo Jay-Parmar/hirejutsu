@@ -75,6 +75,7 @@ class Lead:
     match: Match
     asks: list[Ask]
     asked: list[str] = field(default_factory=list)
+    number: int | None = None
 
 
 def read_connections(path: Path) -> list[Referrer]:
@@ -216,10 +217,47 @@ def asked_note(name: str) -> str:
     return f"Asked {name} for a referral"
 
 
+def asked_names(store: Store, job_id: int) -> list[str]:
+    """Names from referral notes, even if a contact is no longer in the network."""
+    notes = (ASKED.fullmatch(note) for _, _, note in store.history(job_id))
+    return list(dict.fromkeys(found.group(1) for found in notes if found))
+
+
 def asked(store: Store, job_id: int) -> set[str]:
     """The names, in lower case, of the people you asked for a referral for the job."""
-    notes = (ASKED.fullmatch(note) for _, _, note in store.history(job_id))
-    return {found.group(1).lower() for found in notes if found}
+    return {name.lower() for name in asked_names(store, job_id)}
+
+
+def picks_for_asks(store: Store, matches: list[Match], limit: int | None = None) -> list[Lead]:
+    """Keep closed picks only for their referral history."""
+    leads = []
+    active = [match.job.id for match in matches if match.job.closed_at is None]
+    selected = set(active[:limit] if limit else active)
+    for number, match in enumerate(matches, start=1):
+        if match.job.id in selected:
+            leads.append(Lead(match, [], number=number))
+        elif match.job.closed_at is not None:
+            names = asked_names(store, match.job.id)
+            if names:
+                leads.append(Lead(match, [], names, number))
+    return leads
+
+
+def draft_asks(store: Store, leads: list[Lead], network: Network, found: dict, years: float | None, name: str) -> None:
+    """Draft messages for open roles, skipping anyone already asked."""
+    for lead in leads:
+        job = lead.match.job
+        if job.closed_at is not None:
+            continue
+        known = network.at(job.company)
+        names = {person.name.lower() for person in known}
+        others = found.get(company_key(job.company), [])
+        done = asked(store, job.id)
+        for person in known + [person for person in others if person.name.lower() not in names]:
+            if person.name.lower() in done:
+                lead.asked.append(person.name)
+            else:
+                lead.asks.append(Ask(person, message(lead.match, person, years, name)))
 
 
 def asked_command(job: Job, person: Referrer) -> str:
@@ -234,8 +272,10 @@ def markdown(leads: list[Lead], day: date) -> str:
     lines = [f"# Referrals for {day.isoformat()}", ""]
     for number, lead in enumerate(leads, start=1):
         job = lead.match.job
-        lines += [f"## {number}. {job.title} at {job.company}",
+        lines += [f"## {lead.number or number}. {job.title} at {job.company}",
                   f"{job.url} | via {source_label(job.source)} | id {job.id}", ""]
+        if job.closed_at is not None:
+            lines += ["Closed.", ""]
         if not lead.asks and not lead.asked:
             lines += ["Nobody you know here.", ""]
         for ask in lead.asks:
@@ -289,10 +329,10 @@ def _lead_html(number: int, lead: Lead) -> str:
         people.append(f'<p class="asked">Asked already: {escape(", ".join(lead.asked))}</p>')
     shown = "\n".join(people) or '<p class="nobody">Nobody you know here.</p>'
     return f"""<li class="job">
-<div class="rank">{number}</div>
+<div class="rank">{lead.number or number}</div>
 <div>
 <h2><a href="{escape(web_link(job.url))}" target="_blank" rel="noopener noreferrer">{escape(job.title)}</a></h2>
-<p class="company">{escape(job.company)}</p>
+<p class="company">{escape(job.company)}{" (closed)" if job.closed_at is not None else ""}</p>
 <p class="facts"><span>via {escape(source_label(job.source))}</span><span>id {job.id}</span></p>
 {shown}
 </div>

@@ -471,6 +471,22 @@ def test_skills_count_when_the_job_uses_another_spelling():
     assert match.reasons == ["Skills: PostgreSQL, Kubernetes (2 of 2)"]
 
 
+@pytest.mark.parametrize("skill, found, missing", [
+    ("Python", "PYTHON_3", "Python3"),
+    ("C++", "C++/C#", "abc++"),
+    ("CI/CD", "CONTINUOUS DELIVERY", "continuous, delivery"),
+    ("AWS", "Amazon Web Services", "Amazon Web Services2"),
+    ("Node.js", "Node.js", "Node.jsx"),
+    ("Go", "Services in Go", "Go-live"),
+    ("PostgreSQL", "SQL\u2022Postgres", "SQL\u2022postgresql14"),
+    ("++", "Use ++ here", "Use a++ here"),
+])
+def test_skill_spellings_still_require_the_whole_term(skill, found, missing):
+    jobs = [job("1", "Engineer", "A", found), job("2", "Engineer", "B", missing)]
+    matches = rank(jobs, Profile(skills=[skill]), settings())
+    assert [match.job.id for match in matches] == [1]
+
+
 def test_plain_word_skills_need_their_exact_case_in_jobs():
     jobs = [
         job("1", "Engineer", company="A", description="Own our go-to-market tooling"),

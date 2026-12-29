@@ -47,9 +47,6 @@ PROVIDERS = {
 # Thinking counts toward this limit, so leave plenty of room for the answer itself.
 MAX_TOKENS = 16000
 
-# Part of the cache key. Bump it when the scoring prompt changes so old scores are not reused.
-PROMPT_VERSION = 1
-
 SYSTEM = (
     "You help a job seeker decide where to apply. You compare their resume with job postings and judge "
     "the fit honestly: skills, experience, seniority, location and must-have requirements."
@@ -138,25 +135,35 @@ def _ask_openai(system: str, prompt: str, settings: dict, client: http.Client) -
 def rerank(matches: list[Match], profile: Profile, settings: dict, store: Store, client: http.Client) -> list[Match]:
     """Blend AI fit scores into the matches, reusing cached ones, and return them best first."""
     resume = profile.text[: settings["max_resume_chars"]]
-    key = _resume_hash(resume)
+    model = settings["model"]
     scores = {}
+    todo = []
+    keys = {}
     for match in matches:
-        cached = store.ai_score(match.job.id, settings["model"], key)
-        if cached is not None:
-            scores[match.job.id] = cached
-    todo = [match.job for match in matches if match.job.id not in scores]
+        job = match.job
+        key = _score_key(job, resume, settings)
+        cached = store.ai_score(job.id, model, key)
+        if cached is None:
+            keys[job.id] = key
+            todo.append(job)
+        else:
+            scores[job.id] = cached
     size = max(1, settings["batch_size"])
     for start in range(0, len(todo), size):
         found = _score_batch(todo[start:start + size], resume, settings, client)
-        store.save_ai_scores(settings["model"], key, found)
-        scores.update(found)
+        for job_id, score in found.items():
+            store.save_ai_scores(model, keys[job_id], {job_id: score})
+            scores[job_id] = score
     rescored = [_blend(match, scores.get(match.job.id), settings["weight"]) for match in matches]
     return sorted(rescored, key=lambda match: match.score, reverse=True)
 
 
-def _resume_hash(resume: str) -> str:
-    """Changes with the resume text or the prompt version, so stale cached scores are not used."""
-    return hashlib.sha256(f"{PROMPT_VERSION}\n{resume}".encode()).hexdigest()
+def _score_key(job: Job, resume: str, settings: dict) -> str:
+    """Hash each job's scoring prompt independently of its batch."""
+    prompt = _build_prompt(resume, [job], SCORE_REQUEST, settings["max_description_chars"])
+    endpoint = requests.utils.urldefragauth(settings["base_url"]).rstrip("/")
+    inputs = [settings["provider"], endpoint, SYSTEM, prompt]
+    return hashlib.sha256(json.dumps(inputs).encode()).hexdigest()
 
 
 def _score_batch(jobs: list[Job], resume: str, settings: dict, client: http.Client) -> dict[int, tuple[float, str]]:

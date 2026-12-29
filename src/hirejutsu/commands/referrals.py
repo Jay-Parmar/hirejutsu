@@ -36,14 +36,25 @@ def draft_asks(app, args) -> int:
         app.console.print(f"No picks for {day}. Run 'hirejutsu run' first.")
         return 1
     settings = referrals.load_settings(app.config)
-    matches = matches[:args.n] if args.n else matches
-    network = referrals.load_network(app.config)
-    if not network:
-        app.console.print(Text(f"No contacts yet. Save your LinkedIn Connections.csv as "
-                               f"{app.config.path(settings['connections'])}, see Referrals in the README."))
-    applicant = load_applicant(app.config)
-    found = search_alumni(app, matches, settings, applicant)
-    leads = find_leads(app, matches, network, found, applicant.name)
+    leads = referrals.picks_for_asks(app.store, matches, args.n)
+    active = [lead.match for lead in leads if lead.match.job.closed_at is None]
+    if not active:
+        app.console.print("No open picks to ask about.")
+        if not leads:
+            return 0
+    else:
+        network = referrals.load_network(app.config)
+        if not network:
+            app.console.print(Text(f"No contacts yet. Save your LinkedIn Connections.csv as "
+                                   f"{app.config.path(settings['connections'])}, see Referrals in the README."))
+        applicant = load_applicant(app.config)
+        found = search_alumni(app, active, settings, applicant)
+        referrals.draft_asks(app.store, leads, network, found, load_profile(app.config).years, applicant.name)
+        if not applicant.name and any(lead.asks for lead in leads):
+            app.console.print("Your name is missing from the sign off. Run 'hirejutsu applicant --edit' to add it.")
+    left_out = sum(len(lead.asked) for lead in leads)
+    if left_out:
+        app.console.print(f"Left out {left_out} {'person' if left_out == 1 else 'people'} you already asked.")
     print_leads(app.console, leads, day)
     show_saved(app, referrals.save_pages(leads, app.config, day), args.open)
     return 0
@@ -67,42 +78,15 @@ def search_alumni(app, matches: list[Match], settings: dict, applicant: Applican
         return alumni.search(app.client, key, companies, shared, settings["max_searches"])
 
 
-def find_leads(app, matches: list[Match], network: referrals.Network, found: dict, name: str) -> list[referrals.Lead]:
-    """Each pick with a message for everyone you know or found at its company that you did not ask yet."""
-    profile = load_profile(app.config)
-    leads = []
-    for match in matches:
-        done = referrals.asked(app.store, match.job.id)
-        lead = referrals.Lead(match, [])
-        for person in people_at(match.job.company, network, found):
-            if person.name.lower() in done:
-                lead.asked.append(person.name)
-            else:
-                lead.asks.append(referrals.Ask(person, referrals.message(match, person, profile.years, name)))
-        leads.append(lead)
-    if not name and any(lead.asks for lead in leads):
-        app.console.print("Your name is missing from the sign off. Run 'hirejutsu applicant --edit' to add it.")
-    left_out = sum(len(lead.asked) for lead in leads)
-    if left_out:
-        app.console.print(f"Left out {left_out} {'person' if left_out == 1 else 'people'} you already asked.")
-    return leads
-
-
-def people_at(company: str, network: referrals.Network, found: dict) -> list[referrals.Referrer]:
-    """Everyone you know at the company, then the people the search found there that you do not know."""
-    known = network.at(company)
-    names = {person.name.lower() for person in known}
-    others = found.get(referrals.company_key(company), [])
-    return known + [person for person in others if person.name.lower() not in names]
-
-
 def print_leads(console, leads: list[referrals.Lead], day: date) -> None:
     table = Table("#", "ID", "Job", "Company", "Who to ask", title=f"Referrals for {day}")
     for number, lead in enumerate(leads, start=1):
         job = lead.match.job
         people = ", ".join(ask.person.name for ask in lead.asks) or ("asked already" if lead.asked else "nobody")
-        table.add_row(str(number), str(job.id), Text(job.title, style=Style(link=job.url)), Text(job.company),
-                      Text(people))
+        if job.closed_at is not None:
+            people = "closed"
+        table.add_row(str(lead.number or number), str(job.id), Text(job.title, style=Style(link=job.url)),
+                      Text(job.company), Text(people))
     console.print(table)
 
 

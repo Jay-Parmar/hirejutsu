@@ -210,6 +210,26 @@ def test_search_for_alumni_finds_people_from_your_school_in_the_background(page,
     expect(page.locator(".looker p")).to_have_text(re.compile(r"Tavily search\. Last done at \d\d:\d\d\.$"))
 
 
+def test_people_skips_closed_picks_and_shows_contact_history(page, home):
+    now = datetime.now(timezone.utc)
+    with Store(home / "hirejutsu.db") as store:
+        store.record_listings("greenhouse", {"Razorpay": set()}, now)
+        store.record_listings("lever", {"Microsoft": set(), "Initech": set()}, now)
+    page.reload()
+    expect(page.locator(".empty h2")).to_have_text("No open picks")
+    with Store(home / "hirejutsu.db") as store:
+        store.add_note(1, "Asked Priya Sharma for a referral")
+        store.add_note(1, "Emailed jobs@razorpay.com")
+    page.reload()
+    expect(page.locator(".card .badge")).to_have_text("Closed")
+    expect(page.locator(".asked")).to_have_text("Asked already: Priya Sharma")
+    expect(page.locator(".person, .looker, .nobody")).to_have_count(0)
+    page.get_by_role("button", name="Recruiter emails").click()
+    expect(card(page, "Emailed already")).to_contain_text("jobs@razorpay.com")
+    expect(page.locator(".card .badge")).to_have_text("Closed")
+    expect(page.locator(".looker")).to_have_count(0)
+
+
 def test_a_day_without_picks_leads_to_run(page, home):
     with Store(home / "hirejutsu.db") as store, store.conn:
         store.conn.execute("DELETE FROM picks")

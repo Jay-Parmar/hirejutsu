@@ -54,15 +54,17 @@ function switcher(screen) {
 
 // The picks where you know someone, each with a message to everyone you have not asked yet, then the others.
 function referrals(data, load, screen) {
+  if (!data.picks.length && data.closed) return empty("No open picks", "All of today's picks have closed.");
   if (!data.picks.length) return noPicks("Who you know at their companies shows here.");
+  const active = data.picks.some((pick) => !pick.closed);
   const known = data.picks.filter((pick) => pick.asks.length || pick.asked.length);
   const nobody = data.picks.filter((pick) => !pick.asks.length && !pick.asked.length);
   // The alumni search, or why it can't run when it is on.
-  const search = data.search.ready
+  const search = active && (data.search.ready
     ? looker(screen, "Search for alumni", "/api/referrals/search", data.search.note, data.searched)
-    : data.search.note && h("p", { class: "intro" }, data.search.note);
+    : data.search.note && h("p", { class: "intro" }, data.search.note));
   return [
-    data.connections.count === 0 && card("No LinkedIn connections yet", h("p", {}, data.connections.how)),
+    active && data.connections.count === 0 && card("No LinkedIn connections yet", h("p", {}, data.connections.how)),
     search,
     data.unsigned && unsigned(),
     known.map((pick) => card(title(pick), pick.asks.map((each) => person(pick, each, load)), asked(pick))),
@@ -105,7 +107,8 @@ function unsigned() {
 
 // A pick as its number, its title, which leads to its Job screen, and its company.
 function title(pick) {
-  return [`#${pick.number} `, h("a", { href: `#/jobs/${pick.id}` }, pick.title), ` at ${pick.company}`];
+  return [`#${pick.number} `, h("a", { href: `#/jobs/${pick.id}` }, pick.title), ` at ${pick.company}`,
+    pick.closed && badge("Closed")];
 }
 
 function company(pick) {

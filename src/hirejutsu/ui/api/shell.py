@@ -4,6 +4,7 @@ import re
 from datetime import datetime, timedelta
 
 from ...desktop import open_url
+from ...followups import unreviewed
 from ...report import web_link
 from ..routes import ApiError, Request, route
 
@@ -17,7 +18,7 @@ def status(request: Request) -> dict:
     """What the status area says, and how many of the day's picks are still new, for the count beside Today."""
     store, now = request.app.store, datetime.now().astimezone()
     times = [datetime.fromisoformat(row["started_at"]) for row in store.last_fetches()]
-    left = sum(match.job.status == "new" for match in store.picks(now.date()))
+    left = len(unreviewed(store.picks(now.date())))
     return {"fetched": fetched(max(times, default=None), now), "left": left}
 
 
