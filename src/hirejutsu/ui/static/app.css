@@ -1432,6 +1432,115 @@ kbd {
   max-width: 24rem;
 }
 
+.job-tools select {
+  min-height: 36px;
+  margin-left: auto;
+  font-size: var(--text-sm);
+}
+
+.job-results {
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--panel);
+  box-shadow: var(--shadow-low);
+  list-style: none;
+}
+
+.job-results li + li {
+  border-top: 1px solid var(--line);
+}
+
+.job-results a {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  gap: 16px;
+  align-items: center;
+  padding: 14px 18px;
+  border-radius: var(--radius-lg);
+  color: var(--muted);
+  font-size: var(--text-sm);
+  text-decoration: none;
+}
+
+.job-results a:is(:hover, :focus-visible) {
+  background: var(--soft);
+  color: var(--accent);
+}
+
+.job-summary {
+  display: grid;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+
+.job-summary strong {
+  color: var(--ink);
+  font: 600 var(--text-lg) / 1.35 var(--font-display);
+}
+
+.job-state,
+.job-pager {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.job-state time {
+  min-width: 6em;
+  text-align: right;
+}
+
+.job-results .badge.new {
+  background: var(--good-soft);
+  color: var(--good);
+}
+
+.job-pager {
+  justify-content: flex-end;
+  margin: 12px 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+@media (max-width: 760px) {
+  .job-results a {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 6px 12px;
+    padding: 14px;
+  }
+
+  .job-results .monogram {
+    align-self: start;
+    grid-row: span 2;
+  }
+
+  .job-results .icon {
+    display: none;
+  }
+
+  .job-state,
+  .job-pager {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .job-pager button {
+    padding: 0 8px;
+  }
+
+  .job-state time {
+    min-width: 0;
+  }
+
+  .job-tools select {
+    flex: 1;
+    margin: 0;
+  }
+}
+
 /* Job */
 
 .back {
