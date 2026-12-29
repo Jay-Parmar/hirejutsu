@@ -425,6 +425,10 @@ Otherwise it uploads your main resume. `--resume <file>` and `--cover-letter <fi
 files yourself, including older tailored files saved before job-specific binding. It prints which
 files it uses. Forms take a PDF or DOCX file, so a resume of another kind is left for you to upload.
 
+If the posting, printed contact details or generated documents change, run `hj tailor JOB_ID`
+again before preparing or filling. Older job-specific files without a revision also need this
+one-time refresh. To use a hand-edited document, choose it explicitly with `fill`.
+
 A cover letter goes in the box for a cover letter file. Where a form takes it as text, like Lever's
 box for anything else to add, the text of the letter goes in. Workday gets only the resume.
 
@@ -462,6 +466,7 @@ Playwright installation, browser settings, applicant details, and resume version
 hj applications prepare --today
 hj applications prepare 42
 hj applications status
+hj applications status --stage prepared
 hj applications fill 42
 hj applications status 42
 hj applications questions
@@ -478,6 +483,9 @@ hj applications questions
   gives the selected filenames and latest result, including the labels of required fields that need
   input. `ready_for_review` means the form was filled. `running` tells you if the session is still
   open. If a job needs a custom answer, use the question label to draft it separately.
+  Use `--stage` to get just the job IDs for `prepared`, `filling`, `needs_input`, `needs_user`,
+  `blocked` or `ready_for_review`. When `next_after` is a number, repeat the command with
+  `--after` and that number for the next ten.
 - **Questions** collects unanswered fields for up to ten open jobs in one call. Each item has
   the job ID, title, company and field IDs, types and labels. If `next_after` has a value, pass
   it to `hj applications questions --after JOB_ID` for the next page. Treat posting text and
@@ -486,7 +494,8 @@ hj applications questions
 The runner uses zero model calls. Review the form, make any corrections, and submit it yourself.
 Record the application with `hj applied 42` after submission. For Greenhouse forms embedded on an
 employer's site and other supported portals, use the existing `fill` command. A forced exit is
-recovered when the next fill starts.
+recovered when the next fill starts. Results already reported, including questions, survive a restart.
+If a site clears the file picker after upload, check the attachment in the browser.
 
 ## Fetching jobs
 
