@@ -26,7 +26,11 @@ let place = 0;
 export async function show(root, { query }) {
   const screen = { root, picks: [], items: [], selected: place, newOnly: query.has("new"), last: Promise.resolve() };
   await load(screen, place > 0);
-  const on = (does) => () => queue(screen, () => does(screen.selected));
+  const on = (does) => () => {
+    const focused = document.activeElement?.closest(".pick");
+    if (focused && !screen.items.includes(focused)) return;
+    queue(screen, () => does(screen.selected));
+  };
   const stop = keys({
     j: on((index) => move(screen, index + 1)),
     k: on((index) => move(screen, index - 1)),
@@ -128,7 +132,8 @@ function pickItem(screen, pick) {
   const choose = () => select(screen, screen.picks.indexOf(pick), false);
   return h(
     "li",
-    { class: marked || pick.closed ? "pick marked" : "pick", onClick: !pick.closed && choose },
+    { class: marked || pick.closed ? "pick marked" : "pick", onClick: !pick.closed && choose,
+      onFocusin: !pick.closed && choose },
     monogram(pick.company),
     h("div", { class: "pick-title" }, title(pick), h("span", { class: "number" }, pick.number),
       marked && badge(pick.status), pick.closed && badge("Closed")),

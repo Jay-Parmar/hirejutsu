@@ -250,6 +250,10 @@ def test_closed_picks_stay_visible_but_keys_and_progress_skip_them(page, home, o
     expect(closed.locator(".badge")).to_have_text("Closed")
     expect(closed.get_by_role("button")).to_have_count(0)
     expect(closed.locator(".reasons")).to_have_count(0)
+    closed.locator("h2 a").focus()
+    page.keyboard.press("a")
+    page.keyboard.press("o")
+    page.locator(".pick").first.locator("h2 a").focus()
     expect(page.get_by_role("progressbar")).to_have_attribute("max", "2")
     expect(page.locator("#nav a").first).to_have_attribute("data-count", "2")
     page.keyboard.press("j")
@@ -478,6 +482,19 @@ def test_a_s_and_l_mark_the_selected_pick_and_go_on_to_the_next(page, home):
     expect(page.locator(".pick:last-child .badge")).to_have_text("saved")
     assert statuses(home) == {1: "applied", 2: "skipped", 3: "saved"}
     assert notes(home, 2) == ["Skipped: too far"]
+
+
+def test_shortcuts_act_on_the_focused_pick_once_per_press(page, home, opened):
+    page.get_by_role("button", name="New only").click()
+    page.locator(".pick h2 a").nth(1).focus()
+    expect(page.locator(".selected .number")).to_have_text("2")
+    page.keyboard.down("l")
+    page.keyboard.down("l")
+    page.keyboard.up("l")
+    page.keyboard.press("o")
+    expect(page.locator(".toast").last).to_have_text("Opened #3 in your browser")
+    assert statuses(home) == {1: "new", 2: "saved", 3: "new"}
+    assert opened == ["https://jobs.lever.co/initech/c"]
 
 
 def test_two_quick_presses_mark_two_picks_and_none_twice(page, home):
