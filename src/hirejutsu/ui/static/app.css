@@ -544,6 +544,7 @@ button:disabled {
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
   background: var(--panel);
+  overflow-wrap: anywhere;
 }
 
 .card h2 {
@@ -1981,11 +1982,15 @@ button.file:hover {
 
 /* Setup */
 
+.setup {
+  max-width: 56rem;
+}
+
 .steps {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 20px;
-  margin: 0 0 16px;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0 0 24px;
   padding: 0;
   color: var(--muted);
   font-size: var(--text-sm);
@@ -1994,24 +1999,107 @@ button.file:hover {
 }
 
 .steps li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-block: 8px 12px;
+  border-bottom: 3px solid var(--line);
   counter-increment: step;
 }
 
 .steps li::before {
-  content: counter(step) ". ";
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--panel);
+  content: counter(step);
+  font-weight: 600;
 }
 
 .steps .done {
+  border-color: var(--accent);
   color: var(--ink);
 }
 
+.steps .done::before {
+  background: var(--accent-soft);
+  color: var(--accent);
+  content: "✓";
+}
+
 .steps .current {
+  border-color: var(--accent);
   color: var(--accent);
   font-weight: 600;
 }
 
+.steps .current::before {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
 .step-buttons {
   justify-content: flex-end;
+}
+
+.step-buttons button {
+  min-width: 96px;
+  min-height: 38px;
+}
+
+.resume-drop {
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  margin: 18px 0;
+  padding: 28px 12px;
+  border: 1px dashed var(--accent);
+  border-radius: var(--radius-lg);
+  background: var(--soft);
+  text-align: center;
+}
+
+.resume-drop.dragging {
+  outline: 3px solid var(--accent);
+  background: var(--accent-soft);
+}
+
+.resume-drop[aria-busy] {
+  cursor: progress;
+}
+
+.resume-drop .icon {
+  width: 42px;
+  height: 42px;
+  margin-bottom: 4px;
+  padding: 9px;
+  border-radius: 12px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.resume-drop strong {
+  font: 600 var(--text-lg) var(--font-display);
+}
+
+.resume-drop button {
+  margin-top: 10px;
+}
+
+.card .resume-folder {
+  margin: 18px 0 0;
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+@media (max-width: 710px), (min-width: 841px) and (max-width: 935px) {
+  .steps {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    font-size: var(--text-xs);
+  }
 }
 
 .intro {
