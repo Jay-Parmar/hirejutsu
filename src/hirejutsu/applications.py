@@ -15,7 +15,7 @@ from .app import App
 from .applicant import Applicant, load_applicant
 from .destinations import target_for
 from .errors import HirejutsuError
-from .fill import OutdatedDocuments, tailored_for
+from .fill import OutdatedDocuments, saved_link, tailored_for
 from .fit import fits, resume_texts
 from .forms import UPLOADS
 from .models import Job
@@ -56,8 +56,16 @@ def eligible_job(app: App, job_id: int) -> Job:
     return job
 
 
+def job_target(app: App, job: Job) -> tuple[str, str] | None:
+    """Only use a saved Greenhouse board when its link still identifies the same posting."""
+    try:
+        return target_for(saved_link(app.config, job))
+    except HirejutsuError:
+        return None
+
+
 def make_plan(app: App, job: Job) -> tuple[dict, Applicant]:
-    destination = target_for(job.url)
+    destination = job_target(app, job)
     if destination is None:
         raise ApplicationBlocked("unsupported_portal")
     portal, url = destination

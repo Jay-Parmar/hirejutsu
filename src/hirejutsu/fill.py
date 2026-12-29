@@ -66,6 +66,23 @@ def posting(link: str) -> tuple[str, str] | None:
     return found if found[1] else None
 
 
+def assisted(link: str, found: tuple[str, str]) -> bool:
+    """Only Workday and embedded Greenhouse forms use the assisted workflow."""
+    url = urlparse(link)
+    if url.scheme != "https" or url.netloc.lower() != url.hostname or re.search(r"[\s\\]", link):
+        return False
+    if found[0] == "workday":
+        return url.hostname.endswith(WORKDAY_HOSTS)
+    if found[0] != "greenhouse" or not found[1].isdigit():
+        return False
+    query = parse_qs(url.query)
+    if url.hostname in GREENHOUSE_HOSTS:
+        return url.path.rstrip("/") == "/embed/job_app" and query.get("token") == [found[1]]
+    if url.hostname in (*LEVER_HOSTS, ASHBY_HOST) or url.hostname.endswith(WORKDAY_HOSTS):
+        return False
+    return query.get("gh_jid") == [found[1]]
+
+
 def form_page(link: str, system: str) -> str:
     """The link of the page with the job's form. Greenhouse and Workday show it on the job's own page."""
     url = urlparse(link)
@@ -82,10 +99,23 @@ def saved_link(config: Config, job: Job) -> str:
     Greenhouse jobs often link to the company's own site, which may show the form in its own way. The board
     is known when the company is among yours.
     """
-    if job.source != "greenhouse" or urlparse(job.url).hostname in GREENHOUSE_HOSTS:
+    if job.source != "greenhouse" or not job.external_id.isdigit() or not job.company:
         return job.url
-    board = next((company.slug for company in companies_for(config, "greenhouse") if company.name == job.company), "")
-    return f"https://job-boards.greenhouse.io/{board}/jobs/{job.external_id}" if board else job.url
+    url = urlparse(job.url)
+    if url.hostname in GREENHOUSE_HOSTS or url.scheme != "https" or url.hostname != url.netloc.lower():
+        return job.url
+    if url.hostname in (*LEVER_HOSTS, ASHBY_HOST) or url.hostname.endswith(WORKDAY_HOSTS):
+        return job.url
+    named = parse_qs(url.query, keep_blank_values=True).get("gh_jid")
+    last = url.path.rstrip("/").rsplit("/", 1)[-1]
+    if (named and named != [job.external_id]) or (last.isdigit() and last != job.external_id):
+        return job.url
+    if not named and last != job.external_id:
+        return job.url
+    boards = {company.slug for company in companies_for(config, "greenhouse") if company.name == job.company}
+    if len(boards) != 1:
+        return job.url
+    return f"https://job-boards.greenhouse.io/{boards.pop()}/jobs/{job.external_id}"
 
 
 class OutdatedDocuments(HirejutsuError):
