@@ -569,6 +569,27 @@ def card(page, title: str):
     return page.locator(".card").filter(has=page.get_by_role("heading", name=title, exact=True))
 
 
+def test_receipt_distinguishes_confirmed_documents_from_earlier_plans(page, home):
+    plan = {"job_key": "lever:a", "portal": "lever", "url": "https://jobs.lever.co/acme/a/apply",
+            "resume": {"path": "private/resume.pdf", "sha256": "a" * 64}}
+    with Store(home / "hirejutsu.db") as store:
+        store.prepare_application(1, plan)
+        store.set_status(1, "applied")
+        store.set_status(1, "new")
+        assert store.claim_application(1, plan)
+        store.finish_application(1, {"status": "ready_for_review"})
+        store.release_application(1)
+        store.set_status(1, "applied", confirm_plan=plan)
+    show_job(page, 1)
+    receipts = card(page, "Application receipts")
+    expect(receipts.locator("summary").first).to_contain_text("Attempt 2")
+    expect(receipts.locator("summary").first).to_contain_text("Documents confirmed")
+    expect(receipts.locator("summary").last).to_contain_text("Planned only")
+    expect(receipts).to_contain_text("resume.pdf")
+    expect(receipts).to_contain_text("a" * 64)
+    expect(receipts).not_to_contain_text("private")
+
+
 def test_a_job_shows_how_it_scores_as_explain_does(page):
     show_job(page, 1)
     score = card(page, "Score")

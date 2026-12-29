@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from hirejutsu import applications
 from hirejutsu.models import Job
 from hirejutsu.store import Store
 from uiclient import AppClient
@@ -179,6 +180,35 @@ def test_a_status_change_is_saved(home, client):
     assert client.post("/api/jobs/2/status", {"status": "saved"}) == {"id": 2, "status": "saved"}
     assert client.post("/api/jobs/2/status", {"status": "applied"}) == {"id": 2, "status": "applied"}
     assert history(home, 2) == [("saved", ""), ("applied", "")]
+
+
+def test_confirming_files_is_bound_to_the_plan_shown_to_the_applicant(home, client):
+    plan = {"portal": "lever", "url": "https://jobs.lever.co/acme/1/apply", "job_key": "lever:1",
+            "resume": {"path": "private/document.pdf", "sha256": "a" * 64}}
+    with Store(home / "hirejutsu.db") as store:
+        store.set_status(1, "new")
+        store.prepare_application(1, plan)
+        assert store.claim_application(1, plan)
+        store.finish_application(1, {"status": "needs_input"})
+        store.release_application(1)
+    url = "/api/jobs/1/status"
+    stale = {"status": "applied", "confirm_plan": "old"}
+    assert client.send("POST", url, stale).status == 400
+    assert client.get("/api/jobs/1")["status"] == "new"
+    confirmed = {"status": "applied", "confirm_plan": applications.revision(plan)}
+    assert client.post(url, confirmed) == {"id": 1, "status": "applied"}
+    first, second = client.get("/api/jobs/1")["receipts"]
+    assert not first["confirmed"]
+    assert (second["attempt"], second["confirmed"], second["channel"]) == (2, True, "lever")
+    assert second["url"] == plan["url"]
+    assert second["attachments"]["resume"] == {"name": "document.pdf", "sha256": "a" * 64}
+    assert "private" not in str(second)
+    assert client.send("POST", url, confirmed).status == 400
+
+
+def test_receipts_do_not_link_unsafe_destinations(client):
+    client.post("/api/jobs/2/status", {"status": "applied"})
+    assert client.get("/api/jobs/2")["receipts"][0]["url"] == "#"
 
 
 def test_a_skip_keeps_its_reason_as_a_note_as_skip_reason_does(home, client):
