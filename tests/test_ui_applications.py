@@ -95,7 +95,7 @@ def test_inbox_flags_changed_plans_without_returning_applicant_data(home):
         assert card["destination"] == "https://jobs.lever.co/acme/backend/apply"
         (home / "applicant.yaml").write_text("first_name: Changed\n", encoding="utf-8")
         with Store(home / "hirejutsu.db") as store:
-            store.upsert_jobs([Job("lever", "backend", "New role", "Acme", "https://jobs.lever.co/acme/other")],
+            store.upsert_jobs([Job("lever", "backend", "New role", "Acme", "https://careers.example.org/acme/other")],
                               datetime.now(timezone.utc))
         updated = client.get("/api/applications")["items"][0]
         assert updated["changed"] == ["destination", "posting", "applicant"]
