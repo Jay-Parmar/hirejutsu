@@ -98,6 +98,17 @@ def test_n_limits_the_drafts(home, client):
     assert "Initech" not in text
 
 
+def test_closed_picks_are_not_searched_or_counted_against_the_limit(home, client, capsys):
+    save_picks(home, DAY, ACME, INITECH)
+    with Store(home / "hirejutsu.db") as store:
+        store.record_listings("greenhouse", {ACME.company: set()}, datetime.now(timezone.utc))
+    assert run(home, "--day", str(DAY), "-n", "1") == 0
+    assert "Skipped 1 closed pick." in capsys.readouterr().out
+    assert not any("acme.com" in call[1] for call in client.calls)
+    assert "## 2. Platform Engineer at Initech" in saved(home, DAY)
+    assert '<div class="rank">2</div>' in saved(home, DAY, "html")
+
+
 def test_open_shows_the_html_page(home, client, opened):
     save_picks(home, DAY, ACME)
     assert run(home, "--day", "2026-11-04", "--open") == 0
@@ -150,7 +161,7 @@ def test_jobs_you_emailed_about_are_left_out_next_time(home, client, capsys):
     assert "Left out 1 you already emailed about" in capsys.readouterr().out
     text = saved(home, DAY)
     assert "Backend Engineer at Acme" not in text
-    assert "## 1. Platform Engineer at Initech" in text
+    assert "## 2. Platform Engineer at Initech" in text
 
 
 def search_with_tavily(home):

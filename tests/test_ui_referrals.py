@@ -73,7 +73,7 @@ def test_referrals_has_each_pick_with_a_message_to_everyone_you_know_there(clien
     first, second = data["picks"]
     assert first == {
         "number": 1, "id": 1, "title": "Backend Engineer", "company": "Razorpay Software Private Limited",
-        "url": "https://razorpay.com/jobs/1", "source": "Greenhouse career pages", "asked": [],
+        "url": "https://razorpay.com/jobs/1", "source": "Greenhouse career pages", "asked": [], "closed": False,
         "asks": [{
             "name": "Priya Sharma", "position": "SDE 2", "how": "LinkedIn connection",
             "link": "https://www.linkedin.com/in/priya-sharma-1a2b3c", "email": "",
@@ -85,6 +85,22 @@ def test_referrals_has_each_pick_with_a_message_to_everyone_you_know_there(clien
 
 def test_referrals_counts_your_connections(client):
     assert client.get("/api/referrals")["connections"] == {"count": 3, "how": ""}
+
+
+def test_closed_picks_are_not_drafted_or_searched_but_keep_referral_notes(client, home, web, monkeypatch):
+    monkeypatch.setenv("TAVILY_API_KEY", "tvly-test")
+    search_with_tavily(home)
+    web.routes["https://api.tavily.com/search"] = fixture("tavily_alumni.json")
+    with Store(home / "hirejutsu.db") as store:
+        store.record_listings("greenhouse", {RAZORPAY.company: set()}, datetime.now(timezone.utc))
+    data = client.get("/api/referrals")
+    assert [pick["number"] for pick in data["picks"]] == [2]
+    assert data["count"] == "Nobody to ask yet"
+    assert search_alumni(client)["error"] == ""
+    assert [call[3]["query"].split()[0] for call in web.calls] == ["Initech"]
+    client.post("/api/referrals/1/asked", {"name": "Former contact"})
+    closed = client.get("/api/referrals")["picks"][0]
+    assert (closed["number"], closed["closed"], closed["asks"], closed["asked"]) == (1, True, [], ["Former contact"])
 
 
 def test_without_connections_it_says_how_to_get_them(home):

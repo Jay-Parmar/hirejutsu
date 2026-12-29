@@ -2,7 +2,7 @@
 
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from html import escape
 from importlib import resources
@@ -46,6 +46,7 @@ class Draft:
     subject: str
     body: str
     signature: str
+    number: int | None = None
 
     @property
     def best(self) -> Contact | None:
@@ -70,8 +71,21 @@ def search_key(settings: dict) -> str:
 
 
 def picks_to_write(matches: list[Match], settings: dict) -> list[Match]:
-    """The picks from the sources in outreach.sources."""
-    return [match for match in matches if match.job.source in settings["sources"]]
+    """Open picks from the sources in outreach.sources."""
+    return [match for match in matches if match.job.closed_at is None and match.job.source in settings["sources"]]
+
+
+def left_out(matches: list[Match], settings: dict) -> str:
+    """Why some of the day's picks have no draft."""
+    closed = sum(match.job.closed_at is not None for match in matches)
+    boards = len(matches) - closed - len(picks_to_write(matches, settings))
+    reasons = []
+    if boards:
+        reasons.append(f"Left out {boards} of {len(matches)} picks because they come from job boards. "
+                       "Add their sources to outreach.sources to write about them too.")
+    if closed:
+        reasons.append(f"Skipped {closed} closed {'pick' if closed == 1 else 'picks'}.")
+    return " ".join(reasons)
 
 
 def draft(match: Match, contacts: list[Contact], people: list[Person], profile: Profile, applicant: Applicant,
@@ -177,7 +191,7 @@ def markdown(drafts: list[Draft], day: date) -> str:
     lines = [f"# Recruiter emails for {day.isoformat()}", ""]
     for number, draft in enumerate(drafts, start=1):
         job = draft.match.job
-        lines += [f"## {number}. {job.title} at {job.company}",
+        lines += [f"## {draft.number or number}. {job.title} at {job.company}",
                   f"{job.url} | via {source_label(job.source)} | id {job.id}", "", "Who to write to:"]
         lines += [f"- {contact_line(group)}" for group in contact_groups(draft.contacts)] or ["- Nobody found."]
         if draft.people:
@@ -191,8 +205,11 @@ def markdown(drafts: list[Draft], day: date) -> str:
     return "\n".join(lines)
 
 
-def save_drafts(drafts: list[Draft], config: Config, day: date) -> list[Path]:
+def save_drafts(drafts: list[Draft], config: Config, day: date, picks: list[Match] | None = None) -> list[Path]:
     """Write the drafts to outreach-YYYY-MM-DD.md and .html in the reports folder. Returns the files."""
+    if picks:
+        numbers = {match.job.id: number for number, match in enumerate(picks, start=1)}
+        drafts = [replace(draft, number=numbers[draft.match.job.id]) for draft in drafts]
     folder = config.reports_dir
     folder.mkdir(parents=True, exist_ok=True)
     paths = []
@@ -224,7 +241,7 @@ def _job_html(number: int, draft: Draft) -> str:
     searches = " ".join(f'<a href="{escape(url)}" target="_blank" rel="noopener noreferrer">{label}</a>'
                         for label, url in search_links(job.company))
     return f"""<li class="job">
-<div class="rank">{number}</div>
+<div class="rank">{draft.number or number}</div>
 <div>
 <h2><a href="{link}" target="_blank" rel="noopener noreferrer">{escape(job.title)}</a></h2>
 <p class="company">{escape(job.company)}</p>

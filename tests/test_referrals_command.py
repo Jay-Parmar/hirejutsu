@@ -82,6 +82,22 @@ def test_n_limits_the_picks(home):
     assert "Razorpay" not in text
 
 
+def test_closed_picks_keep_referral_history_without_using_the_limit_or_search(home, client, monkeypatch):
+    monkeypatch.setenv("TAVILY_API_KEY", "tvly-test")
+    search_with_tavily(home)
+    client.routes[TAVILY] = fixture("tavily_alumni.json")
+    save_picks(home, DAY, RAZORPAY, INITECH)
+    with Store(home / "hirejutsu.db") as store:
+        store.add_note(1, "Asked Former Contact for a referral")
+        store.record_listings("greenhouse", {RAZORPAY.company: set()}, datetime.now(timezone.utc))
+    assert run(home, "--day", str(DAY), "-n", "1") == 0
+    assert [call[3]["query"].split()[0] for call in client.calls] == ["Initech"]
+    text = saved(home, DAY)
+    assert "Asked already: Former Contact" in text
+    assert "Priya Sharma" not in text
+    assert "## 2. Platform Engineer at Initech" in text
+
+
 def test_open_shows_the_html_page(home, opened):
     save_picks(home, DAY, RAZORPAY)
     assert run(home, "--day", "2026-11-10", "--open") == 0

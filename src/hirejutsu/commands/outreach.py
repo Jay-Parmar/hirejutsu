@@ -44,7 +44,7 @@ def draft_emails(app, args) -> int:
         return 0
     drafts = write_drafts(app, chosen, settings)
     print_drafts(app.console, drafts, day)
-    show_saved(app, outreach.save_drafts(drafts, app.config, day), args.open)
+    show_saved(app, outreach.save_drafts(drafts, app.config, day, matches), args.open)
     return 0
 
 
@@ -52,8 +52,7 @@ def picks_to_write(app, matches: list[Match], settings: dict) -> list[Match]:
     """The picks worth an email, saying which were left out and why."""
     kept = outreach.picks_to_write(matches, settings)
     if len(kept) < len(matches):
-        app.console.print(f"Left out {len(matches) - len(kept)} of {len(matches)} picks because they come from "
-                          "job boards. Add their sources to outreach.sources to write about them too.")
+        app.console.print(outreach.left_out(matches, settings))
     fresh = [match for match in kept if not outreach.emailed(app.store, match.job.id)]
     if len(fresh) < len(kept):
         app.console.print(f"Left out {len(kept) - len(fresh)} you already emailed about.")
