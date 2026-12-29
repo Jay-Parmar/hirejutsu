@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from hirejutsu.cli import main
 from hirejutsu.errors import HirejutsuError
 from hirejutsu.models import Job
 from hirejutsu.store import Store
@@ -101,3 +102,25 @@ def test_confirmation_waits_for_review_and_window_close(store):
         store.set_status(1, "applied", confirm_plan=PLAN)
     assert store.history(1) == []
     assert store.application(1)["running"]
+
+
+def test_cli_confirmation_is_explicit_and_limited_to_one_reviewed_job(store, tmp_path, capsys):
+    cli = ["--home", str(tmp_path)]
+    assert main([*cli, "applied", "1", "--confirm-plan"]) == 2
+    review(store)
+    assert main([*cli, "applied", "1", "2", "--confirm-plan"]) == 2
+    assert store.receipts(1) == []
+    assert main([*cli, "applied", "1", "--confirm-plan"]) == 0
+    assert store.receipts(1)[0]["confirmed"] is True
+    assert main([*cli, "show", "1"]) == 0
+    text = capsys.readouterr().out
+    assert "Confirmed one.pdf, letter.docx" in text
+    assert "private" not in text
+
+
+def test_cli_status_alone_shows_the_files_as_planned_only(store, tmp_path, capsys):
+    review(store)
+    cli = ["--home", str(tmp_path)]
+    assert main([*cli, "applied", "1"]) == 0
+    assert main([*cli, "show", "1"]) == 0
+    assert "Planned only, one.pdf, letter.docx" in capsys.readouterr().out

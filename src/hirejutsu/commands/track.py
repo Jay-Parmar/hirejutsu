@@ -40,6 +40,9 @@ def register(sub) -> None:
         parser = sub.add_parser(name, help=summary)
         add_ids(parser)
         parser.add_argument("--note", metavar="TEXT", help="a note to keep with the change")
+        if status == "applied":
+            parser.add_argument("--confirm-plan", action="store_true",
+                                help="confirm you submitted the reviewed files for one job")
         if status == "skipped":
             parser.add_argument("--reason", metavar="TEXT", help='why you skip them, like "too senior"')
         parser.set_defaults(func=mark, status=status)
@@ -132,9 +135,17 @@ def named_jobs(app, args) -> list[Job]:
 
 
 def mark(app, args) -> int:
+    if getattr(args, "confirm_plan", False) and len(args.ids) != 1:
+        raise HirejutsuError("Confirm documents for one job at a time.")
     jobs = named_jobs(app, args)
     for job in jobs:
-        app.store.set_status(job.id, args.status, args.note)
+        plan = None
+        if getattr(args, "confirm_plan", False):
+            record = app.store.application(job.id)
+            if not record:
+                raise HirejutsuError("No reviewed application for this job.")
+            plan = record["plan"]
+        app.store.set_status(job.id, args.status, args.note, confirm_plan=plan)
         # Only skip takes a reason.
         note_reason(app.store, job.id, getattr(args, "reason", None))
         app.console.print(Text(f"Marked job {job.id} as {args.status}: {job.title} at {job.company}"))
@@ -176,7 +187,19 @@ def show(app, args) -> int:
     jobs = named_jobs(app, args)
     for job in jobs:
         print_job(app.console, job, app.store.history(job.id))
+        receipts = app.store.receipts(job.id)
+        print_section(app.console, "Application receipts", [receipt_line(item) for item in receipts])
     return 0 if len(jobs) == len(args.ids) else 1
+
+
+def receipt_line(item: dict) -> str:
+    """The files on one attempt and whether the applicant confirmed them."""
+    files = ", ".join(file["name"] for file in item["attachments"].values())
+    details = "No documents recorded"
+    if files:
+        details = f"Confirmed {files}" if item["confirmed"] else f"Planned only, {files}"
+    return "  ".join(filter(None, [f"#{item['attempt']}", local(item["at"], "%Y-%m-%d %H:%M"),
+                                   item["channel"], details]))
 
 
 def print_job(console, job: Job, history: list) -> None:
