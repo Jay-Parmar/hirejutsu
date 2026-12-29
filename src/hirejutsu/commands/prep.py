@@ -1,6 +1,8 @@
 """prep command: an interview prep pack for a job, from what hirejutsu knows about it and you."""
 
 from datetime import datetime
+from hashlib import sha256
+from pathlib import Path
 
 from rich.text import Text
 
@@ -13,7 +15,7 @@ from ..direct import careers_board, careers_page
 from ..errors import HirejutsuError
 from ..fit import fits, job_skills, resume_texts
 from ..models import Job
-from ..resume import load_profile
+from ..resume import load_profile, read_version
 from ..tailor import FOLDER, bank_path
 from .fit import years_line
 from .report import show_saved
@@ -54,20 +56,48 @@ def build_pack(app, job: Job) -> prep.Pack:
     config = app.config
     profile = load_profile(config)
     resumes = resume_texts(config, profile)
-    best = fits(job, resumes, profile.skills)[0]
+    history = app.store.history(job.id)
+    applied = prep.applied_on(history)
+    receipts = app.store.receipts(job.id) if applied else []
+    latest = receipts[-1] if receipts else {}
+    files = latest.get("attachments", {}) if latest.get("confirmed") else {}
+    folder = config.home / FOLDER
+    original = submitted_resume(folder, resumes, files.get("resume"))
+    best = fits(job, original or resumes, profile.skills)[0]
+    resume = files["resume"]["name"] if files else prep.sent_resume(folder, job, applied, best, len(resumes) > 1)
+    checklist = prep.checklist(job, resume, list(load_applicant(config).links.values()), estimate=not files)
+    if files and not original:
+        checklist.append(f"The confirmed resume is missing or changed. Prep uses {best.path.name} for examples.")
+    if letter := files.get("cover_letter"):
+        checklist.append(f"Review the submitted cover letter {letter['name']}")
     asked = job_skills(job, profile.skills)
     path = bank_path(config)
     found = prep.evidence(job, asked, best, load_bank(path) if path.exists() else Bank())
-    history = app.store.history(job.id)
     jobs = prep.company_jobs(app.store, job)
-    resume = prep.sent_resume(config.home / FOLDER, job, prep.applied_on(history), best, len(resumes) > 1)
     people = referrals.load_network(config).at(job.company)
     return prep.Pack(
         job, history, found, prep.stories(found), prep.topics(job, asked), years_line(job, profile.years),
         prep.applications(jobs, job), prep.known_people(jobs, people, job), prep.recruiter_emails(jobs, job),
-        careers(config, job), prep.questions(job),
-        prep.checklist(job, resume, list(load_applicant(config).links.values())),
+        careers(config, job), prep.questions(job), checklist,
     )
+
+
+def submitted_resume(folder: Path, resumes: dict[Path, str], file: dict | None) -> dict[Path, str]:
+    """Read only the resume matching the confirmed filename and content."""
+    if not file:
+        return {}
+    name = file["name"]
+    if Path(name).name != name:
+        return {}
+    for path in [*resumes, folder / name]:
+        if path.name != name:
+            continue
+        try:
+            if sha256(path.read_bytes()).hexdigest() == file["sha256"]:
+                return {path: resumes[path] if path in resumes else read_version(path)}
+        except (OSError, HirejutsuError):
+            continue
+    return {}
 
 
 def print_pack(console, pack: prep.Pack) -> None:
