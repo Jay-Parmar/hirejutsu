@@ -37,6 +37,7 @@ class VerifiedPage(browser.FormPage):
         self.expected_url = url
         self.form = None
         self.expected_identity: dict[str, str] = {}
+        self.review_fields: list[Field] = []
         self.written: list[tuple[Field, str]] = []
 
     @property
@@ -94,7 +95,7 @@ class VerifiedPage(browser.FormPage):
             const form = element.closest('form#application-form');
             const control = element.matches('label') ? element.control : element;
             if (!form || !control || !form.contains(control) || (control.form && control.form !== form)) return null;
-            if (control.type === 'submit' || control.type === 'image') return null;
+            if (['submit', 'image', 'password'].includes(control.type)) return null;
             return form.action;
         }""")
         if not allowed or not self.matches(allowed):
@@ -312,6 +313,7 @@ def fill_for_review(page: VerifiedPage, details: Applicant, resume: Path, letter
     if invalid:
         return result("needs_input", "invalid_fields", filled, questions)
     if questions:
+        page.review_fields = list(missing.values())
         return result("needs_input", "required_fields", filled, questions)
     final = identity(fields, page.identity_fields)
     if not final or not matches_identity(final, expected) or not all(field.value for field in final.values()):

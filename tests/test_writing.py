@@ -33,6 +33,9 @@ def app(home):
     "Describe your annual salary", "Why do you need sponsorship?", "Describe your disability",
     "Tell us your gender", "Why are you authorized to work in India?", "I agree to the terms",
     "Describe your notice period", "What is your age?", "Tell us your email", "Tell us about your religion",
+    "Tell us your social security number", "Tell us your date of birth", "Describe your nationality",
+    "Tell us whether you accept our policies", "Tell us your legal name", "Why this company requires your SSN",
+    "Tell us your salary for this role", "Tell us why you accept the policies for this role",
 ])
 def test_personal_decisions_stay_manual(label):
     assert not writing.writing_field({"label": label, "kind": "textarea", "id": "q"})

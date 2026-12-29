@@ -6,19 +6,26 @@ import sys
 from collections import Counter
 
 from . import agent_jobs
-from .applications import revision
 from .agent_common import AgentError, job_id
+from .app import App
+from .applications import ApplicationBlocked, eligible_job, make_plan, revision
 from .commands.applications import parse_cursor
-from .forms import CONSENT, QUESTIONS
+from .errors import HirejutsuError
+from .forms import CONSENT, QUESTIONS, settle
+from .verified_application import Handoff, question, result
 
 WRITING = re.compile(
-    r"\b(why|describe|tell us|motivat\w*|example|project|accomplishment|achievement|cover letter|"
-    r"relevant experience|interest\w* in|good fit|great fit|worked on|proud of|excites you)\b", re.I
+    r"\b(why (?:us|this|our)|motivations?|project|accomplishment|achievement|cover letter|"
+    r"(?:work|relevant|previous|professional|technical) experience|interest\w* in|good fit|great fit|"
+    r"worked on|proud of|excites you|your work|your skills|your experience|"
+    r"(?:why|describe|tell us)\b.{0,70}\b(?:job|team|role|position|company|challenge|contribution))\b", re.I
 )
 MANUAL = re.compile(
     r"\b(salary|pay|gender|citizen\w*|visa|residen\w*|disabilit\w*|veteran\w*|race|ethnic\w*|"
     r"birthday|age|criminal|convict\w*|background check|clearance|sex\w*|religio\w*|notice|"
     r"compensation|sponsor\w*|authorization|passport|address|phone|email|password|sign\w*|"
+    r"social security|ssn|birth\w*|dob|nationality|ethnicity|accept\w*|polic(?:y|ies)|name|"
+    r"declar\w*|affirm\w*|bank|tax|legal|rights?|permit|employment history|personal data|"
     r"demographic\w*|relocat\w*|medical|health|identif\w*|diversity|equal opportunity)\b", re.I
 )
 PAGE = 5
@@ -152,12 +159,6 @@ def save(app, batch: list[dict], *, approve: bool = False) -> None:
 
 def apply_one(app, number: int, page) -> dict | None:
     """Consume an approval only in the live browser that received it."""
-    from .applications import ApplicationBlocked, eligible_job, make_plan
-    from .app import App
-    from .errors import HirejutsuError
-    from .verified_application import Handoff, question, result
-    from .forms import settle
-
     row = app.store.conn.execute(
         "SELECT revision, body FROM writing_drafts WHERE job_id = ? AND approved = 1 LIMIT 1", (number,)
     ).fetchone()
@@ -188,7 +189,9 @@ def apply_one(app, number: int, page) -> dict | None:
 
     fields = page.checked_fields(complete=True)
     found = [item for item in fields if question(item) == target]
-    if len(found) != 1 or not found[0].required or found[0].value or len(page.retained(fields)) != len(page.written):
+    if len(found) != 1 or found[0] not in page.review_fields or found[0].input_type not in ("text", "textarea"):
+        raise Handoff("form_changed")
+    if not found[0].required or found[0].value or len(page.retained(fields)) != len(page.written):
         raise Handoff("form_changed")
     if not page.fill(found[0], row["body"]):
         raise Handoff("form_changed")
@@ -197,6 +200,7 @@ def apply_one(app, number: int, page) -> dict | None:
     if len(page.retained(fields)) != len(page.written):
         raise Handoff("form_changed")
     missing = [item for item in fields if item.required and not item.value]
+    page.review_fields = [item for item in missing if item in page.review_fields]
     invalid = [item for item in page.invalid_fields(fields) if item not in missing]
     if invalid or missing:
         reason = "invalid_fields" if invalid else "required_fields"
