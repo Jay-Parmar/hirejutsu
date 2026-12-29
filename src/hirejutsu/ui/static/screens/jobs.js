@@ -22,6 +22,9 @@ function params(filter, page = 1) {
 export async function show(root, { query }) {
   const browse = query.get("scope") === "all";
   const filter = { scope: browse ? "all" : "", status: query.get("status") || "", q: query.get("q") || "" };
+  if (browse) {
+    for (const key of ["age", "remote", "open"]) filter[key] = query.get(key) || "";
+  }
   const first = await get(`/api/jobs${params(filter, browse && Number(query.get("page")))}`);
   const all = h("option", { value: "" }, "All statuses");
   const status = h("select", { "aria-label": "Status" }, all, first.statuses.map((name) => h("option", {}, name)));
@@ -33,11 +36,12 @@ export async function show(root, { query }) {
   const scope = (label, value) => button(label, () => {
     if (filter.scope === value) return;
     const status = filter.status === "new" ? "" : filter.status;
-    location.hash = `#/jobs${params({ ...filter, scope: value, status })}`;
+    location.hash = `#/jobs${params({ scope: value, status, q: filter.q })}`;
   }, { pressed: filter.scope === value });
   const tabs = h("div", { role: "group", "aria-label": "Job list" }, scope("Tracked", ""), scope("All jobs", "all"));
   const tools = h("div", { class: "inbox-tools job-tools" }, tabs, status,
     h("div", { class: "inbox-search" }, icon("search"), search));
+  if (browse) tools.append(searchFilters(filter, () => refresh()));
   let asked = 0;
   let timer;
   const refresh = (event) => {
@@ -50,7 +54,7 @@ export async function show(root, { query }) {
       const data = await get(`/api/jobs${wanted}`);
       if (mine === asked) showJobs(data, filter, count, list);
     };
-    if (browse && event.type === "input") timer = setTimeout(load, 160);
+    if (browse && event?.type === "input") timer = setTimeout(load, 160);
     else load();
   };
   status.addEventListener("change", refresh);
@@ -62,6 +66,30 @@ export async function show(root, { query }) {
     clearTimeout(timer);
     stop();
   };
+}
+
+function searchFilters(filter, refresh) {
+  const age = h("select", { "aria-label": "Listing date" },
+    h("option", { value: "" }, "Any date"),
+    h("option", { value: "posted24" }, "Posted in the last 24 hours"),
+    h("option", { value: "posted7" }, "Posted in the last 7 days"),
+    h("option", { value: "seen24" }, "First seen in the last 24 hours"));
+  age.value = filter.age;
+  const remote = h("input", { type: "checkbox", checked: filter.remote === "1" });
+  const open = h("input", { type: "checkbox", checked: filter.open === "1" });
+  const change = () => {
+    filter.age = age.value;
+    filter.remote = remote.checked ? "1" : "";
+    filter.open = open.checked ? "1" : "";
+    refresh();
+  };
+  const clear = button("Reset filters", () => {
+    age.value = "";
+    remote.checked = open.checked = false;
+    change();
+  });
+  return h("div", { class: "job-filters", onChange: change }, age,
+    h("label", {}, remote, "Remote only"), h("label", {}, open, "Hide closed"), clear);
 }
 
 function showJobs({ jobs, total = jobs.length, page, page_size }, filter, count, list) {
@@ -79,6 +107,11 @@ function showJobs({ jobs, total = jobs.length, page, page_size }, filter, count,
       pages > 1 && jobs.length > 8 && pager());
   } else if (jobs.length) {
     fill(list, table(COLUMNS, jobs), h("p", { class: "keys" }, h("span", {}, h("kbd", {}, "/"), " search")));
+  } else if (filter.age || filter.remote || filter.open) {
+    const tip = filter.age?.startsWith("posted")
+      ? "Some sites omit posting dates. Try First seen in the last 24 hours or widen your filters."
+      : "Try a wider date range or reset the filters.";
+    fill(list, empty("No jobs match", tip));
   } else if (filter.status || filter.q) {
     fill(list, empty("No jobs match", "Try another status or search."));
   } else if (filter.scope) {
@@ -95,6 +128,6 @@ function result(job) {
     monogram(job.company),
     h("span", { class: "job-summary" }, h("strong", {}, job.title), h("span", {}, details)),
     h("span", { class: "job-state" }, job.closed && badge("Closed"), (!job.closed || job.status !== "new")
-      && badge(job.status), h("time", {}, job.since)),
+      && badge(job.status), h("time", {}, job.posted ? "Posted " + job.posted : job.since)),
     icon("arrow")));
 }

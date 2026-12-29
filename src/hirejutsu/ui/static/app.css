@@ -1483,6 +1483,34 @@ kbd {
   font-size: var(--text-sm);
 }
 
+.job-filters {
+  display: flex;
+  flex: 1 0 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  min-width: 0;
+  font-size: var(--text-sm);
+}
+
+.job-filters select {
+  max-width: 100%;
+  margin: 0;
+}
+
+.job-filters label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  cursor: pointer;
+}
+
+.job-filters input[type="checkbox"] {
+  width: auto;
+  margin: 0;
+}
+
 .job-results {
   margin: 0;
   padding: 0;
@@ -1578,6 +1606,10 @@ kbd {
 
   .job-state time {
     min-width: 0;
+  }
+
+  .job-tools .job-filters select {
+    flex: 1 1 100%;
   }
 
   .job-tools select {

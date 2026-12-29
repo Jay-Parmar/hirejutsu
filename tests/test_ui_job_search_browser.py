@@ -1,6 +1,6 @@
 """Search and page through jobs that have never been marked."""
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from hirejutsu.models import Job
 from hirejutsu.store import Store
@@ -52,6 +52,52 @@ def test_new_filter_and_paging_on_a_small_screen(page, home):
     page.get_by_role("button", name="Tracked").click()
     expect(page.get_by_label("Status")).to_have_value("")
     expect(page.locator("tbody")).to_contain_text("Globex")
+
+
+def test_fresh_remote_filters_survive_back_and_reset_on_mobile(page, home):
+    now = datetime.now(timezone.utc)
+    with Store(home / "hirejutsu.db") as store:
+        store.upsert_jobs([
+            Job("board", "1", "Recent", "Test Labs", "https://example.org/1", remote=True,
+                location="Pune", posted_at=now - timedelta(hours=2)),
+            Job("board", "2", "Earlier", "Test Labs", "https://example.org/2", remote=True,
+                posted_at=now - timedelta(days=3)),
+            Job("board", "3", "In person", "Test Labs", "https://example.org/3", remote=False,
+                posted_at=now - timedelta(hours=12)),
+            Job("board", "4", "Undated", "Test Labs", "https://example.org/4", remote=True),
+        ], now)
+    page.set_viewport_size({"width": 320, "height": 720})
+    page.get_by_role("link", name="Jobs", exact=True).click()
+    page.get_by_role("button", name="All jobs").click()
+    page.get_by_label("Search").fill("Test Labs")
+    results = page.locator(".job-results li")
+    expect(results).to_have_count(4)
+    age = page.get_by_label("Listing date")
+    age.select_option("posted24")
+    expect(results).to_have_count(2)
+    page.get_by_label("Remote only").check()
+    page.get_by_label("Hide closed").check()
+    expect(results).to_have_count(1)
+    expect(results).to_contain_text("Recent")
+    expect(results).to_contain_text("Posted")
+    assert page.locator("main").evaluate("main => main.scrollWidth <= main.clientWidth")
+    results.get_by_role("link").click()
+    expect(page.locator("h1")).to_have_text("Recent")
+    page.get_by_role("link", name="Back").click()
+    expect(age).to_have_value("posted24")
+    expect(page.get_by_label("Hide closed")).to_be_checked()
+    expect(page.get_by_label("Remote only")).to_be_checked()
+    age.select_option("posted7")
+    expect(results).to_have_count(2)
+    age.select_option("seen24")
+    expect(results).to_have_count(3)
+    expect(results.filter(has_text="Undated")).to_have_count(1)
+    page.get_by_role("button", name="Reset filters").click()
+    expect(results).to_have_count(4)
+    expect(page.get_by_label("Search")).to_have_value("Test Labs")
+    page.get_by_role("button", name="Tracked").click()
+    expect(age).to_have_count(0)
+    assert "remote=" not in page.url and "age=" not in page.url
 
 
 def test_sidebar_fits_laptop_heights(page):

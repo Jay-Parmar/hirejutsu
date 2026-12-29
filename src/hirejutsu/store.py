@@ -201,6 +201,11 @@ MIGRATIONS = [
         snapshot TEXT NOT NULL
     );
     """,
+    """
+    -- Date ranges and newest-first pages can skip old postings and their descriptions.
+    CREATE INDEX jobs_first_seen ON jobs (first_seen);
+    CREATE INDEX jobs_posted_at ON jobs (posted_at);
+    """,
 ]
 
 
@@ -467,10 +472,23 @@ class Store:
         rows = self.conn.execute(query + " ORDER BY id", params).fetchall()
         return [self._row_to_job(row) for row in rows]
 
-    def search_jobs(self, query: str, status: str, *, limit: int, offset: int) -> tuple[list[Job], int]:
-        """A page of job summaries and the total before pagination."""
+    def search_jobs(
+        self, query: str, status: str, *, limit: int, offset: int,
+        window: tuple[datetime, datetime] | None = None, by_posted: bool = False,
+        remote_only: bool = False, open_only: bool = False,
+    ) -> tuple[list[Job], int]:
+        """A page and total, filtering and sorting by first seen or the actual posting time."""
         where = " FROM jobs WHERE 1 = 1"
         params = []
+        timestamp = "posted_at" if by_posted else "first_seen"
+        if window:
+            # Timestamps and bounds are stored in UTC. BETWEEN also excludes missing dates.
+            where += f" AND {timestamp} BETWEEN ? AND ?"
+            params.extend(_to_text(bound) for bound in window)
+        if remote_only:
+            where += " AND remote = 1"
+        if open_only:
+            where += " AND closed_at IS NULL"
         if status:
             where += " AND status = ?"
             params.append(status)
@@ -495,13 +513,13 @@ class Store:
             return [], total
         rows = self.conn.execute(
             "SELECT id, source, external_id, title, company, url, location, remote, status, status_at, "
-            "note, first_seen, closed_at" + where + " ORDER BY first_seen DESC, id DESC LIMIT ? OFFSET ?",
+            "note, first_seen, posted_at, closed_at" + where + f" ORDER BY {timestamp} DESC, id DESC LIMIT ? OFFSET ?",
             [*params, limit, offset],
         )
         jobs = []
         for row in rows:
             values = dict(row)
-            for name in ("status_at", "first_seen", "closed_at"):
+            for name in ("status_at", "first_seen", "posted_at", "closed_at"):
                 values[name] = _to_datetime(row[name])
             values["remote"] = None if row["remote"] is None else bool(row["remote"])
             jobs.append(Job(**values))
