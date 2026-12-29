@@ -301,7 +301,8 @@ def test_a_greenhouse_form_in_a_frame_of_a_company_page_is_filled(window, tmp_pa
     assert [fields[label].value for label in ("First Name", "Country", "Location (City)", "Resume/CV", "Gender")] == [
         "Asha", "India +91", "Pune, Maharashtra, India", "resume.pdf", "Female",
     ]
-    assert len(report.filled) == 12
+    assert fields["Will you now or in the future require visa sponsorship?"].value == ""
+    assert len(report.filled) == 11
 
 
 def test_nothing_is_agreed_to_and_nothing_is_sent(window):

@@ -120,7 +120,7 @@ def test_an_older_page_is_filled_by_its_ids(window):
     assert page.step() == "contactInformationPage"
     fill_step(page, "My Information", DETAILS)
     assert {key: field.value for key, field in by_id(page).items()} == {
-        "sourceArea": "LinkedIn", "previousWorkerArea": "No", "firstNameArea": "Asha", "lastNameArea": "Rao",
+        "sourceArea": "LinkedIn", "previousWorkerArea": "", "firstNameArea": "Asha", "lastNameArea": "Rao",
         "lineArea": "12 MG Road", "cityArea": "Pune", "regionArea": "Maharashtra", "postalArea": "411001",
         "emailArea": "asha@example.com", "deviceArea": "Mobile", "numberArea": "9876543210",
     }
