@@ -108,6 +108,29 @@ def test_inbox_search_and_stage_follow_the_queue_and_survive_back(page, home):
     expect(search).to_have_value("")
 
 
+def test_page_clamps_after_filter_and_open_details_survive_refresh(page, home, client):
+    with Store(home / "hirejutsu.db") as store:
+        jobs = [Job("lever", str(i), f"Designer {i}", "Studio", f"https://jobs.lever.co/studio/{i}")
+                for i in range(20)]
+        store.upsert_jobs(jobs, datetime.now(timezone.utc))
+        store.record_picks(date.today(), [Match(store.get_job(n), 0.8) for n in range(1, 24)])
+    page.get_by_role("link", name="Applications", exact=True).click()
+    page.get_by_role("button", name="Next").first.click()
+    expect(page.locator(".job-pager span")).to_have_text("Page 2 of 2")
+    cards = page.locator(".applications .card")
+    expect(cards).to_have_count(3)
+    cards.first.locator("summary").click()
+    expect(cards.first.locator("details a")).to_have_text("https://jobs.lever.co/studio/17/apply")
+    client.post("/api/applications/23/prepare")
+    page.evaluate("window.dispatchEvent(new Event('focus'))")
+    expect(cards.last).to_contain_text("resume.pdf")
+    expect(cards.first.locator("details a")).to_be_visible()
+    page.get_by_role("searchbox").fill("#23")
+    expect(cards).to_have_count(1)
+    expect(cards.first).to_contain_text("Designer 19")
+    expect(page.locator(".job-pager")).to_have_count(0)
+
+
 def test_only_hosted_ashby_postings_with_a_job_id_can_be_prepared(page, home):
     posting = "14e40315-7f38-4723-b87b-54b104ccb147"
     job = Job("ashby", posting, "Security Engineer", "Acme", f"https://jobs.ashbyhq.com/acme/{posting}")

@@ -2792,6 +2792,34 @@ dialog.palette {
   margin: 12px 0 0;
 }
 
+.plan-facts {
+  margin-top: 10px;
+  font-size: var(--text-sm);
+}
+
+.plan-facts summary {
+  width: fit-content;
+  cursor: pointer;
+  color: var(--accent-strong);
+  font-weight: 600;
+}
+
+.plan-facts .details {
+  margin: 8px 0 0;
+}
+
+.plan-facts .details dd {
+  min-width: 0;
+}
+
+.applications .plan-change {
+  padding: 8px 12px;
+  margin: 12px 0 0;
+  border-radius: var(--radius);
+  background: var(--gold-soft);
+  color: var(--gold);
+}
+
 .questions {
   margin-top: 12px;
   padding: 12px 16px;
