@@ -25,7 +25,7 @@ from hirejutsu.store import Store
 from uiclient import AppClient
 
 DETAILS = "first_name: Asha\nlast_name: Rao\nemail: asha@example.com\nphone: 9876543210\n"
-LEVER = "https://jobs.lever.co/acme/9a746e68-0858-4190-9144-54b19a2cbf2c"
+EMBEDDED = "https://acme.example/jobs?gh_jid=123"
 WORKDAY = "https://acme.wd5.myworkdayjobs.com/External/job/Pune/Platform-Engineer_R1"
 CHECK = "Check the form, fill in the rest and submit it, then close the window"
 # What tells whether Playwright is installed, kept before the tests fake it.
@@ -44,8 +44,8 @@ class Form(FakePage):
             raise WindowClosed
 
 
-def lever() -> Form:
-    """A Lever form with a name, an email and a question."""
+def embedded() -> Form:
+    """A Greenhouse form with a name, an email and a question."""
     return Form([
         Field(1, ("name",), "Full name", required=True),
         Field(2, ("email",), "Email", required=True),
@@ -57,7 +57,7 @@ class Windows:
     """Stands in for the browser: a window opens on page, and how each one was opened is kept."""
 
     def __init__(self):
-        self.page = lever()
+        self.page = embedded()
         self.opened = []
 
     @contextmanager
@@ -82,7 +82,7 @@ def windows(monkeypatch):
 def home(tmp_path):
     (tmp_path / "applicant.yaml").write_text(DETAILS, encoding="utf-8")
     jobs = [
-        Job("lever", LEVER.rsplit("/", 1)[1], "Platform Engineer", "Acme", LEVER, description="Kubernetes, Terraform"),
+        Job("remoteok", "123", "Platform Engineer", "Acme", EMBEDDED, description="Kubernetes, Terraform"),
         Job("workday", "acme:R1", "Platform Engineer", "Acme", WORKDAY),
         Job("linkedin", "55", "Data Engineer", "Globex", "https://www.linkedin.com/jobs/view/55"),
     ]
@@ -137,15 +137,15 @@ def test_fill_opens_the_jobs_form_in_a_window_of_its_own_and_fills_it(client, wi
     task = filled(client, windows)
     assert task["lines"] == [
         f"Resume not found at {home / 'resume.pdf'}. Set 'resume' in the config. The resume upload is left for you.",
-        f"Opening {LEVER}/apply in Microsoft Edge",
-        "Waiting for the Lever form. Click Apply if the page asks you to.",
-        "Lever form: filled 2 fields: Full name, Email",
+        f"Opening {EMBEDDED} in Microsoft Edge",
+        "Waiting for the Greenhouse form. Click Apply if the page asks you to.",
+        "Greenhouse form: filled 2 fields: Full name, Email",
         "Left for you: Why Acme? (required)",
         CHECK,
     ]
-    assert task["result"] == {"summary": "Filled 2 fields on the Lever form."}
+    assert task["result"] == {"summary": "Filled 2 fields on the Greenhouse form."}
     assert (windows.page.url, windows.page.value(1), windows.page.value(2)) == (
-        f"{LEVER}/apply", "Asha Rao", "asha@example.com")
+        f"{EMBEDDED}", "Asha Rao", "asha@example.com")
     assert (windows.opened[0][0]["profile_folder"], windows.opened[0][1]) == (home.resolve() / "browser", True)
 
 
@@ -163,7 +163,7 @@ def test_closing_the_window_before_the_form_shows(client, windows):
     windows.page.closed.set()
     client.post("/api/jobs/1/fill")
     task = finish(client)
-    assert task["lines"][-1] == "Waiting for the Lever form. Click Apply if the page asks you to."
+    assert task["lines"][-1] == "Waiting for the Greenhouse form. Click Apply if the page asks you to."
     assert task["result"] == {"summary": "The window was closed before the form was filled."}
 
 
@@ -196,16 +196,22 @@ def test_what_tailor_wrote_for_the_posting_is_uploaded(client, windows, home):
 
 
 def test_updated_details_require_new_documents_before_a_browser_opens(client, windows, home):
+    with Store(home / "hirejutsu.db") as store:
+        store.upsert_jobs([Job("lever", "123", "Engineer", "Acme", "https://jobs.lever.co/acme/123")],
+                          datetime.now(timezone.utc))
     tailor_files(home, 1)
-    client.post("/api/applications/1/prepare")
+    tailor_files(home, 4)
+    client.post("/api/applications/4/prepare")
     (home / "applicant.yaml").write_text(DETAILS.replace("asha@", "updated@"), encoding="utf-8")
-    response = client.send("POST", "/api/applications/1/prepare", {})
+    response = client.send("POST", "/api/applications/4/prepare", {})
     assert response.status == 400 and "tailor your resume again" in response.json["error"]
     client.post("/api/jobs/1/fill")
     assert "Tailor the documents" in finish(client)["error"]
+    client.post("/api/jobs/4/fill")
+    assert "tailor your resume again" in finish(client)["result"]["summary"]
     assert windows.opened == []
-    tailor_files(home, 1)
-    assert client.post("/api/applications/1/prepare") == {}
+    tailor_files(home, 4)
+    assert client.post("/api/applications/4/prepare") == {}
 
 
 def test_the_version_of_your_resume_that_fits_the_job_best_is_uploaded(client, windows, home):
@@ -310,3 +316,33 @@ def test_filling_is_a_change_from_the_app(client, windows):
     assert client.send("GET", "/api/jobs/1/fill").status == 405
     assert client.send("POST", "/api/jobs/1/fill", {}, X_Hirejutsu_Token=None).status == 403
     assert (client.get("/api/task"), windows.opened) == ({"task": None}, [])
+
+
+def test_the_direct_route_requires_a_prepared_plan_for_hosted_jobs(client, windows, home, monkeypatch):
+    from hirejutsu import lever_application
+
+    url = "https://jobs.lever.co/acme/123"
+    with Store(home / "hirejutsu.db") as store:
+        store.upsert_jobs([Job("lever", "123", "Engineer", "Acme", url)], datetime.now(timezone.utc))
+    data = client.get("/api/jobs/4")
+    assert data["can_prepare"] and not data["can_assist"]
+    status, error = refused(client, "/api/jobs/4/fill")
+    assert status == 400 and "Prepare" in error["error"]
+    assert not windows.opened
+    write_docx(home / "profile.docx", "Asha Rao")
+    (home / "config.yaml").write_text("resume: profile.docx\n", encoding="utf8")
+    client.post("/api/applications/4/prepare")
+    calls = []
+
+    def checked(settings, target, details, resume, letter, handoff):
+        calls.append((target, resume.name))
+        handoff({"status": "needs_user", "reason": "identity_mismatch"})
+
+    monkeypatch.setattr(lever_application, "run", checked)
+    client.post("/api/jobs/4/fill")
+    task = finish(client)
+    assert "signed-in account" in task["result"]["summary"]
+    assert calls == [(url + "/apply", "profile.docx")]
+    assert not windows.opened
+    with Store(home / "hirejutsu.db") as store:
+        assert store.application(4)["result"]["reason"] == "identity_mismatch"

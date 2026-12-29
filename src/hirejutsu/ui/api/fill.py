@@ -2,13 +2,13 @@
 
 from pathlib import Path
 
-from ... import browser
+from ... import applications, browser
 from ...app import App
 from ...applicant import Applicant, applicant_path, load_applicant
 from ...commands.fill import letter_text, resume_skills
 from ...commands.workday import summary, wait_closed
 from ...errors import HirejutsuError
-from ...fill import NAMES, fill_form, form_page, tailored_for, wait_for_form
+from ...fill import NAMES, assisted, fill_form, form_page, tailored_for, wait_for_form
 from ...fit import fits, resume_texts
 from ...followups import count
 from ...forms import UPLOADS, Report, WindowClosed
@@ -17,6 +17,7 @@ from ...resume import load_profile, resume_path
 from ...workday import STEPS, fill_step, load_settings, steps
 from ..routes import ApiError, Request, route
 from ..tasks import Task
+from .applications import fill_job as fill_prepared, message
 from .jobs import find, form_link
 
 
@@ -32,6 +33,14 @@ def fill_job(request: Request) -> dict:
     link, found = form_link(request.app, job)
     if found is None:
         raise ApiError(f"{link} is not a job on Greenhouse, Lever, Ashby or Workday")
+    if applications.target_for(link):
+        return fill_prepared(request)
+    if not assisted(link, found):
+        raise ApiError(message("unsupported_portal"))
+    try:
+        applications.eligible_job(request.app, job.id)
+    except applications.ApplicationBlocked as exc:
+        raise ApiError(message(exc.reason)) from exc
     # Without Playwright no window opens, which is better said now than once the task has started.
     browser.playwright()
     system, link = found[0], form_page(link, found[0])
