@@ -194,6 +194,13 @@ MIGRATIONS = [
         DELETE FROM writing_drafts WHERE job_id = NEW.id;
     END;
     """,
+    """
+    CREATE TABLE prepared_postings (
+        job_id INTEGER PRIMARY KEY REFERENCES application_plans (job_id) ON DELETE CASCADE,
+        revision TEXT NOT NULL,
+        snapshot TEXT NOT NULL
+    );
+    """,
 ]
 
 
@@ -661,16 +668,23 @@ class Store:
             return []
         rows = self.conn.execute(
             f"""
-            SELECT j.*, NULL AS first_copy, a.job_id, a.plan, a.result, a.running, p.score
+            SELECT j.*, NULL AS first_copy, a.job_id, a.plan, a.result, a.running, p.score, s.snapshot
             FROM jobs j LEFT JOIN application_plans a ON a.job_id = j.id
             LEFT JOIN picks p ON p.job_id = j.id AND p.day = ?
+            LEFT JOIN prepared_postings s ON s.job_id = j.id AND s.revision = json_extract(a.plan, '$.posting_revision')
             WHERE j.id IN ({','.join('?' for _ in ids)})
+              AND (a.running = 1 OR (j.closed_at IS NULL AND j.status IN ('new', 'saved')))
             ORDER BY p.rank IS NULL, p.rank, j.id
             """,
             (day.isoformat(), *ids),
         )
-        return [(self._row_to_job(row), self._row_to_application(row) if row["plan"] else None, row["score"])
-                for row in rows if row["running"] or (not row["closed_at"] and row["status"] in ("new", "saved"))]
+        cards = []
+        for row in rows:
+            record = self._row_to_application(row) if row["plan"] else None
+            if record and row["snapshot"]:
+                record["snapshot"] = json.loads(row["snapshot"])
+            cards.append((self._row_to_job(row), record, row["score"]))
+        return cards
 
     def application_plans(self, *, active_only: bool = False) -> list[dict]:
         """Plans in job ID order. Active plans are running or still eligible to fill."""
@@ -761,7 +775,7 @@ class Store:
         return any(target_for(row["url"]) == target or
                    (row["plan"] and json.loads(row["plan"]).get("url") == target[1]) for row in rows)
 
-    def prepare_application(self, job_id: int, plan: dict) -> dict:
+    def prepare_application(self, job_id: int, plan: dict, *, snapshot: dict | None = None) -> dict:
         """Save the plan. Preserve the last result when preparing the same plan again."""
         encoded = json.dumps(plan, sort_keys=True)
         with self.conn:
@@ -784,6 +798,15 @@ class Store:
                 raise HirejutsuError(f"No job with id {job_id}")
             if record["running"] and json.dumps(record["plan"], sort_keys=True) != encoded:
                 raise HirejutsuError(f"Application {job_id} is still running")
+            if snapshot is not None:
+                self.conn.execute(
+                    """
+                    INSERT INTO prepared_postings (job_id, revision, snapshot) VALUES (?, ?, ?)
+                    ON CONFLICT (job_id) DO UPDATE SET revision = excluded.revision, snapshot = excluded.snapshot
+                    WHERE prepared_postings.revision <> excluded.revision
+                    """,
+                    (job_id, plan["posting_revision"], json.dumps(snapshot, ensure_ascii=False)),
+                )
             return record
 
     def claim_application(self, job_id: int, plan: dict) -> bool:

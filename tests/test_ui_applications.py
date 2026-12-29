@@ -3,6 +3,7 @@
 import json
 from datetime import date, datetime, timezone
 
+from hirejutsu import applications
 from hirejutsu.app import App
 from hirejutsu.models import Job, Match
 from hirejutsu.store import Store
@@ -103,3 +104,48 @@ def test_inbox_flags_changed_plans_without_returning_applicant_data(home):
         assert "Changed" not in str(updated)
         for bad in ("stage=missing", "page=0", "page=-1", "page=1000000", "q=" + "a" * 257):
             assert client.send("GET", f"/api/applications?{bad}").status == 400
+
+
+def test_changed_posting_compares_the_prepared_version_without_growing_the_plan(home):
+    app = App(home)
+    with app.store as store:
+        job = store.get_job(1)
+        prefix = "About the company. " * 400 + "\nRequirements\n" + "Django, " * 45
+        job.description = prefix + "3 years of Python. " + "Additional details. " * 500
+        job.location = "Pune"
+        store.upsert_jobs([job], datetime.now(timezone.utc))
+        prepared = applications.prepare(app, 1)
+        assert "snapshot" not in store.application(1)
+        assert "Python" not in str(prepared)
+        assert applications.prepare(app, 1) == prepared
+        size = store.conn.execute("SELECT length(snapshot) FROM prepared_postings WHERE job_id = 1").fetchone()[0]
+        assert size < 5000
+        job.description = job.description.replace("3 years", "5 years")
+        job.title = "Senior Backend Engineer"
+        job.location = "Hyderabad"
+        store.upsert_jobs([job], datetime.now(timezone.utc))
+        updated = inbox(Request(app, {}, {}, {}))["items"][0]
+        assert updated["changed"] == ["posting"]
+        title, place, text = updated["posting_changes"]
+        assert title == {"field": "title", "before": "Backend Engineer", "after": "Senior Backend Engineer"}
+        assert place == {"field": "location", "before": "Pune", "after": "Hyderabad"}
+        assert "3 years of Python" in text["before"]
+        assert "5 years of Python" in text["after"]
+        assert len(text["before"]) <= 246 and len(text["after"]) <= 246
+        applications.prepare(app, 1)
+        assert inbox(Request(app, {}, {}, {}))["items"][0]["posting_changes"] == []
+        assert store.conn.execute("SELECT count(*) FROM prepared_postings").fetchone()[0] == 1
+
+
+def test_a_legacy_plan_keeps_its_result_when_the_excerpt_is_first_saved(home):
+    app = App(home)
+    with app.store as store:
+        job = store.get_job(1)
+        plan, _ = applications.make_plan(app, job)
+        store.prepare_application(1, plan)
+        assert store.claim_application(1, plan)
+        store.finish_application(1, {"status": "ready_for_review"})
+        store.release_application(1)
+        saved = store.application(1)
+        assert applications.prepare(app, 1) == saved
+        assert store.conn.execute("SELECT count(*) FROM prepared_postings").fetchone()[0] == 1

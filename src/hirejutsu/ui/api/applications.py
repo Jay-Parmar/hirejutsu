@@ -131,11 +131,14 @@ def row(app: App, job: Job, record: dict | None, score: float | None, applicant:
     reason = result.get("reason")
     resume, cover = plan.get("resume"), plan.get("cover_letter")
     changed = []
+    comparison = []
     if plan:
         if not destination or plan.get("url") != destination[1]:
             changed.append("destination")
         if plan.get("posting_revision") != applications.revision([job.company, job.title, job.location, job.description]):
             changed.append("posting")
+            if record.get("snapshot"):
+                comparison = posting_changes(record["snapshot"], applications.posting_snapshot(job))
         if not applicant or plan.get("applicant_revision") != applicant:
             changed.append("applicant")
     return {
@@ -143,6 +146,7 @@ def row(app: App, job: Job, record: dict | None, score: float | None, applicant:
         "location": job.location or ("Remote" if job.remote else ""), "score": score,
         "seen": job.last_seen.astimezone().date().isoformat() if job.last_seen else "",
         "destination": destination[1] if destination else "", "changed": changed,
+        "posting_changes": comparison,
         "plan_revision": applications.revision(plan) if plan else None,
         "reason": message(reason) if reason else "", "running": record["running"] if record else False,
         "resume": Path(resume["path"]).name if resume else None,
@@ -151,6 +155,25 @@ def row(app: App, job: Job, record: dict | None, score: float | None, applicant:
                        if key in field} for field in result.get("questions", [])],
         "filled": result.get("filled", 0),
     }
+
+
+def posting_changes(before: dict, after: dict) -> list[dict]:
+    """Show the first changed passage with a little surrounding text."""
+    changes = []
+    for key, old in before.items():
+        new = after[key]
+        if old == new:
+            continue
+        if max(len(old), len(new)) > 240:
+            first = next((i for i, (a, b) in enumerate(zip(old, new)) if a != b), min(len(old), len(new)))
+            start = max(0, first - 60)
+            old, new = excerpt(old, start), excerpt(new, start)
+        changes.append({"field": key, "before": old, "after": new})
+    return changes
+
+
+def excerpt(text: str, start: int) -> str:
+    return ("..." if start else "") + text[start:start + 240] + ("..." if len(text) > start + 240 else "")
 
 
 @route("POST", "/api/applications/<int:id>/prepare")
