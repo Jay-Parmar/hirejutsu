@@ -53,6 +53,8 @@ def test_recent_picks_use_the_destination_even_when_the_source_differs(tmp_path,
         assert store.claim_application(1, plan)
         store.finish_application(1, {"status": "needs_input", "questions": [{"label": "private"}]})
         store.release_application(1)
+        # A plan from a previous destination must not count for the new URL.
+        plan = {**plan, "url": "https://jobs.lever.co/team/old/apply"}
         store.prepare_application(3, plan)
         assert store.claim_application(3, plan)
         store.finish_application(3, {"status": "ready_for_review"})
