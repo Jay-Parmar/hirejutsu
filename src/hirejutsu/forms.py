@@ -79,6 +79,7 @@ class Report:
     step: str
     filled: list = field(default_factory=list)
     left: list = field(default_factory=list)
+    answer_sources: list[dict] = field(default_factory=list)
 
 
 def settle(page) -> None:

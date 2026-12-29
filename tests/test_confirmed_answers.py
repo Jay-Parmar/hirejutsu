@@ -32,6 +32,9 @@ def test_global_answers_do_not_cross_countries_units_or_question_meanings():
     scoped = replace(DETAILS, confirmed_answers=[RIGHT_FACT, PAY_FACT])
     report = fill_form(page, "lever", scoped)
     assert report.filled == [(RIGHT, "Yes"), (PAY, "50000")]
+    assert report.answer_sources == [
+        {"label": RIGHT, "confirmed_on": "2025-01-01"}, {"label": PAY, "confirmed_on": "2025-01-01"},
+    ]
 
 
 @pytest.mark.parametrize("change", [

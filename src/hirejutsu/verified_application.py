@@ -38,6 +38,7 @@ class VerifiedPage(browser.FormPage):
         self.form = None
         self.expected_identity: dict[str, str] = {}
         self.review_fields: list[Field] = []
+        self.answer_sources: list[dict] = []
         self.written: list[tuple[Field, str]] = []
 
     @property
@@ -288,7 +289,8 @@ def fill_for_review(page: VerifiedPage, details: Applicant, resume: Path, letter
         except HirejutsuError:
             pass
     try:
-        fill_form(page, page.system, details, resume, letter, cover_text)
+        report = fill_form(page, page.system, details, resume, letter, cover_text)
+        page.answer_sources = report.answer_sources
         settle(page)
         fields = page.checked_fields()
     except Handoff as exc:
@@ -358,7 +360,13 @@ def run(settings: dict, expected: str | None, details: Applicant, resume: Path, 
             outcome = result("blocked", str(exc))
         except HirejutsuError:
             outcome = result("blocked", "navigation_failed")
-        handoff(outcome)
+
+        def publish(data: dict) -> None:
+            if data["reason"] in ("form_filled", "required_fields") and page.answer_sources:
+                data["answer_sources"] = page.answer_sources
+            handoff(data)
+
+        publish(outcome)
         if outcome["status"] in ("ready_for_review", "needs_input", "needs_user"):
             try:
                 while True:
@@ -372,6 +380,6 @@ def run(settings: dict, expected: str | None, details: Applicant, resume: Path, 
                             update = result("needs_user", "form_changed")
                         if update:
                             outcome = update
-                            handoff(update)
+                            publish(update)
             except WindowClosed:
                 pass

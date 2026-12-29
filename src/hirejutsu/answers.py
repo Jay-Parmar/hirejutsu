@@ -111,9 +111,18 @@ def fill_questions(page, details: Applicant, report: Report) -> None:
     for item in page.fields():
         if item.kind not in ANSWERABLE:
             continue
-        value = answer(details, item, page.url)
+        url = page.url
+        value = answer(details, item, url)
         if not value:
             continue
         # A previous answer can redraw the form or change the meaning of the next field.
         if item in page.fields() and page.fill(item, value):
             report.filled.append((item.label, value))
+            source = {"label": item.label[:250]}
+            if answer_key(item.label) in SCOPED:
+                board = employer_board(url)
+                source["confirmed_on"] = next(
+                    fact.confirmed_on for fact in details.confirmed_answers
+                    if fact.question == item.label and employer_board(fact.board) == board
+                )
+            report.answer_sources.append(source)
