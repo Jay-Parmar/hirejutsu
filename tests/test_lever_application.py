@@ -98,6 +98,7 @@ def window(tmp_path, monkeypatch):
             assert form
             yield page
 
+        page.context.set_offline(True)
         monkeypatch.setattr(browser, "open_window", reuse)
         monkeypatch.setattr(lever_application, "FORM_WAIT", 0)
         yield page
@@ -208,14 +209,16 @@ def test_runner_uses_the_lever_widgets_and_leaves_consent_and_custom_fields_for_
 
 
 @pytest.mark.parametrize("reason", ["unexpected_form_action", "unexpected_destination", "form_unavailable"])
-def test_runner_hands_off_when_the_form_is_not_for_the_verified_posting(window, reason):
+def test_runner_hands_off_when_the_form_is_not_for_the_verified_posting(window, reason, monkeypatch):
     other = "https://jobs.lever.co/acme/other/apply"
+
+    if reason == "unexpected_destination":
+        # Keep the landing page intercepted even when the posting changes.
+        monkeypatch.setattr(lever_application.LeverPage, "goto", lambda self, url: window.goto(other))
 
     def local(route):
         if route.request.url == URL:
-            if reason == "unexpected_destination":
-                route.fulfill(status=302, headers={"location": other})
-            elif reason == "form_unavailable":
+            if reason == "form_unavailable":
                 route.fulfill(content_type="text/html", body=f'<iframe src="{other}"></iframe>')
             else:
                 body = FORM.replace('method="post"', f'method="post" action="{other}"')

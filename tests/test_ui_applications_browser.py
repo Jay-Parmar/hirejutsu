@@ -22,7 +22,7 @@ def test_prepare_one_or_all_and_mark_only_after_review(page, home, monkeypatch):
     closed = Event()
 
     def review(settings, url, details, resume, letter, handoff):
-        handoff(lever_application.result("ready_for_review", "form_filled", 4))
+        handoff({"status": "ready_for_review", "reason": "form_filled", "filled": 4, "questions": []})
         closed.wait(30)
 
     monkeypatch.setattr(lever_application, "run", review)
@@ -55,7 +55,7 @@ def test_questions_are_text_and_an_interrupted_fill_can_retry(page, home, client
 
     def incomplete(settings, url, details, resume, letter, handoff):
         questions = [{"label": label, "id": "work", "kind": "text"}]
-        handoff(lever_application.result("needs_input", "required_fields", 1, questions))
+        handoff({"status": "needs_input", "reason": "required_fields", "filled": 1, "questions": questions})
 
     monkeypatch.setattr(lever_application, "run", incomplete)
     client.post("/api/applications/1/prepare")

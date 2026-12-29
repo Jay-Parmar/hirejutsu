@@ -6,6 +6,7 @@ import { follow, start } from "../tasks.js";
 import { progress } from "./run.js";
 
 const PATH = "/api/applications";
+const PORTALS = { lever: "Lever", greenhouse: "Greenhouse" };
 const STATES = {
   unsupported: "Unsupported",
   unprepared: "Not prepared",
@@ -67,8 +68,7 @@ function render(screen) {
 
 function application(screen, item) {
   const title = h("a", { href: `#/jobs/${item.id}` }, `${item.title} at ${item.company}`);
-  const portal = item.portal === "lever" ? "Lever" : item.portal;
-  const state = [portal, STATES[item.status]].filter(Boolean).join(" · ");
+  const state = [PORTALS[item.portal], STATES[item.status]].filter(Boolean).join(" · ");
   const questions = item.questions.map((question) => h("li", {}, question.label || question.id || question.kind));
   const filled = item.filled === 1 ? "1 field filled" : `${item.filled} fields filled`;
   const ready = item.status === "ready_for_review";

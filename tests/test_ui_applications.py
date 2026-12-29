@@ -1,8 +1,8 @@
 """Application inbox API against saved picks."""
 
-from datetime import date
+from datetime import date, datetime, timezone
 
-from hirejutsu.models import Match
+from hirejutsu.models import Job, Match
 from hirejutsu.store import Store
 from test_applications_command import home
 from uiclient import AppClient
@@ -39,3 +39,17 @@ def test_prepare_today_preserves_plans_and_ignores_unsupported_picks(home):
             (1, "prepared"), (3, "unsupported"),
         ]
         assert client.send("POST", "/api/applications/3/prepare", {}).status == 400
+
+
+def test_inbox_prepares_hosted_greenhouse_and_leaves_embedded_forms_to_manual_fill(home):
+    with Store(home / "hirejutsu.db") as store:
+        store.upsert_jobs([
+            Job("greenhouse", "1", "Data Engineer", "Acme", "https://job-boards.greenhouse.io/acme/jobs/1"),
+            Job("greenhouse", "2", "Frontend Engineer", "Acme", "https://acme.example/careers?gh_jid=2"),
+        ], datetime.now(timezone.utc))
+        store.record_picks(date.today(), [Match(store.get_job(job), 0.8) for job in (4, 5)])
+    with AppClient(home) as client:
+        assert client.post("/api/applications/prepare") == {"prepared": 1, "issues": 0}
+        assert [(item["portal"], item["status"]) for item in client.get("/api/applications")["items"]] == [
+            ("greenhouse", "prepared"), ("", "unsupported"),
+        ]
