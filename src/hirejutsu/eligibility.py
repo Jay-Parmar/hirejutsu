@@ -104,6 +104,8 @@ DEMONYMS = {
 }
 # Places that take "the", as in "only for people who can work in the US".
 ARTICLE = re.compile(r"(?:[A-Z]\.){2,}|(?:US|USA|UK|EU|EEA|UAE)\b|United\s|European\s|Netherlands|Philippines")
+# "No" in "with no sponsorship" belongs to the next clause.
+WORK_CLAUSE = re.compile(r"[,.;:!?()\n]|\b(?:with|without|and|but|because)\b", re.IGNORECASE)
 TIME_ZONE = re.compile(
     r"(?i:\b(?:time|times|timezones?|zones?|hours|standard)\b)"
     r"|\b(?:[ECMP][SD]?T|GMT|UTC|CET|CEST|EET|IST|BST|AEST|SGT|JST)\b"
@@ -234,8 +236,8 @@ def _work_limits(text: str):
 
 def _around(text: str, match: re.Match) -> str:
     """The three words before a phrase and the rest of its clause, where "preferred" or "no" would be."""
-    head = re.split(r"[,.;:!?()\n]", text[max(0, match.start() - 60):match.start()])[-1].split()[-3:]
-    tail = re.split(r"[,.;!?\n]", text[match.end():match.end() + 80], maxsplit=1)[0]
+    head = WORK_CLAUSE.split(text[max(0, match.start() - 60):match.start()])[-1].split()[-3:]
+    tail = WORK_CLAUSE.split(text[match.end():match.end() + 80], maxsplit=1)[0]
     return f"{' '.join(head)} {tail}"
 
 

@@ -165,6 +165,7 @@ def test_jobs_only_for_people_who_can_work_elsewhere_are_skipped():
     jobs = [
         job(1, description="python. Must be authorized to work in the US."),
         job(2, description="python. Must be authorized to work in India."),
+        job(3, description="python. Must be authorized to work in the US with no visa sponsorship."),
     ]
     assert picks(jobs, remote_from=["India", "APAC", "Asia"]) == [2]
 

@@ -155,6 +155,10 @@ def test_unclear_answers_give_no_notice_period(answer):
 
 @pytest.mark.parametrize("text, places", [
     ("Must be authorized to work in the US.", ["the US"]),
+    ("Must be authorized to work in the US with no visa sponsorship.", ["the US"]),
+    ("Must be authorized to work in the US and we do not sponsor visas.", ["the US"]),
+    ("Must be located in Canada but no relocation is offered.", ["Canada"]),
+    ("Must be based in the UK with German preferred.", ["the UK"]),
     ("Candidates must be eligible to work in the UK.", ["the UK"]),
     ("Legally authorized to work in the United States or Canada", ["the United States or Canada"]),
     ("Applicants must be authorized to work for any employer in the U.S.", ["the U.S."]),
@@ -177,6 +181,8 @@ def test_places_a_job_limits_applicants_to(text, places):
     "We are a company based in the EU.",
     "Must be eligible to work for us.",
     "Authorization to work in the UK is preferred.",
+    "Authorization to work in the UK is not required.",
+    "Security clearance is a plus but no prior experience is needed.",
     "You don't need to be located in the US.",
 ])
 def test_phrases_that_dont_limit_who_may_apply(text):
