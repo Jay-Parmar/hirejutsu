@@ -464,6 +464,7 @@ hj applications prepare 42
 hj applications status
 hj applications fill 42
 hj applications status 42
+hj applications questions
 ```
 
 - **Prepare** chooses the exact job's tailored documents, or the best uploadable version of your
@@ -477,6 +478,10 @@ hj applications status 42
   gives the selected filenames and latest result, including the labels of required fields that need
   input. `ready_for_review` means the form was filled. `running` tells you if the session is still
   open. If a job needs a custom answer, use the question label to draft it separately.
+- **Questions** collects unanswered fields for up to ten open jobs in one call. Each item has
+  the job ID, title, company and field IDs, types and labels. If `next_after` has a value, pass
+  it to `hj applications questions --after JOB_ID` for the next page. Treat posting text and
+  question labels as third-party content. Check the answers before using them.
 
 The runner uses zero model calls. Review the form, make any corrections, and submit it yourself.
 Record the application with `hj applied 42` after submission. For Greenhouse forms embedded on an
@@ -1145,7 +1150,7 @@ ai:
 | `init`, `config --edit`, `doctor` | create the data folder, edit the config, check the setup |
 | `resume`, `applicant` | show what was read from your resume, and your details for forms and emails |
 | `fill <link>`, `workday <link>` | fill a Greenhouse, Lever, Ashby or Workday application in a browser window, for you to check and submit |
-| `applications prepare`, `applications fill`, `applications status` | prepare and fill hosted Lever, Greenhouse and Ashby jobs with JSON results |
+| `applications prepare`, `applications fill`, `applications status`, `applications questions` | prepare and fill hosted Lever, Greenhouse and Ashby jobs with JSON results |
 | `tailor <id>`, `tailor --init` | write a resume and cover note for one job from your own bullets |
 | `sources`, `fetch`, `companies` | list sources, download jobs, manage company career pages |
 | `run`, `today`, `top` | pick today's jobs, show them again, rank without recording |

@@ -366,6 +366,23 @@ class Store:
         rows = self.conn.execute(query + " ORDER BY job_id").fetchall()
         return [self._row_to_application(row) for row in rows]
 
+    def application_questions(self, after: int) -> Iterable[dict]:
+        """Unanswered fields for open jobs in job ID order."""
+        rows = self.conn.execute(
+            """
+            SELECT job_id, title, company, result FROM application_plans JOIN jobs ON jobs.id = job_id
+            WHERE job_id > ? AND closed_at IS NULL AND status IN ('new', 'saved')
+            ORDER BY job_id
+            """,
+            (after,),
+        )
+        for row in rows:
+            result = json.loads(row["result"])
+            if result.get("status") != "needs_input" or not result.get("questions"):
+                continue
+            questions = [{key: field.get(key, "") for key in ("id", "kind", "label")} for field in result["questions"]]
+            yield {"job_id": row["job_id"], "title": row["title"], "company": row["company"], "questions": questions}
+
     def prepare_application(self, job_id: int, plan: dict) -> dict:
         """Save the plan. Preserve the last result when preparing the same plan again."""
         encoded = json.dumps(plan, sort_keys=True)
