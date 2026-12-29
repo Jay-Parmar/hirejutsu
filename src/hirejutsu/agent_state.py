@@ -30,14 +30,18 @@ def profile_stamp(config: Config) -> str:
     return digest(stamps)
 
 
-def recover_runner(app: App) -> None:
-    if not app.store.conn.execute("SELECT 1 FROM application_plans WHERE running = 1").fetchone():
-        return
+def recover_runner(app: App) -> int | None:
+    active = "SELECT job_id FROM application_plans WHERE running = 1"
+    if not app.store.conn.execute(active).fetchone():
+        return None
     try:
         with applications.runner_lock(app.home):
-            app.store.recover_applications()
+            row = app.store.conn.execute(active).fetchone()
+            if row and app.store.recover_applications():
+                return row["job_id"]
     except applications.ApplicationBlocked:
         pass
+    return None
 
 
 def statuses(app: App) -> list[dict]:

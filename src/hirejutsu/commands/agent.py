@@ -3,7 +3,6 @@
 import json
 import logging
 import os
-import sqlite3
 import sys
 from argparse import ArgumentTypeError
 from collections import Counter
@@ -11,9 +10,8 @@ from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime
 from itertools import islice
 
-from .. import agent_jobs, agent_run, agent_state, agent_tasks, doctor
-from ..agent_common import AgentError, job_id, pagination
-from ..errors import ConfigError, HirejutsuError
+from .. import agent_jobs, agent_run, agent_state, agent_tasks, agent_worker, doctor
+from ..agent_common import AgentError, invoke, job_id, pagination
 from .applications import STAGES, fill_job, parse_cursor
 
 PREVIEW = 5
@@ -28,6 +26,7 @@ def register(sub) -> None:
     agent_run.register(commands)
     agent_jobs.register(commands)
     agent_tasks.register(commands)
+    agent_worker.register(commands)
 
     fill = commands.add_parser("fill", help="open one prepared form for review")
     fill.add_argument("job_id", type=job_id, metavar="ID")
@@ -76,29 +75,15 @@ def dispatch(app, args) -> int:
                     result = {}
     finally:
         logging.disable(level)
-    write(result)
+    if args.operation != "worker" or (result and not args.silent):
+        write(result)
     return int("error" in result or "fail" in result or "issues" in result or "error" in result.get("inbox", {}))
 
 
 def unchanged(result: dict) -> bool:
     """Suppress only no-op runs. Fetch problems and partial writes still need attention."""
-    return not (result["inbox"] or result.get("added") or result.get("planned")
+    return not (result["inbox"] or result.get("added") or result.get("planned") or result.get("interrupted")
                 or result.get("issues") or any(result.get("fetch", {}).values()))
-
-
-def invoke(action, app, args) -> dict:
-    try:
-        return action(app, args)
-    except AgentError as exc:
-        return {"error": str(exc)}
-    except (ConfigError, ValueError, TypeError):
-        return {"error": "invalid_config"}
-    except sqlite3.Error:
-        return {"error": "storage_unavailable"}
-    except OSError:
-        return {"error": "files_unavailable"}
-    except HirejutsuError:
-        return {"error": "check_setup"}
 
 
 def inbox(app, args) -> dict:

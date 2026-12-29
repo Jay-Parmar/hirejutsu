@@ -1,12 +1,30 @@
 """Shared input limits for agent commands."""
 
+import sqlite3
 from argparse import ArgumentTypeError
 
 from .commands.applications import parse_job_id as job_id
+from .errors import ConfigError, HirejutsuError
 
 
 class AgentError(Exception):
     """A short error code safe to return to an agent."""
+
+
+def invoke(action, *args) -> dict:
+    """Return safe error codes for commands and scheduled work."""
+    try:
+        return action(*args)
+    except AgentError as exc:
+        return {"error": str(exc)}
+    except (ConfigError, ValueError, TypeError):
+        return {"error": "invalid_config"}
+    except sqlite3.Error:
+        return {"error": "storage_unavailable"}
+    except OSError:
+        return {"error": "files_unavailable"}
+    except HirejutsuError:
+        return {"error": "check_setup"}
 
 
 def positive(value: str) -> int:
