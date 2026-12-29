@@ -34,6 +34,7 @@ def test_the_status_says_when_jobs_were_last_fetched(tmp_path, client):
     now = datetime.now(timezone.utc)
     with Store(tmp_path / "hirejutsu.db") as store:
         store.log_fetch("greenhouse", now, 3.0, 40, 5)
+        store.log_fetch("greenhouse", now + timedelta(hours=1), 1.0, 0, 0, "offline")
         store.log_fetch("lever", now - timedelta(days=3), 2.0, 10, 1)
     fetched = client.get("/api/status")["fetched"]
     assert fetched.startswith("Jobs fetched ") and fetched.endswith(f" at {now.astimezone():%H:%M}")

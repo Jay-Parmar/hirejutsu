@@ -50,7 +50,7 @@ def fetch_all(sources: list, store: Store, workers: int = 8, now: datetime | Non
             result.added = store.upsert_jobs(result.jobs, now)
             if result.listings is not None:
                 result.closed = store.record_listings(result.source, result.listings, now)
-            store.log_fetch(result.source, now, result.seconds, result.found, result.added, result.error or result.warning)
+            store.log_fetch(result.source, now, result.seconds, result.found, result.added, result.error, result.warning)
     return results
 
 

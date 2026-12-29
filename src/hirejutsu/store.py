@@ -150,6 +150,13 @@ MIGRATIONS = [
         checked_at TEXT NOT NULL
     );
     """,
+    """
+    ALTER TABLE fetches ADD COLUMN outcome TEXT NOT NULL DEFAULT 'ok';
+    -- Older logs shared one column for failures and partial results.
+    UPDATE fetches SET outcome = CASE WHEN found > 0 THEN 'partial' ELSE 'unknown' END WHERE error <> '';
+    CREATE INDEX complete_fetches ON fetches (source, id) WHERE outcome = 'ok';
+    CREATE INDEX usable_fetches ON fetches (started_at) WHERE outcome IN ('ok', 'partial');
+    """,
 ]
 
 
@@ -680,12 +687,42 @@ class Store:
     def pick_count(self) -> int:
         return self.conn.execute("SELECT COUNT(*) FROM picks").fetchone()[0]
 
-    def log_fetch(self, source: str, started_at: datetime, seconds: float, found: int, added: int, error: str = "") -> None:
+    def log_fetch(self, source: str, started_at: datetime, seconds: float, found: int, added: int,
+                  error: str = "", warning: str = "") -> None:
+        outcome = "failed" if error else "partial" if warning else "ok"
         with self._write():
             self.conn.execute(
-                "INSERT INTO fetches (source, started_at, seconds, found, added, error) VALUES (?, ?, ?, ?, ?, ?)",
-                (source, _to_text(started_at), seconds, found, added, error),
+                "INSERT INTO fetches (source, started_at, seconds, found, added, error, outcome) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (source, _to_text(started_at), seconds, found, added, error or warning, outcome),
             )
+
+    def last_refresh(self) -> datetime | None:
+        row = self.conn.execute("SELECT MAX(started_at) FROM fetches WHERE outcome IN ('ok', 'partial')").fetchone()
+        return _to_datetime(row[0])
+
+    def failed_sources(self) -> list[str]:
+        return [row["source"] for row in self.last_fetches() if row["outcome"] == "failed"]
+
+    def source_health(self) -> list[sqlite3.Row]:
+        """Compare the latest run with the previous complete fetch of the same source."""
+        return self.conn.execute(
+            """
+            SELECT current.source, current.started_at, current.outcome, current.found,
+                   previous.started_at AS previous_at, previous.found AS previous_found, details.oldest
+            FROM fetches AS current
+            LEFT JOIN fetches AS previous ON previous.id = (
+                SELECT MAX(id) FROM fetches
+                WHERE source = current.source AND outcome = 'ok' AND id < current.id
+            )
+            LEFT JOIN (
+                SELECT source, MIN(checked_at) AS oldest FROM job_details JOIN jobs ON jobs.id = job_id
+                WHERE closed_at IS NULL AND description <> '' GROUP BY source
+            ) AS details ON details.source = current.source
+            WHERE current.id IN (SELECT MAX(id) FROM fetches GROUP BY source)
+            ORDER BY current.source
+            """
+        ).fetchall()
 
     def last_fetches(self) -> list[sqlite3.Row]:
         """Latest fetch of every source."""

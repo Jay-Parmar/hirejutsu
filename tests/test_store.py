@@ -236,6 +236,22 @@ def test_log_fetch(store):
     assert {row["source"]: row["error"] for row in rows} == {"lever": "", "ashby": "timeout"}
 
 
+def test_old_fetch_notes_do_not_trigger_automatic_retries(tmp_path):
+    path = tmp_path / "upgrade.db"
+    with sqlite3.connect(path) as conn:
+        conn.executescript(MIGRATIONS[0])
+        conn.execute("PRAGMA user_version = 1")
+        conn.execute(
+            "INSERT INTO fetches (source, started_at, seconds, found, added, error) VALUES (?, ?, ?, ?, ?, ?)",
+            ("demo", NOW.isoformat(), 1, 0, 0, "warning or error"),
+        )
+    conn.close()
+    with Store(path) as store:
+        assert store.last_fetches()[0]["outcome"] == "unknown"
+        assert store.failed_sources() == []
+        assert store.last_refresh() is None
+
+
 def test_prune_drops_stale_untouched_jobs(store):
     store.upsert_jobs([make_job("stale"), make_job("kept"), make_job("picked")], NOW - timedelta(days=60))
     jobs = {job.external_id: job for job in store.find_jobs()}

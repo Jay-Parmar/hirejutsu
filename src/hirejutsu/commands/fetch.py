@@ -14,10 +14,12 @@ FETCH_DEFAULTS = {"workers": 8}
 
 def register(sub) -> None:
     parser = sub.add_parser("fetch", help="download jobs from your sources")
-    parser.add_argument(
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument(
         "-s", "--source", action="append", dest="sources", metavar="NAME",
         help="fetch only this source, can be repeated",
     )
+    selection.add_argument("--retry-failed", action="store_true", help="retry enabled sources whose last fetch failed")
     parser.set_defaults(func=fetch)
 
     parser = sub.add_parser("sources", help="list job sources and their last fetch")
@@ -61,8 +63,12 @@ def days_ago(when: datetime, today: date) -> str:
 
 
 def fetch(app, args) -> int:
-    results = fetch_jobs(app, args.sources)
+    only = app.store.failed_sources() if args.retry_failed else None
+    results = fetch_jobs(app, args.sources, only=only)
     if not results:
+        if args.retry_failed:
+            app.console.print("No failed sources to retry.")
+            return 0
         app.console.print("No sources are enabled. See 'hirejutsu sources'.")
         return 1
     print_results(app.console, results)

@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+
 import pytest
 
 from hirejutsu import sources
@@ -48,6 +50,20 @@ def test_fetch_saves_jobs(tmp_path, capsys):
 def test_fetch_named_source_reports_error(tmp_path, capsys):
     assert main(["--home", str(tmp_path), "fetch", "--source", "broken"]) == 1
     assert "site is down" in capsys.readouterr().out
+
+
+def test_retry_only_fetches_enabled_sources_after_a_failure(tmp_path, capsys):
+    now = datetime.now(timezone.utc)
+    with Store(tmp_path / "hirejutsu.db") as store:
+        store.log_fetch("demo", now, 1, 0, 0, "offline")
+        store.log_fetch("broken", now, 1, 0, 0, "offline")
+        store.log_fetch("partial", now, 1, 1, 1, warning="check one board")
+        assert store.failed_sources() == ["broken", "demo"]
+    assert main(["--home", str(tmp_path), "fetch", "--retry-failed"]) == 0
+    output = capsys.readouterr().out
+    assert "demo" in output and "broken" not in output
+    assert main(["--home", str(tmp_path), "fetch", "--retry-failed"]) == 0
+    assert "No failed sources" in capsys.readouterr().out
 
 
 def test_errors_keep_square_brackets(tmp_path, capsys, monkeypatch):

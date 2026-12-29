@@ -17,9 +17,8 @@ NOT_IN_LINKS = re.compile(r'[\s"\x00-\x1f\x7f]')
 def status(request: Request) -> dict:
     """What the status area says, and how many of the day's picks are still new, for the count beside Today."""
     store, now = request.app.store, datetime.now().astimezone()
-    times = [datetime.fromisoformat(row["started_at"]) for row in store.last_fetches()]
     left = len(unreviewed(store.picks(now.date())))
-    return {"fetched": fetched(max(times, default=None), now), "left": left}
+    return {"fetched": fetched(store.last_refresh(), now), "left": left}
 
 
 @route("POST", "/api/open")
