@@ -1,5 +1,6 @@
 // Setup: a new user's first steps, from the resume to the first picks.
 import { get, post } from "../api.js";
+import { icon } from "../icons.js";
 import { ask, button, card, changes, fill, h, head, mistakes, toast } from "../parts.js";
 import { group as detailsGroup } from "./details.js";
 import { group as settingsGroup } from "./settings.js";
@@ -16,6 +17,7 @@ const KINDS = /\.(pdf|docx|txt|md)$/i;
 const LARGEST = 5_000_000;
 
 export async function show(root, { query }) {
+  root.classList.add("setup");
   const index = Math.max(0, STEPS.findIndex(([name]) => name === query.get("step")));
   const content = await STEPS[index][2]();
   fill(root, head("Set up hirejutsu", `Step ${index + 1} of ${STEPS.length}`), progress(index), content);
@@ -55,36 +57,63 @@ async function resumeStep() {
   const choose = button(data.resume.read ? "Choose another file" : "Choose your resume", () => picker.click(), {
     kind: data.resume.read ? null : "primary",
   });
-  const kinds = h("span", { class: "hint" }, "A .pdf, .docx, .txt or .md file of up to 5 MB");
-  picker.addEventListener("change", async () => {
-    const file = picker.files[0];
-    picker.value = "";
-    const resume = await upload(file, wrong);
+  const drop = h("div", { class: "resume-drop" }, icon("upload"),
+    h("strong", {}, "Drop your resume here"), h("span", { class: "hint" }, "PDF, DOCX, TXT or Markdown up to 5 MB"),
+    choose, picker);
+  async function accept(file) {
+    if (!file || choose.disabled) return;
+    const canContinue = !next.disabled;
+    choose.disabled = true;
+    next.disabled = true;
+    drop.setAttribute("aria-busy", "true");
+    let resume;
+    try {
+      resume = await upload(file, wrong);
+    } finally {
+      drop.removeAttribute("aria-busy");
+      choose.disabled = false;
+      next.disabled = !canContinue && !resume;
+    }
     if (!resume) return;
     fill(read, readOut(resume));
-    next.disabled = false;
     choose.textContent = "Choose another file";
     choose.classList.remove("primary");
     next.focus();
+  }
+  picker.addEventListener("change", () => {
+    accept(picker.files[0]);
+    picker.value = "";
+  });
+  drop.addEventListener("dragover", (event) => {
+    event.preventDefault();
+    drop.classList.add("dragging");
+  });
+  drop.addEventListener("dragleave", (event) => {
+    if (!drop.contains(event.relatedTarget)) drop.classList.remove("dragging");
+  });
+  drop.addEventListener("drop", (event) => {
+    event.preventDefault();
+    drop.classList.remove("dragging");
+    const files = event.dataTransfer.files;
+    if (files.length === 1) accept(files[0]);
+    else wrong.textContent = "Drop one resume at a time.";
   });
   const form = h(
     "form",
     {},
     card(
       "Your resume",
-      h("p", {}, "hirejutsu reads your resume for your skills, the titles you had and your years of experience. "
-        + "It keeps a copy in its data folder, with your settings and jobs:"),
-      h("p", {}, h("code", {}, data.folder)),
-      h("div", { class: "actions" }, choose, kinds),
-      picker,
+      h("p", { class: "about" }, "Check the skills, job titles and experience hirejutsu finds before setting up your search."),
+      drop,
       wrong,
       read,
+      h("p", { class: "resume-folder" }, "Your local resume folder ", h("code", {}, data.folder)),
     ),
     h("div", { class: "actions step-buttons" }, next),
   );
   form.addEventListener("submit", (event) => {
     event.preventDefault();
-    go("search");
+    if (!next.disabled) go("search");
   });
   return form;
 }
@@ -117,8 +146,8 @@ async function upload(file, wrong) {
   if (!KINDS.test(file.name)) wrong.textContent = "Choose a .pdf, .docx, .txt or .md file";
   else if (file.size > LARGEST) wrong.textContent = "That file is over 5 MB. Choose a smaller one.";
   if (wrong.textContent) return null;
-  const sent = { name: file.name, data: await base64(file) };
   try {
+    const sent = { name: file.name, data: await base64(file) };
     let answer = await post("/api/setup/resume", sent, { quiet: true });
     if (answer.exists) {
       const text = `The data folder already has a different ${answer.exists}.`;

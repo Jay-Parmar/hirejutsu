@@ -137,6 +137,31 @@ def test_choosing_your_resume_shows_what_was_read_from_it(page, home, resume):
     assert page.url.endswith("#/setup?step=search")
 
 
+def test_drop_one_resume_at_a_time_in_a_narrow_window(page, home):
+    page.set_viewport_size({"width": 320, "height": 800})
+    step(page)
+    drop = page.locator(".resume-drop")
+    assert page.locator("main").evaluate("main => main.scrollWidth === main.clientWidth")
+
+    def drop_files(names):
+        drop.evaluate("""(box, [names, text]) => {
+            const dataTransfer = new DataTransfer();
+            for (const name of names) dataTransfer.items.add(new File([text], name));
+            box.dispatchEvent(new DragEvent("drop", { dataTransfer, bubbles: true, cancelable: true }));
+        }""", [names, RESUME])
+
+    drop_files(["one.txt", "two.txt"])
+    expect(page.get_by_role("alert")).to_have_text("Drop one resume at a time.")
+    assert not (home / "one.txt").exists()
+    drop_files(["Asha.txt"])
+    expect(page.locator(".read strong")).to_have_text("Read Asha.txt")
+    expect(page.get_by_role("button", name="Next")).to_be_focused()
+    assert (home / "Asha.txt").read_text(encoding="utf-8") == RESUME
+    drop_files(["invalid.exe"])
+    expect(page.get_by_role("alert")).to_contain_text("Choose a .pdf")
+    expect(page.get_by_role("button", name="Next")).to_be_enabled()
+
+
 def test_a_file_hirejutsu_can_not_read_says_why_and_is_not_kept(page, home, tmp_path, problems):
     step(page)
     picker = page.locator("input[type=file]")

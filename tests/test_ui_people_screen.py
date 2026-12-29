@@ -171,6 +171,7 @@ def test_asked_notes_it_and_they_are_not_drafted_again(page, home):
 
 
 def test_without_connections_it_says_how_to_get_them(page, home):
+    page.set_viewport_size({"width": 360, "height": 720})
     (home / "Connections.csv").unlink()
     page.reload()
     found = page.locator(".card").filter(has=page.get_by_role("heading", name="No LinkedIn connections yet"))
@@ -178,6 +179,7 @@ def test_without_connections_it_says_how_to_get_them(page, home):
         "On LinkedIn open Settings > Data privacy > Get a copy of your data and ask for Connections. When the email "
         f"comes, download the archive and copy Connections.csv from it to {home / 'Connections.csv'}.")
     expect(page.locator(".nobody")).to_have_text("You know nobody at #1 Razorpay, #2 Microsoft and #3 Initech.")
+    assert page.locator("main").evaluate("main => main.scrollWidth === main.clientWidth")
 
 
 def test_the_alumni_search_says_why_it_cannot_run(page, home, monkeypatch):
