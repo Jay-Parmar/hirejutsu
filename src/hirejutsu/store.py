@@ -626,6 +626,7 @@ class Store:
             SELECT key, url FROM jobs
             WHERE status <> 'new' OR id IN (SELECT job_id FROM picks WHERE day < ?)
                OR id IN (SELECT job_id FROM application_plans)
+            UNION ALL SELECT job_key, url FROM application_receipts
             """,
             (before.isoformat(),),
         )
@@ -649,8 +650,11 @@ class Store:
                 status NOT IN ('new', 'saved') OR plans.running = 1
                 OR (plans.job_id IS NOT NULL AND closed_at IS NULL)
             )
+            UNION ALL
+            SELECT r.url, NULL FROM application_receipts r JOIN events e ON r.event_id = e.id
+            WHERE e.job_id <> ?
             """,
-            (job_id,),
+            (job_id, job_id),
         )
         return any(target_for(row["url"]) == target or
                    (row["plan"] and json.loads(row["plan"]).get("url") == target[1]) for row in rows)
