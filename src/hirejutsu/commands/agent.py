@@ -9,7 +9,7 @@ import sys
 from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime
 
-from .. import agent_tasks, applications, doctor
+from .. import agent_jobs, agent_tasks, applications, doctor
 from ..agent_common import AgentError, job_id, positive
 from ..errors import ConfigError, HirejutsuError
 from .applications import STAGES
@@ -23,6 +23,7 @@ def register(sub) -> None:
     parser.add_argument("--since", metavar="REV", help="return {} when the inbox is unchanged")
     parser.set_defaults(func=dispatch, action=inbox)
     commands = parser.add_subparsers(dest="operation", metavar="action")
+    agent_jobs.register(commands)
     agent_tasks.register(commands)
 
     queue = commands.add_parser("queue", help="page through job IDs in a stage")

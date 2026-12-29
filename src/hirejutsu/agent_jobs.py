@@ -1,0 +1,134 @@
+"""Small job lookups for the agent CLI."""
+
+from datetime import date
+from urllib.parse import urlsplit
+
+from .agent_common import AgentError, job_id, positive, short
+from .app import App
+from .applications import target_for
+from .errors import HirejutsuError
+from .fit import OPTIONAL, fits, resume_texts
+from .models import Job
+from .report import salary
+from .resume import load_profile
+from .store import STATUSES
+
+PAGE_SIZE = 5
+CHUNK = 800
+
+
+def register(sub) -> None:
+    parser = sub.add_parser("search", help="find postings by title, company, place or #ID")
+    parser.add_argument("text", nargs="?", default="")
+    parser.add_argument("--status", choices=STATUSES, default="")
+    pagination(parser)
+    parser.set_defaults(action=search)
+
+    parser = sub.add_parser("today", help="list today's picks in rank order")
+    pagination(parser)
+    parser.set_defaults(action=today)
+
+    parser = sub.add_parser("job", help="inspect a saved posting")
+    parser.add_argument("id", type=job_id)
+    parser.add_argument("--url", action="store_true")
+    parser.add_argument("--fit", action="store_true", help="compare resume versions locally")
+    parser.add_argument("--description", action="store_true", help="read up to 800 characters")
+    parser.add_argument("--offset", type=int, help="continue a description at this character")
+    parser.set_defaults(action=details)
+
+
+def pagination(parser) -> None:
+    parser.add_argument("--page", type=positive, default=1)
+    parser.add_argument("--ids", action="store_true", help="return only job IDs")
+
+
+def summary(job: Job) -> dict:
+    item = {"id": job.id, "title": short(job.title, 72), "company": short(job.company, 48), "status": job.status}
+    if job.location:
+        item["place"] = short(job.location, 48)
+    if job.remote is not None:
+        item["remote"] = job.remote
+    if job.closed_at:
+        item["closed"] = True
+    elif job.status in ("new", "saved") and (target := target_for(job.url)):
+        item["portal"] = target[0]
+    return item
+
+
+def page(args, jobs: list[Job], total: int) -> dict:
+    data = {"ids": [job.id for job in jobs]} if args.ids else {"jobs": [summary(job) for job in jobs]}
+    if args.page * PAGE_SIZE < total:
+        data["next"] = args.page + 1
+    return data
+
+
+def search(app: App, args) -> dict:
+    if len(args.text) > 256:
+        raise AgentError("query_too_long")
+    jobs, total = app.store.search_jobs(args.text, args.status, limit=PAGE_SIZE, offset=(args.page - 1) * PAGE_SIZE)
+    return page(args, jobs, total)
+
+
+def today(app: App, args) -> dict:
+    picks = app.store.picks(date.today())
+    start = (args.page - 1) * PAGE_SIZE
+    selected = picks[start:start + PAGE_SIZE]
+    data = page(args, [match.job for match in selected], len(picks))
+    if not args.ids:
+        for item, match in zip(data["jobs"], selected):
+            item["score"] = round(match.score, 2)
+    return data
+
+
+def details(app: App, args) -> dict:
+    if args.offset is not None and (not args.description or args.offset < 0):
+        raise AgentError("invalid_offset")
+    job = app.store.get_job(args.id)
+    if job is None:
+        raise AgentError("unknown_job")
+    # Don't repeat the job summary on every description chunk.
+    if args.offset:
+        data = {"id": job.id}
+    else:
+        data = summary(job)
+        data["source"] = short(job.source, 32)
+        if pay := salary(job):
+            data["salary"] = short(pay, 64)
+    if args.url:
+        data["url"] = posting_url(job.url)
+    if args.fit:
+        data["fit"] = fit_summary(app, job)
+    if args.description:
+        start = args.offset or 0
+        text = " ".join(job.description.split())
+        data["description"] = text[start:start + CHUNK]
+        if start + CHUNK < len(text):
+            data["next_offset"] = start + CHUNK
+    return data
+
+
+def posting_url(url: str) -> str:
+    try:
+        parsed = urlsplit(url)
+    except ValueError:
+        raise AgentError("invalid_url") from None
+    if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username is not None:
+        raise AgentError("invalid_url")
+    if len(url) > 2048:
+        raise AgentError("url_too_long")
+    return url
+
+
+def fit_summary(app: App, job: Job) -> dict:
+    try:
+        profile = load_profile(app.config)
+        best = fits(job, resume_texts(app.config, profile), profile.skills)[0]
+    except (HirejutsuError, OSError) as exc:
+        raise AgentError("resume_unavailable") from exc
+    result = {"score": round(best.score, 2), "matched": len(best.shown)}
+    for skill, part in best.missing[:6]:
+        key = "optional" if part == OPTIONAL else "missing"
+        result.setdefault(key, []).append(short(skill, 40))
+    if len(best.missing) > 6:
+        result["more"] = len(best.missing) - 6
+    return result
