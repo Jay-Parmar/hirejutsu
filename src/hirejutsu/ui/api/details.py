@@ -219,6 +219,8 @@ def sent_entries(sent, key: str, names: list[str]) -> tuple[list[dict], dict]:
             elif identity in confirmed:
                 errors[f"{key}.{number}.question"] = "Keep one answer per employer board and question"
             confirmed.add(identity)
+            if identity[0]:
+                values["board"] = "https://" + identity[0]
         for name in ("start", "end"):
             if values.get(name) and not DATE.fullmatch(values[name]):
                 errors[f"{key}.{number}.{name}"] = "Use the year, or the year and month like 2021-04"

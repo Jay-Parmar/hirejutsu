@@ -242,3 +242,17 @@ def test_details_hirejutsu_can_not_use_can_be_opened_to_mend_them(page, home, mo
     assert opened.get(timeout=10) == home / "applicant.yaml"
     # The browser notes the answer 400 itself.
     problems.clear()
+
+
+def test_confirm_an_employer_answer_without_saving_the_posting_query(page):
+    answers = card(page, "Confirmed answers")
+    answers.get_by_role("button", name="Add an answer").click()
+    board = answers.get_by_label("Employer board or posting URL")
+    board.fill("https://jobs.lever.co/acme/123?ref=private")
+    answers.get_by_label("Exact question").fill("Are you authorized to work in India?")
+    answers.get_by_label("Country for work rights or sponsorship").fill("India")
+    answers.get_by_label("Answer", exact=True).fill("Yes")
+    page.get_by_role("button", name="Save").click()
+    expect(page.locator(".toast span")).to_have_text("Saved")
+    expect(board).to_have_value("https://jobs.lever.co/acme")
+    expect(answers.get_by_label("Answer", exact=True)).to_have_value("Yes")
