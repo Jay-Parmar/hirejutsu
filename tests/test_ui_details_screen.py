@@ -98,7 +98,8 @@ def saved(home) -> str:
 
 
 def test_your_details_show_in_groups_with_your_jobs_and_schools(page, home):
-    assert texts(page, ".card > h2") == ["You", "Address", "Links", "Answers to common questions", "Jobs", "Schools"]
+    assert texts(page, ".card > h2") == ["You", "Address", "Links", "Answers to common questions", "Jobs", "Schools",
+                                        "Confirmed answers"]
     assert texts(page, ".head .sub") == [str(home / "applicant.yaml")]
     expect(page.get_by_label("First name")).to_have_value("Asha")
     phone = page.get_by_label("Phone", exact=True)

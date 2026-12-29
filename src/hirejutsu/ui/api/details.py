@@ -5,7 +5,8 @@ import threading
 
 import yaml
 
-from ...applicant import EMAIL, applicant_path, found_in_resume, load_applicant, starter_text, template, text
+from ...answers import SCOPED, employer_board, problem
+from ...applicant import EMAIL, ConfirmedAnswer, applicant_path, found_in_resume, load_applicant, starter_text, template, text
 from ...config import Config
 from ...desktop import edit_file
 from ...errors import HirejutsuError
@@ -25,9 +26,7 @@ GROUPS = [
     ("Links", "links", [("linkedin", "LinkedIn"), ("github", "GitHub"), ("portfolio", "Portfolio")]),
     ("Answers to common questions", "answers", [
         ("how_did_you_hear", "How you heard of the job"), ("notice_period", "Notice period"),
-        ("current_salary", "Current salary"), ("expected_salary", "Expected salary"),
-        ("authorized_to_work", "Authorized to work"), ("needs_sponsorship", "Needs sponsorship"),
-        ("willing_to_relocate", "Willing to relocate"), ("worked_here_before", "Worked here before"),
+        ("willing_to_relocate", "Willing to relocate"),
         ("gender", "Gender"), ("ethnicity", "Ethnicity"), ("veteran_status", "Veteran status"),
         ("disability", "Disability"),
     ]),
@@ -39,6 +38,10 @@ LISTS = [
     ("education", "Schools", "Add a school", [("school", "School"), ("degree", "Degree"),
                                               ("field_of_study", "Field of study"), ("start", "Start"),
                                               ("end", "End"), ("grade", "Grade")]),
+    ("confirmed_answers", "Confirmed answers", "Add an answer", [
+        ("board", "Employer board or posting URL"), ("question", "Exact question"), ("answer", "Answer"),
+        ("country", "Country for work rights or sponsorship"), ("confirmed_on", "Confirmed on"),
+    ]),
 ]
 # Where the details found in a resume go on the screen.
 FOUND = {"linkedin": "links.linkedin", "github": "links.github"}
@@ -47,7 +50,10 @@ PHONE = re.compile(r"[\d ().-]{6,20}")
 CODE = re.compile(r"\+?\d{1,4}")
 NAME = re.compile(r"[A-Za-z_][\w-]*")
 # What an entry of each list needs, and what a date of one looks like: the year, or the year and month.
-NEEDED = {"work": ("title", "company"), "education": ("school",)}
+NEEDED = {
+    "work": ("title", "company"), "education": ("school",),
+    "confirmed_answers": ("board", "question", "answer", "confirmed_on"),
+}
 DATE = re.compile(r"\d{4}(-\d{2})?")
 
 
@@ -163,7 +169,10 @@ def group(name: str, section: str, keys: list, data: dict, hints: dict) -> dict:
     fields = []
     for key, label in labels.items():
         full = f"{section}.{key}" if section else key
-        fields.append({"key": full, "label": label, "kind": "text", "hint": hints.get(full, ""),
+        hint = hints.get(full, "")
+        if section == "answers" and key in SCOPED:
+            hint = "Kept for reference. Add a confirmed answer below to use on a form."
+        fields.append({"key": full, "label": label, "kind": "text", "hint": hint,
                        "value": text(values.get(key))})
     return {"name": name, "hint": hints.get(section, ""), "fields": fields}
 
@@ -172,7 +181,7 @@ def listed(key: str, name: str, add: str, keys: list, data: dict, hints: dict) -
     """Jobs or schools: the keys of an entry and each filled in entry of the file."""
     return {
         "key": key, "name": name, "add": add, "hint": hints.get(key, ""),
-        "fields": [{"key": field, "label": label, "kind": "long" if field == "description" else "text"}
+        "fields": [{"key": field, "label": label, "kind": "long" if field in ("description", "question") else "text"}
                    for field, label in keys],
         "entries": filled(data, key, [field for field, _ in keys]),
     }
@@ -192,6 +201,7 @@ def sent_entries(sent, key: str, names: list[str]) -> tuple[list[dict], dict]:
     if not isinstance(sent, list) or not all(isinstance(entry, dict) for entry in sent):
         raise ApiError(f"Send {key} as a list")
     entries, errors = [], {}
+    confirmed = set()
     for number, entry in enumerate(sent):
         if any(name not in names or not isinstance(value, str) for name, value in entry.items()):
             raise ApiError(f"Send each entry of {key} as text, with the keys of the screen")
@@ -201,8 +211,16 @@ def sent_entries(sent, key: str, names: list[str]) -> tuple[list[dict], dict]:
         for name in NEEDED[key]:
             if not values[name]:
                 errors[f"{key}.{number}.{name}"] = f"Add the {name}"
+        if key == "confirmed_answers" and all(values[name] for name in NEEDED[key]):
+            issue = problem(ConfirmedAnswer(**values))
+            identity = (employer_board(values["board"]), values["question"])
+            if issue:
+                errors[f"{key}.{number}.{issue[0]}"] = issue[1]
+            elif identity in confirmed:
+                errors[f"{key}.{number}.question"] = "Keep one answer per employer board and question"
+            confirmed.add(identity)
         for name in ("start", "end"):
-            if values[name] and not DATE.fullmatch(values[name]):
+            if values.get(name) and not DATE.fullmatch(values[name]):
                 errors[f"{key}.{number}.{name}"] = "Use the year, or the year and month like 2021-04"
         entries.append(values)
     return entries, errors

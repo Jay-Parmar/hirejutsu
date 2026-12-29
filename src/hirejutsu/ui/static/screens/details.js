@@ -56,7 +56,9 @@ function list(data) {
   const add = (values) => entries.append(entry(data.fields, values));
   data.entries.forEach(add);
   const more = button(data.add, () => {
-    add({});
+    const now = new Date();
+    const today = new Date(now - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+    add(data.key === "confirmed_answers" ? { confirmed_on: today } : {});
     entries.lastElementChild.querySelector("[data-field]").focus();
   });
   const hint = data.hint && h("p", { class: "hint" }, data.hint);
@@ -73,7 +75,9 @@ function list(data) {
 function entry(fields, values) {
   const boxes = fields.map((item) => field({ ...item, value: values[item.key] || "" }));
   boxes.forEach((element, index) => {
-    element.querySelector("[data-start]").dataset.field = fields[index].key;
+    const box = element.querySelector("[data-start]");
+    box.dataset.field = fields[index].key;
+    if (fields[index].key === "confirmed_on") box.type = "date";
   });
   const item = h("div", { class: "entry" }, h("div", { class: "fields" }, boxes));
   item.append(h("div", { class: "actions" }, button("Remove", () => item.remove())));
