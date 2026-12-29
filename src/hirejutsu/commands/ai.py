@@ -17,6 +17,7 @@ def register(sub) -> None:
 
     parser = actions.add_parser("explain", help="ask how well one saved job fits your resume")
     parser.add_argument("job_id", type=int, help="the job's ID, as shown in the picks table")
+    parser.add_argument("--refresh", action="store_true", help="ask again even if a recent reply is saved")
     parser.set_defaults(func=explain)
 
 
@@ -43,5 +44,6 @@ def explain(app, args) -> int:
         raise HirejutsuError(f"No job with id {args.job_id}")
     profile = load_profile(app.config)
     app.console.print(Text(f"{job.title} at {job.company}", style="bold"))
-    app.console.print(Text(ai.explain(job, profile, settings, ai.make_client(settings))))
+    reply = ai.explain(job, profile, settings, ai.make_client(settings), store=app.store, refresh=args.refresh)
+    app.console.print(Text(reply))
     return 0

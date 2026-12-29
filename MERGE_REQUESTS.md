@@ -163,6 +163,34 @@ python -m pytest -q tests/test_ui_job_search_browser.py tests/test_ui_applicatio
 
 > Please search for a new job outside today's picks and prepare it. Check that the inbox shows only that ID. Then cancel a navigation away from an edited profile and check the draft.
 
+## 12. Run the daily workflow with compact agent commands
+
+`feature/agent-workflow`  |  [Create PR][create-12]  |  [Review changes][diff-12]  |  [Find PR][find-12]
+
+Rank and prepare jobs locally in one call, check for changes and request details only when needed. Keep form submission with the applicant.
+
+```powershell
+python -m pytest -q tests/test_agent.py tests/test_agent_run.py tests/test_agent_jobs.py tests/test_agent_tasks.py tests/test_cli.py
+```
+
+**Suggested comment**
+
+> Please try a ten-job local run with AI enabled, then repeat it with the inbox revision. Check that the second response is empty, no model was called and partial failures still appear.
+
+## 13. Reuse model replies and limit the context for custom answers
+
+`feature/model-reuse`  |  [Create PR][create-13]  |  [Review changes][diff-13]  |  [Find PR][find-13]
+
+Reuse matching AI replies locally for seven days, trim extra prompt spacing and allow a refresh or opt-out. Let an agent request up to three relevant work examples for one open application.
+
+```powershell
+python -m pytest -q tests/test_agent.py tests/test_ai.py tests/test_ai_command.py tests/test_store.py tests/test_outreach_command.py tests/test_ui_outreach.py
+```
+
+**Suggested comment**
+
+> Please check that repeated prompts skip the provider and changed inputs request a fresh reply. For a custom question, verify that examples appear only when requested for one job.
+
 [create-01]: https://github.com/Jay-Parmar/hirejutsu/compare/main...feature/lever-applications?expand=1&title=Prepare%20and%20fill%20Lever%20applications%20for%20review&body=Bind%20documents%20to%20the%20saved%20job%2C%20store%20the%20application%20plan%20and%20fill%20the%20verified%20Lever%20form.%20The%20applicant%20reviews%20and%20submits%20it%20in%20the%20browser.%0A%0A%23%23%20How%20to%20check%0A%0A%60%60%60powershell%0Apython%20-m%20pytest%20-q%20tests%2Ftest_application_store.py%20tests%2Ftest_applications_command.py%20tests%2Ftest_lever_application.py%20tests%2Ftest_fill_files.py%0A%60%60%60
 [diff-01]: https://github.com/Jay-Parmar/hirejutsu/compare/76b365bc94810858e56fd76c3604e697a5e0d0cc...feature/lever-applications
 [find-01]: https://github.com/Jay-Parmar/hirejutsu/pulls?q=is%3Apr%20head%3Afeature%2Flever-applications
@@ -196,3 +224,9 @@ python -m pytest -q tests/test_ui_job_search_browser.py tests/test_ui_applicatio
 [create-11]: https://github.com/Jay-Parmar/hirejutsu/compare/main...feature/desktop-workflow?expand=1&title=Search%20all%20jobs%20and%20prepare%20applications%20from%20job%20details&body=Add%20paged%20search%20for%20every%20posting%2C%20open%20the%20selected%20application%20by%20ID%20and%20protect%20unsaved%20edits%20in%20Settings%20and%20Your%20details.%20Include%20the%20merge%20guide.%0A%0A%23%23%20How%20to%20check%0A%0A%60%60%60powershell%0Apython%20-m%20pytest%20-q%20tests%2Ftest_ui_job_search_browser.py%20tests%2Ftest_ui_applications_browser.py%20tests%2Ftest_ui_settings_screen.py%20tests%2Ftest_ui_details_screen.py%0A%60%60%60
 [diff-11]: https://github.com/Jay-Parmar/hirejutsu/compare/646e7ba7fc9f90683c822cd3daeb43a1fb3d20e2...feature/desktop-workflow
 [find-11]: https://github.com/Jay-Parmar/hirejutsu/pulls?q=is%3Apr%20head%3Afeature%2Fdesktop-workflow
+[create-12]: https://github.com/Jay-Parmar/hirejutsu/compare/main...feature/agent-workflow?expand=1&title=Run%20the%20daily%20workflow%20with%20compact%20agent%20commands&body=Rank%20and%20prepare%20jobs%20locally%20in%20one%20call%2C%20check%20for%20changes%20and%20request%20details%20only%20when%20needed.%20Keep%20form%20submission%20with%20the%20applicant.%0A%0A%23%23%20How%20to%20check%0A%0A%60%60%60powershell%0Apython%20-m%20pytest%20-q%20tests%2Ftest_agent.py%20tests%2Ftest_agent_run.py%20tests%2Ftest_agent_jobs.py%20tests%2Ftest_agent_tasks.py%20tests%2Ftest_cli.py%0A%60%60%60
+[diff-12]: https://github.com/Jay-Parmar/hirejutsu/compare/440ab0d373fc966d255f9eb5b17c7b172b9c20dc...feature/agent-workflow
+[find-12]: https://github.com/Jay-Parmar/hirejutsu/pulls?q=is%3Apr%20head%3Afeature%2Fagent-workflow
+[create-13]: https://github.com/Jay-Parmar/hirejutsu/compare/main...feature/model-reuse?expand=1&title=Reuse%20model%20replies%20and%20limit%20the%20context%20for%20custom%20answers&body=Reuse%20matching%20AI%20replies%20locally%20for%20seven%20days%2C%20trim%20extra%20prompt%20spacing%20and%20allow%20a%20refresh%20or%20opt-out.%20Let%20an%20agent%20request%20up%20to%20three%20relevant%20work%20examples%20for%20one%20open%20application.%0A%0A%23%23%20How%20to%20check%0A%0A%60%60%60powershell%0Apython%20-m%20pytest%20-q%20tests%2Ftest_agent.py%20tests%2Ftest_ai.py%20tests%2Ftest_ai_command.py%20tests%2Ftest_store.py%20tests%2Ftest_outreach_command.py%20tests%2Ftest_ui_outreach.py%0A%60%60%60
+[diff-13]: https://github.com/Jay-Parmar/hirejutsu/compare/33c53b27bc98a72429de2d8f65b672b657ec2cbe...feature/model-reuse
+[find-13]: https://github.com/Jay-Parmar/hirejutsu/pulls?q=is%3Apr%20head%3Afeature%2Fmodel-reuse

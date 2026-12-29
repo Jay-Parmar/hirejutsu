@@ -40,22 +40,27 @@ def recruiter_emails(request: Request) -> dict:
         "problem": search_problem(settings),
         "looked": looked,
         "left_out": outreach.left_out(picks, settings),
-        "drafts": [draft(number, match, found.get(match.job.id), profile, applicant, settings)
+        "drafts": [draft(app, number, match, found.get(match.job.id), profile, applicant, settings)
                    for number, match in fresh],
         "emailed": [{**facts(number, match), "to": sent[number]} for number, match in kept if sent[number]],
         "unsigned": not applicant.name and bool(fresh),
     }
 
 
-def draft(number: int, match: Match, found: dict | None, profile: Profile, applicant: Applicant,
+def draft(app: App, number: int, match: Match, found: dict | None, profile: Profile, applicant: Applicant,
           settings: dict) -> dict:
     """A pick with who to write to there, surest first, and the email to send."""
     job = match.job
     # Until the app looks for more, found is None and only the addresses in the job post are known.
     contacts, people = (found["contacts"], found["people"]) if found else (post_contacts(job), [])
     written = outreach.draft(match, contacts, people, profile, applicant, settings)
-    if found and found["body"]:
-        written.body = found["body"]
+    if settings["ai"]:
+        model = ai.load_settings(app.config)
+        key = ai.email_key(job, profile, written.body, model)
+        if model["cache_replies"]:
+            written.body = app.store.ai_reply(job.id, "email", key) or written.body
+        elif found and found["input_hash"] == key and found["body"]:
+            written.body = found["body"]
     groups = outreach.contact_groups(written.contacts)
     return {
         **facts(number, match),
@@ -140,7 +145,7 @@ def look(app: App, task: Task) -> dict:
         contacts = finder.contacts(match.job)
         drafts.append(outreach.draft(match, contacts, finder.recruiters(match.job.company), profile, applicant,
                                      settings))
-    rewritten = rewrite(app, task, drafts, profile) if settings["ai"] else set()
+    rewritten = rewrite(app, task, drafts, profile) if settings["ai"] else {}
     task.say("Saving the drafts")
     files = outreach.save_drafts(drafts, app.config, now.date(), picks)
     save_found(app.config, now, drafts, rewritten)
@@ -149,29 +154,32 @@ def look(app: App, task: Task) -> dict:
             "files": [str(path) for path in files]}
 
 
-def rewrite(app: App, task: Task, drafts: list[outreach.Draft], profile: Profile) -> set[int]:
-    """Let the AI rewrite each email, as outreach does, and give the ids of the jobs whose email it rewrote."""
+def rewrite(app: App, task: Task, drafts: list[outreach.Draft], profile: Profile) -> dict[int, str]:
+    """Keep the day's draft in the report only when the reply cache is off."""
     settings = ai.load_settings(app.config)
     client = ai.make_client(settings)
     task.say("Asking the AI to rewrite the drafts")
-    done = set()
+    written = {}
     for draft in drafts:
+        job, original = draft.match.job, draft.body
         try:
-            draft.body = ai.rewrite_email(draft.match.job, profile, draft.body, settings, client)
+            draft.body = ai.rewrite_email(job, profile, original, settings, client, store=app.store)
         except Exception as exc:  # The drafts from the template are good enough to send.
             task.say(f"The AI could not rewrite the drafts, so they stay as written: {exc}")
             break
-        done.add(draft.match.job.id)
-    return done
+        if not settings["cache_replies"] and draft.body != original:
+            written[job.id] = ai.email_key(job, profile, original, settings)
+    return written
 
 
-def save_found(config: Config, at: datetime, drafts: list[outreach.Draft], rewritten: set[int]) -> None:
+def save_found(config: Config, at: datetime, drafts: list[outreach.Draft], rewritten: dict[int, str]) -> None:
     """Keep who was found to write to about each pick, and the emails the AI wrote, by job id."""
     searches.save(config, "outreach", at, {
         str(draft.match.job.id): {
             "contacts": [asdict(contact) for contact in draft.contacts],
             "people": [asdict(person) for person in draft.people],
             "body": draft.body if draft.match.job.id in rewritten else "",
+            "input_hash": rewritten.get(draft.match.job.id),
         }
         for draft in drafts
     })
@@ -183,7 +191,8 @@ def load_found(config: Config, day: date) -> tuple[str, dict[int, dict]]:
     try:
         return looked, {
             int(job_id): {"contacts": [Contact(**contact) for contact in item["contacts"]],
-                          "people": [Person(**person) for person in item["people"]], "body": item["body"]}
+                          "people": [Person(**person) for person in item["people"]],
+                          "body": item["body"], "input_hash": item.get("input_hash")}
             for job_id, item in found.items()
         }
     except (ValueError, KeyError, TypeError, AttributeError):

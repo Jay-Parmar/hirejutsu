@@ -111,6 +111,17 @@ MIGRATIONS = [
     );
     CREATE UNIQUE INDEX IF NOT EXISTS one_application_runner ON application_plans (running) WHERE running = 1;
     """,
+    """
+    CREATE TABLE ai_replies (
+        job_id INTEGER NOT NULL REFERENCES jobs (id) ON DELETE CASCADE,
+        task TEXT NOT NULL,
+        input_hash TEXT NOT NULL,
+        reply TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (job_id, task)
+    );
+    CREATE INDEX ai_replies_created_at ON ai_replies (created_at);
+    """,
 ]
 
 
@@ -562,12 +573,33 @@ class Store:
     def prune(self, not_seen_since: datetime) -> int:
         """Delete old untouched jobs without picks or application plans."""
         with self.conn:
+            self._expire_ai_replies()
             cursor = self.conn.execute(
                 "DELETE FROM jobs WHERE status = 'new' AND last_seen < ? AND id NOT IN (SELECT job_id FROM picks) "
                 "AND id NOT IN (SELECT job_id FROM application_plans)",
                 (_to_text(not_seen_since),),
             )
         return cursor.rowcount
+
+    def ai_reply(self, job_id: int, task: str, key: str) -> str | None:
+        row = self.conn.execute(
+            "SELECT reply FROM ai_replies WHERE job_id = ? AND task = ? AND input_hash = ? "
+            "AND created_at > datetime('now', '-7 days')",
+            (job_id, task, key),
+        ).fetchone()
+        return row["reply"] if row else None
+
+    def _expire_ai_replies(self) -> None:
+        self.conn.execute("DELETE FROM ai_replies WHERE created_at <= datetime('now', '-7 days')")
+
+    def save_ai_reply(self, job_id: int, task: str, key: str, reply: str) -> None:
+        """Keep only the latest answer for each task on a job."""
+        with self.conn:
+            self._expire_ai_replies()
+            self.conn.execute(
+                "INSERT OR REPLACE INTO ai_replies (job_id, task, input_hash, reply) VALUES (?, ?, ?, ?)",
+                (job_id, task, key, reply),
+            )
 
     def ai_score(self, job_id: int, model: str, resume_hash: str) -> tuple[float, str] | None:
         row = self.conn.execute(

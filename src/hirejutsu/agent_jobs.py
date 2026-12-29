@@ -3,9 +3,11 @@
 from datetime import date
 from urllib.parse import urlsplit
 
+from . import tailor
 from .agent_common import AgentError, job_id, positive, short
 from .app import App
 from .applications import target_for
+from .bank import Bank, load_bank
 from .errors import HirejutsuError
 from .fit import OPTIONAL, fits, resume_texts
 from .models import Job
@@ -132,3 +134,25 @@ def fit_summary(app: App, job: Job) -> dict:
     if len(best.missing) > 6:
         result["more"] = len(best.missing) - 6
     return result
+
+
+def answer_context(app, number: int) -> dict:
+    """Only matching examples from the local bullet bank."""
+    job = app.store.get_job(number)
+    if job is None:
+        raise AgentError("unknown_job")
+    path = tailor.bank_path(app.config)
+    bank = load_bank(path) if path.exists() else Bank()
+    wanted = tailor.wanted(job, bank)
+    examples = {}
+    for entry in [*bank.work, *bank.projects]:
+        for bullet in entry.bullets:
+            score = tailor.fit(bullet, wanted)
+            if any(score):
+                text = short(bullet.text, 180)
+                examples[text] = max(score, examples.get(text, (0, 0)))
+    return {
+        "company": short(job.company, 48), "title": short(job.title, 72),
+        "skills": [short(skill, 40) for skill in list(wanted.skills)[:6]],
+        "bullets": sorted(examples, key=examples.get, reverse=True)[:3],
+    }

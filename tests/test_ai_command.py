@@ -69,3 +69,20 @@ def test_ai_explain_sends_nothing_while_ai_is_off(home, monkeypatch, capsys):
     assert main(["--home", str(home), "ai", "explain", "1"]) == 2
     assert "ai.enabled" in capsys.readouterr().out
     assert client.calls == []
+
+
+def test_explain_reuses_the_last_reply_and_can_refresh_it(home, monkeypatch, capsys):
+    with Store(home / "hirejutsu.db") as store:
+        store.upsert_jobs([Job("demo", "1", "Python Engineer", "Acme", "https://x/1")], datetime.now(timezone.utc))
+    client = fake_ai(monkeypatch, claude_reply("Original verdict"))
+    command = ["--home", str(home), "ai", "explain", "1"]
+    assert main(command) == 0
+    capsys.readouterr()
+    client.routes[CLAUDE_URL] = claude_reply("New verdict")
+    assert main(command) == 0
+    assert "Original verdict" in capsys.readouterr().out
+    assert main([*command, "--refresh"]) == 0
+    assert "New verdict" in capsys.readouterr().out
+    assert main(command) == 0
+    assert "New verdict" in capsys.readouterr().out
+    assert len(client.calls) == 2

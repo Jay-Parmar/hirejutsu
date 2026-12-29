@@ -10,6 +10,7 @@ from fakes import CLAUDE_URL, FakeClient, claude_reply, fixture
 
 from hirejutsu import ai
 from hirejutsu.app import App
+from hirejutsu.cli import main
 from hirejutsu.models import Job, Match
 from hirejutsu.store import Store
 from uiclient import AppClient
@@ -260,3 +261,37 @@ def test_find_without_picks_to_write_about(client, home):
     with Store(home / "hirejutsu.db") as store, store.conn:
         store.conn.execute("DELETE FROM picks")
     assert find(client)["result"] == {"summary": "No picks to write about."}
+
+
+@pytest.mark.parametrize("cache", [True, False])
+def test_rewrites_follow_the_current_resume_and_cache_setting(client, home, monkeypatch, cache):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    config = f"resume: resume.txt\noutreach:\n  ai: true\nai:\n  cache_replies: {cache}\n"
+    (home / "config.yaml").write_text(config, encoding="utf-8")
+    model = FakeClient({CLAUDE_URL: claude_reply("My Python work fits.")})
+    monkeypatch.setattr(ai, "make_client", lambda settings: model)
+    find(client)
+    find(client)
+    assert "My Python work fits." in client.get("/api/outreach")["drafts"][0]["text"]
+    (home / "resume.txt").write_text("Java developer", encoding="utf-8")
+    assert "My Python work fits." not in client.get("/api/outreach")["drafts"][0]["text"]
+    assert len(model.calls) == (2 if cache else 4)
+    model.routes[CLAUDE_URL] = claude_reply("My Java work fits.")
+    find(client)
+    assert "My Java work fits." in client.get("/api/outreach")["drafts"][0]["text"]
+    assert len(model.calls) == (4 if cache else 6)
+
+
+def test_recruiter_replies_are_shared_by_the_cli_and_desktop(client, home, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    (home / "config.yaml").write_text("resume: resume.txt\noutreach:\n  ai: true\n", encoding="utf-8")
+    model = FakeClient({CLAUDE_URL: claude_reply("Original draft.")})
+    monkeypatch.setattr(ai, "make_client", lambda settings: model)
+    find(client)
+    command = ["--home", str(home), "outreach"]
+    model.routes[CLAUDE_URL] = claude_reply("Updated draft.")
+    assert main(command) == 0
+    assert len(model.calls) == 2
+    assert main([*command, "--refresh"]) == 0
+    assert "Updated draft." in client.get("/api/outreach")["drafts"][0]["text"]
+    assert len(model.calls) == 4
