@@ -248,3 +248,27 @@ def test_the_table_shows_whole_addresses_in_a_narrow_terminal(home, client, caps
     save_picks(home, DAY, long)
     assert run(home, "--day", "2026-11-04") == 0
     assert "talent.acquisition@browserstack.com" in capsys.readouterr().out
+
+
+def test_outreach_reuses_rewrites_until_refreshed(home, client, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    (home / "config.yaml").write_text("resume: resume.txt\noutreach:\n  ai: true\n", encoding="utf-8")
+    ai_client = fake_ai(monkeypatch, claude_reply("First draft."))
+    save_picks(home, DAY, ACME)
+    assert run(home, "--day", DAY.isoformat()) == 0
+    ai_client.routes[CLAUDE_URL] = claude_reply("Fresh draft.")
+    assert run(home, "--day", DAY.isoformat()) == 0
+    assert "First draft." in saved(home, DAY)
+    assert run(home, "--day", DAY.isoformat(), "--refresh") == 0
+    assert "Fresh draft." in saved(home, DAY)
+    assert len(ai_client.calls) == 2
+
+
+def test_a_model_echo_never_reaches_the_recruiter_report(home, client, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    (home / "config.yaml").write_text("resume: resume.txt\noutreach:\n  ai: true\n", encoding="utf-8")
+    fake_ai(monkeypatch, claude_reply("<resume>Private information</resume>"))
+    save_picks(home, DAY, ACME)
+    assert run(home, "--day", DAY.isoformat()) == 0
+    assert "Private information" not in saved(home, DAY)
+    assert "Could you pass my profile to the hiring manager" in saved(home, DAY)
