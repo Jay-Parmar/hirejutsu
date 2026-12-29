@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from hirejutsu import ashby_application, browser
-from hirejutsu.applicant import Applicant
+from hirejutsu.applicant import Applicant, ConfirmedAnswer
 
 HOST = "https://jobs.ashbyhq.com"
 JOB = "1a7e12f6-efb9-4a72-9137-a3c409689abb"
@@ -17,7 +17,10 @@ FORM = (FIXTURES / "forms" / "ashby.html").read_text(encoding="utf-8")
 RESUME = FIXTURES / "resume.pdf"
 LOCATION = "0bc9b7bd-1b60-49cf-9ac9-bc7838c27f27"
 DETAILS = Applicant(first_name="Asha", last_name="Rao", email="asha@example.com", phone="9876543210",
-                    answers={"authorized_to_work": "Yes", "needs_sponsorship": "No", "willing_to_relocate": "Yes"})
+                    answers={"needs_sponsorship": "No", "willing_to_relocate": "Yes"},
+                    confirmed_answers=[ConfirmedAnswer(
+                        POSTING, "Are you authorized to work in the United States?", "Yes", "2025-01-01", "United States"
+                    )])
 
 
 @pytest.mark.parametrize("link", [POSTING, URL, URL + "/", POSTING + "/?utm_source=test#job"])
@@ -120,7 +123,7 @@ def test_runner_respects_prefilled_values_and_reports_unanswered_questions(windo
         assert tab.locator("#_systemfield_resume").evaluate("input => input.files[0].name") == RESUME.name
         assert tab.locator("#_systemfield_name").input_value() == DETAILS.name
         assert tab.locator("#_systemfield_email").input_value() == "ASHA@example.com"
-        assert tab.locator('button[aria-pressed="true"]').all_text_contents() == ["Yes", "No"]
+        assert tab.locator('button[aria-pressed="true"]').all_text_contents() == ["Yes"]
         assert tab.locator("#entry_61842ff9-labeled-radio-0").is_checked()
         assert tab.locator("textarea").input_value() == "A note for Acme."
         assert tab.locator(".ashby-survey-form-container :checked").count() == 0
@@ -128,14 +131,17 @@ def test_runner_respects_prefilled_values_and_reports_unanswered_questions(windo
 
     outcome = run(window, form, inspect, letter)
     assert (outcome["status"], outcome["reason"]) == ("needs_input", "required_fields")
-    assert outcome["questions"] == [{"id": LOCATION, "kind": "text",
-                                     "label": "To help us with scheduling and time zones: where are you based?"}]
+    location, sponsorship = outcome["questions"]
+    assert location == {"id": LOCATION, "kind": "text",
+                        "label": "To help us with scheduling and time zones: where are you based?"}
+    assert "sponsorship" in sponsorship["label"] and sponsorship["options"] == ["Yes", "No"]
 
 
 @pytest.mark.parametrize("invalid", [False, True])
 def test_native_validation_before_review(window, invalid):
     form = FORM.replace(f'id="{LOCATION}" type="text" class="ashby-application-form-input-text" value=""',
                         f'id="{LOCATION}" type="text" value="Pune"')
+    form = form.replace('aria-pressed="false" data-option="no"', 'aria-pressed="true" data-option="no"')
     if invalid:
         form = form.replace('type="email"', 'type="email" pattern="[^@]+@acme[.]example"')
 

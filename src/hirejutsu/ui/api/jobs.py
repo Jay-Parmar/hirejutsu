@@ -9,7 +9,7 @@ from ...commands.fit import resume_line, title_line, years_line
 from ...commands.track import TRACKED, changed_at, local, note_reason, place, tracked_jobs
 from ...daily import candidates, ranking_settings
 from ...errors import HirejutsuError
-from ...fill import NAMES, posting, saved_link
+from ...fill import NAMES, assisted, posting, saved_link
 from ...fit import OTHER, fits, resume_texts
 from ...models import Job
 from ...ranking import breakdown
@@ -77,6 +77,8 @@ def row(job: Job) -> dict:
 def details(request: Request) -> dict:
     """Everything saved about a job, as hirejutsu show prints it."""
     job = find(request)
+    link, found = form_link(request.app, job)
+    active = job.closed_at is None and job.status in ("new", "saved")
     return {
         "id": job.id,
         "title": job.title,
@@ -84,8 +86,8 @@ def details(request: Request) -> dict:
         "url": web_link(job.url),
         "status": job.status,
         "closed": job.closed_at is not None,
-        "can_prepare": job.closed_at is None and job.status in ("new", "saved")
-                       and applications.target_for(job.url) is not None,
+        "can_prepare": active and applications.target_for(link) is not None,
+        "can_assist": active and found is not None and assisted(link, found),
         "since": local(job.status_at),
         "facts": facts(job),
         "description": job.description,
@@ -96,14 +98,8 @@ def details(request: Request) -> dict:
         "history": [{"at": local(at, "%Y-%m-%d %H:%M"), "status": status or "", "note": note}
                     for status, at, note in request.app.store.history(job.id)],
         "statuses": list(STATUSES),
-        "form": form(request.app, job),
+        "form": NAMES[found[0]] if found else "",
     }
-
-
-def form(app: App, job: Job) -> str:
-    """The name of the form the job's application is on, like Lever, or "" when hirejutsu fill can't fill it."""
-    found = form_link(app, job)[1]
-    return NAMES[found[0]] if found else ""
 
 
 def form_link(app: App, job: Job) -> tuple[str, tuple[str, str] | None]:

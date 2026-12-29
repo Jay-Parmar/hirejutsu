@@ -79,6 +79,8 @@ def home(tmp_path):
         Job("lever", "9a746e68", "Backend Engineer", "Acme", LEVER, description="Python, Django and Kafka."),
         Job("linkedin", "55", "Data Engineer", "Globex", "https://www.linkedin.com/jobs/view/55"),
         Job("greenhouse", "77", "Platform Engineer", "Initech", "https://boards.greenhouse.io/initech/jobs/77"),
+        Job("remoteok", "11", "QA Engineer", "Acme", "https://acme.example/jobs?gh_jid=11"),
+        Job("remoteok", "12", "QA Engineer", "Globex", "https://globex.example/jobs?gh_jid=12"),
     ]
     with Store(tmp_path / "hirejutsu.db") as store:
         store.upsert_jobs(jobs, datetime.now(timezone.utc))
@@ -285,32 +287,34 @@ def test_the_prep_pack_shows_under_what_tailor_wrote(page):
 
 def test_fill_shows_only_for_a_form_hirejutsu_fills(page):
     show_job(page, 1)
+    expect(page.get_by_role("button", name="Prepare application")).to_be_visible()
+    expect(page.get_by_role("button", name="Fill application")).to_have_count(0)
+    show_job(page, 4)
     fill = page.get_by_role("button", name="Fill application")
-    expect(fill).to_have_attribute("title", "Fill the Lever form in a browser window of its own, for you to check "
-                                            "and submit")
+    expect(fill).to_have_attribute("title", re.compile("Assisted Greenhouse form"))
     show_job(page, 2)
     expect(page.get_by_role("button", name="Tailor resume")).to_be_visible()
     expect(page.get_by_role("button", name="Fill application")).to_have_count(0)
 
 
 def test_fill_shows_its_steps_here_and_in_the_header_until_you_close_the_window(page, window):
-    show_job(page, 1)
+    show_job(page, 4)
     page.get_by_role("button", name="Fill application").click()
     filling = card(page, "Fill application")
     expect(filling.locator(".lines li").last).to_have_text(CHECK)
-    assert texts(filling, ".lines li")[-3:-1] == ["Lever form: filled 2 fields: Full name, Email",
+    assert texts(filling, ".lines li")[-3:-1] == ["Greenhouse form: filled 2 fields: Full name, Email",
                                                   "Left for you: Why Acme? (required)"]
     expect(page.locator("#status")).to_have_text(f"Fill application: {CHECK}")
     expect(page.get_by_role("button", name="Fill application")).to_be_disabled()
     window.closed.set()
-    expect(page.locator(".toast span")).to_have_text("Fill application: Filled 2 fields on the Lever form.")
-    expect(filling.locator(".summary")).to_have_text("Filled 2 fields on the Lever form.")
+    expect(page.locator(".toast span")).to_have_text("Fill application: Filled 2 fields on the Greenhouse form.")
+    expect(filling.locator(".summary")).to_have_text("Filled 2 fields on the Greenhouse form.")
     expect(page.get_by_role("button", name="Fill application")).to_be_enabled()
 
 
 def test_a_fill_for_another_job_shows_in_the_header_and_not_here(page, client, window):
-    show_job(page, 3)
-    client.post("/api/jobs/1/fill")
+    show_job(page, 5)
+    client.post("/api/jobs/4/fill")
     page.evaluate("window.dispatchEvent(new Event('focus'))")
     expect(page.locator("#status")).to_have_text(re.compile(r"^Fill application: "))
     expect(page.get_by_role("button", name="Fill application")).to_be_disabled()
@@ -321,18 +325,18 @@ def test_a_fill_for_another_job_shows_in_the_header_and_not_here(page, client, w
 
 
 def test_the_steps_of_a_fill_show_when_you_come_back_to_the_job(page, window):
-    show_job(page, 1)
+    show_job(page, 4)
     page.get_by_role("button", name="Fill application").click()
     expect(card(page, "Fill application").locator(".lines li").last).to_have_text(CHECK)
     show_job(page, 2)
     expect(page.locator(".made")).to_be_hidden()
-    show_job(page, 1)
+    show_job(page, 4)
     expect(card(page, "Fill application").locator(".lines li").last).to_have_text(CHECK)
 
 
 def test_fill_says_what_it_needs_first(page, home, problems):
     (home / "applicant.yaml").unlink()
-    show_job(page, 1)
+    show_job(page, 4)
     page.get_by_role("button", name="Fill application").click()
     expect(page.locator(".toast.error span")).to_have_text("Add your details for forms first, in Your details")
     expect(page.get_by_role("button", name="Fill application")).to_be_enabled()

@@ -58,7 +58,7 @@ def coverage(app: App, args) -> dict:
     for row in rows:
         total += 1
         job = Job(row["source"], row["external_id"], row["title"], row["company"], row["url"], id=row["id"])
-        target = applications.target_for(job.url)
+        target = applications.job_target(app, job)
         if job.source in known:
             sources[job.source]["supported" if target else "manual"] += 1
         if target:

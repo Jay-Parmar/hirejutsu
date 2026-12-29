@@ -11,6 +11,8 @@ from docx import Document
 from hirejutsu import browser, lever_application
 from hirejutsu.applicant import Applicant, Position
 from hirejutsu.errors import HirejutsuError
+from hirejutsu.forms import Field
+from hirejutsu.verified_application import question
 
 
 URL = "https://jobs.lever.co/acme/posting/apply"
@@ -135,8 +137,6 @@ def test_runner_fills_and_reports_review_ready_in_the_open_window(window):
     ("""const data = new DataTransfer();
         data.items.add(new File(['other contents'], 'resume.pdf'));
         document.querySelector('#resume').files = data.files;""", "resume_needs_review"),
-    ("document.querySelector('#full').value = 'Someone else'", "form_changed"),
-    ("document.querySelector('#full').closest('div').remove()", "form_changed"),
     ("document.querySelector('#comments').value = 'Replaced'", "cover_letter_needs_review"),
 ])
 def test_final_review_detects_edits_to_earlier_fields(window, change, reason, tmp_path):
@@ -167,6 +167,7 @@ def test_final_review_detects_edits_to_earlier_fields(window, change, reason, tm
 
 @pytest.mark.parametrize("change, reason", [
     ("this.form.replaceWith(this.form.cloneNode(true))", "form_changed"),
+    ("document.querySelector('#full').closest('div').remove()", "form_changed"),
     ("document.querySelector('#email').setAttribute('form', 'other')", "unexpected_form_action"),
 ])
 def test_changing_the_form_after_upload_stops_contact_writes(window, change, reason):
@@ -179,7 +180,10 @@ def test_changing_the_form_after_upload_stops_contact_writes(window, change, rea
 
     def review(outcome):
         results.append(outcome)
-        assert window.tab.locator("#full").input_value() == ""
+        if "remove()" in change:
+            assert not window.tab.locator("#full").count()
+        else:
+            assert window.tab.locator("#full").input_value() == ""
         assert window.tab.locator("#email").input_value() == ""
         window.tab.close()
 
@@ -208,11 +212,36 @@ def test_another_applicants_identity_stops_the_runner_before_upload(window, name
     assert results == [{"status": "needs_user", "reason": "identity_mismatch", "filled": 0, "questions": []}]
 
 
+@pytest.mark.parametrize("trigger", ["resume", "email"])
+def test_a_changed_applicant_stops_later_writes_before_handling_questions(window, trigger):
+    form = FORM.replace("<button", """
+        <div class="application-question"><label>Phone<input name="phone"></label></div>
+        <div class="application-question"><label>Why us?<textarea required></textarea></label></div>
+        <button""")
+    form += f"""<script>
+        const trigger = document.getElementById("{trigger}");
+        trigger.onchange = () => document.getElementById("email").value = "another@example.org";
+    </script>"""
+    window.context.route("**/*", lambda route: route.fulfill(body=form, content_type="text/html")
+                         if route.request.url == URL else route.abort())
+    results = []
+
+    def review(outcome):
+        results.append(outcome)
+        if trigger == "resume":
+            assert not window.tab.locator("#full").input_value()
+        assert not window.tab.locator('[name="phone"]').input_value()
+        window.tab.close()
+
+    lever_application.run({}, URL, replace(DETAILS, phone="9876543210"), RESUME, None, review)
+    assert results == [{"status": "needs_user", "reason": "identity_mismatch", "filled": 0, "questions": []}]
+
+
 def test_required_custom_field_is_a_question_and_an_existing_value_is_preserved(window):
     form = FORM.replace('id="full" required', 'id="full" value="ASHA   Rao" required').replace(
         '<button type="submit">',
         '<div class="application-question"><label for="writing">Why this role?</label>'
-        '<textarea id="writing" name="writing" required></textarea></div><button type="submit">',
+        '<textarea id="writing" name="writing" maxlength="140" required></textarea></div><button type="submit">',
     )
     window.context.route("**/*", lambda route: route.fulfill(body=form, content_type="text/html")
                          if route.request.url == URL else route.abort())
@@ -226,7 +255,17 @@ def test_required_custom_field_is_a_question_and_an_existing_value_is_preserved(
 
     lever_application.run({}, URL, DETAILS, RESUME, None, review)
     assert results == [{"status": "needs_input", "reason": "required_fields", "filled": 2,
-                        "questions": [{"id": "writing", "label": "Why this role?", "kind": "textarea"}]}]
+                        "questions": [{"id": "writing", "label": "Why this role?",
+                                       "kind": "textarea", "max_length": 140}]}]
+
+
+def test_question_options_are_bounded_and_never_include_the_current_value():
+    field = Field(1, ("choices",), "Experience?", "select", value="private", options=("A", "B"))
+    assert question(field) == {"id": "choices", "label": "Experience?", "kind": "select", "options": ["A", "B"]}
+    for options in (("x" * 121,), ("x",) * 33):
+        item = question(replace(field, options=options))
+        assert item["truncated"] and "options" not in item
+    assert question(replace(field, label="?" * 251))["truncated"]
 
 
 @pytest.mark.parametrize("reason", ["invalid_fields", "cover_letter_needs_review"])
@@ -247,7 +286,7 @@ def test_runner_leaves_an_invalid_value_or_unplaced_cover_letter_for_review(wind
 
 
 def test_runner_uses_the_lever_widgets_and_leaves_consent_and_custom_fields_for_review(window, tmp_path):
-    details = replace(DETAILS, phone="9876543210", phone_code="+91",
+    details = replace(DETAILS, first_name="Asha R.", phone="9876543210", phone_code="+91",
                       address={"city": "Pune", "state": "Maharashtra", "country": "India"},
                       work=[Position("Engineer", "Acme")],
                       answers={"authorized_to_work": "Yes", "notice_period": "30 days"})
@@ -321,3 +360,61 @@ def test_runner_hands_off_when_the_form_is_not_for_the_verified_posting(window, 
     lever_application.run({}, URL, DETAILS, RESUME, None, review)
     status = "needs_user" if reason == "form_unavailable" else "blocked"
     assert results == [{"status": status, "reason": reason, "filled": 0, "questions": []}]
+
+
+def test_sensitive_questions_without_confirmed_answers_keep_the_form_in_review(window):
+    questions = [
+        "Are you authorized to work in India?", "Are you authorized to work in the United States?",
+        "Are you able to work without sponsorship?", "Do you require visa sponsorship?",
+        "What is your expected annual salary (USD)?", "What is your expected monthly salary (INR)?",
+        "What is your earliest start date?",
+    ]
+    select = '<select required><option value=""></option><option>Yes</option><option>No</option></select>'
+    form = FORM.replace("<button", "".join(
+        f'<div class="application-question"><label>{label}</label>'
+        f'{select if i < 4 else "<input required>"}</div>' for i, label in enumerate(questions)
+    ) + "<button")
+    window.context.route("**/*", lambda route: route.fulfill(body=form, content_type="text/html")
+                         if route.request.url == URL else route.abort())
+    details = replace(DETAILS, answers={"authorized_to_work": "Yes", "needs_sponsorship": "No",
+                                        "expected_salary": "50000", "notice_period": "30 days"})
+    results = []
+
+    def review(outcome):
+        results.append(outcome)
+        assert window.tab.locator("select, input:not([name])").evaluate_all(
+            "items => items.map(item => item.value)") == [""] * 7
+        window.tab.close()
+
+    lever_application.run({}, URL, details, RESUME, None, review)
+    outcome, = results
+    assert (outcome["status"], outcome["filled"]) == ("needs_input", 3)
+    assert [item["label"] for item in outcome["questions"]] == questions
+    assert outcome["questions"][0]["options"] == ["Yes", "No"]
+
+
+@pytest.mark.parametrize("mismatch", [True, False])
+def test_pasted_links_verify_the_account_before_raw_uploads(window, tmp_path, monkeypatch, mismatch):
+    from hirejutsu.cli import main
+    from hirejutsu.forms import WindowClosed
+
+    (tmp_path / "applicant.yaml").write_text("first_name: Asha\nlast_name: Rao\nemail: asha@example.com\n")
+    form = FORM.replace('id="email"', 'id="email" value="other@example.com"') if mismatch else FORM
+    window.context.route("**/*", lambda route: route.fulfill(body=form, content_type="text/html")
+                         if route.request.url == URL else route.abort())
+    inspected = []
+
+    def close(seconds):
+        inspected.append(True)
+        assert window.tab.locator("#resume").evaluate("input => input.files.length") == int(not mismatch)
+        assert window.tab.locator("#full").input_value() == ("" if mismatch else "Asha Rao")
+        window.tab.close()
+        raise WindowClosed
+
+    monkeypatch.setattr(window, "wait", close)
+    assert main(["--home", str(tmp_path), "fill", URL, "--resume", str(RESUME), "--dump"]) == int(mismatch)
+    assert inspected == [True]
+    dumps = list((tmp_path / "logs").glob("lever-*-form.json"))
+    assert len(dumps) == int(not mismatch)
+    if dumps:
+        assert "asha@example.com" not in dumps[0].read_text(encoding="utf8")

@@ -616,7 +616,13 @@ class Store:
             result = json.loads(row["result"])
             if result.get("status") != "needs_input" or not result.get("questions"):
                 continue
-            questions = [{key: field.get(key, "") for key in ("id", "kind", "label")} for field in result["questions"]]
+            questions = []
+            for field in result["questions"]:
+                item = {key: field.get(key, "") for key in ("id", "kind", "label")}
+                for key in ("options", "max_length", "truncated"):
+                    if key in field:
+                        item[key] = field[key]
+                questions.append(item)
             yield {"job_id": row["job_id"], "title": row["title"], "company": row["company"], "questions": questions}
 
     def reviewed_postings(self, before: date) -> set[str]:

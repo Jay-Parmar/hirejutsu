@@ -44,6 +44,15 @@ class School:
 
 
 @dataclass
+class ConfirmedAnswer:
+    board: str
+    question: str
+    answer: str
+    confirmed_on: str
+    country: str = ""
+
+
+@dataclass
 class Applicant:
     first_name: str = ""
     last_name: str = ""
@@ -55,6 +64,7 @@ class Applicant:
     work: list = field(default_factory=list)
     education: list = field(default_factory=list)
     answers: dict = field(default_factory=dict)
+    confirmed_answers: list[ConfirmedAnswer] = field(default_factory=list)
 
     @property
     def name(self) -> str:
@@ -107,6 +117,9 @@ def load_applicant(config: Config) -> Applicant:
         work=[Position(**entry) for entry in _entries(data, "work", Position, ("title", "company"), path)],
         education=[School(**entry) for entry in _entries(data, "education", School, ("school",), path)],
         answers=_mapping(data, "answers", path),
+        confirmed_answers=[ConfirmedAnswer(**entry) for entry in _entries(
+            data, "confirmed_answers", ConfirmedAnswer, ("board", "question", "answer", "confirmed_on"), path,
+        )],
     )
 
 

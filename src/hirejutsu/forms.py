@@ -14,7 +14,9 @@ from pathlib import Path
 UPLOADS = (".pdf", ".docx")
 # What an application question has to say to get one of your answers.
 QUESTIONS = {
-    "notice_period": r"notice period|how soon can you (start|join)|earliest (start|joining) date|available to (start|join)",
+    "notice_period": r"notice period|how soon can you (start|join)",
+    "start_date": r"earliest (start|joining) date|available to (start|join)",
+    "worked_here_before": r"have you (previously |ever )?(worked|been employed)",
     "expected_salary": r"expected\b.{0,30}\b(salary|ctc|compensation|pay)|salary expectation|desired (salary|pay)",
     "current_salary": r"current\b.{0,30}\b(salary|ctc|compensation|pay)",
     "authorized_to_work": r"(authori[sz]ed|eligible|permitted|right) to work|work (permit|authori[sz]ation)",
@@ -53,6 +55,7 @@ class Field:
     entry: int = 0
     # The labels of its radio buttons or check boxes.
     options: tuple = ()
+    max_length: int | None = None
 
 
 @dataclass

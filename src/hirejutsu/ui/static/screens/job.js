@@ -58,7 +58,7 @@ function actions(job, load, tools) {
     job.can_prepare && prepare,
     button("Open", () => open(job), { kind: job.can_prepare ? null : "primary", disabled: job.url === "#", icon: "open" }),
     tools.tailor,
-    !job.closed && tools.form,
+    job.can_assist && tools.form,
     tools.prep,
     h("div", { class: "job-mark" }, h("label", {}, "Status", choice), button("Set status", set)),
   );
@@ -69,7 +69,7 @@ function actions(job, load, tools) {
 function makers(job, made) {
   const tailor = button("Tailor resume", () => busy(tailor, () => tailorResume(job, made)), { icon: "tailor" });
   const form = job.form ? button("Fill application", () => start(`/api/jobs/${job.id}/fill`), { icon: "fill" }) : null;
-  if (form) form.title = `Fill the ${job.form} form in a browser window of its own, for you to check and submit`;
+  if (form) form.title = `Assisted ${job.form} form. Check the account and destination before filling.`;
   const prep = button("Write prep pack", () => busy(prep, () => writePrep(job, made)), { icon: "prep" });
   return { tailor, form, prep };
 }

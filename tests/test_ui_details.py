@@ -58,7 +58,8 @@ def test_your_details_come_in_groups_with_their_values(home, client):
 
 
 def test_jobs_and_schools_come_as_lists(client):
-    work, education = client.get("/api/details")["lists"]
+    work, education, answers = client.get("/api/details")["lists"]
+    assert answers["key"] == "confirmed_answers"
     assert (work["key"], work["name"], work["add"]) == ("work", "Jobs", "Add a job")
     assert work["hint"] == "Newest first. Dates as YYYY-MM, leave end empty for your current job."
     assert [field["key"] for field in work["fields"]] == ["title", "company", "location", "start", "end",
@@ -80,7 +81,7 @@ def test_new_details_start_from_the_starter_file_with_what_the_resume_gives(tmp_
                              "links.linkedin": "https://www.linkedin.com/in/priya-sharma"}
     found = fields(data)
     assert [found[key]["value"] for key in ("first_name", "phone_code", "address.country")] == ["", "+91", "India"]
-    assert [part["entries"] for part in data["lists"]] == [[], []]
+    assert [part["entries"] for part in data["lists"]] == [[], [], []]
     assert not (tmp_path / "applicant.yaml").exists()
 
 
@@ -175,8 +176,9 @@ def test_jobs_and_schools_are_saved_whole_when_they_changed(home, client):
 
 
 def test_jobs_and_schools_as_they_were_are_not_written(home, client):
-    work, education = client.get("/api/details")["lists"]
-    body = {"values": {}, "work": work["entries"], "education": education["entries"]}
+    work, education, answers = client.get("/api/details")["lists"]
+    body = {"values": {}, "work": work["entries"], "education": education["entries"],
+            "confirmed_answers": answers["entries"]}
     assert client.post("/api/details", body) == {"saved": []}
     assert saved(home) == DETAILS
 
@@ -228,3 +230,17 @@ def test_open_applicant_yaml_starts_it_from_your_resume_as_applicant_edit_does(t
         client.post("/api/details/open")
     assert opened.get(timeout=10) == tmp_path / "applicant.yaml"
     assert saved(tmp_path) == starter_text(found_in_resume(RESUME))
+
+
+def test_confirmed_answers_validate_scope_and_round_trip(client):
+    fact = {"board": "https://jobs.lever.co/acme", "question": "Are you authorized to work in India?",
+            "answer": "Yes", "country": "India", "confirmed_on": "2025-01-31"}
+    assert client.post("/api/details", {"values": {}, "confirmed_answers": [fact]}) == {
+        "saved": ["confirmed_answers"],
+    }
+    for key, value in (("board", "Acme"), ("country", "Canada"), ("confirmed_on", "2025-02-30")):
+        body = {"values": {}, "confirmed_answers": [{**fact, key: value}]}
+        assert f"confirmed_answers.0.{key}" in client.post("/api/details", body)["errors"]
+    body = {"values": {}, "confirmed_answers": [fact, {**fact, "answer": "No"}]}
+    assert "confirmed_answers.1.question" in client.post("/api/details", body)["errors"]
+    assert client.get("/api/details")["lists"][-1]["entries"] == [fact]

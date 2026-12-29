@@ -84,3 +84,18 @@ def test_a_link_to_the_form_page_stays_as_it_is():
         (WORKDAY, "workday"),
     ):
         assert form_page(link, system) == link
+
+
+def test_only_a_unique_greenhouse_board_and_matching_id_can_replace_a_company_url(tmp_path):
+    config = board_config(tmp_path, "greenhouse", {"acme": "Acme"})
+    for link in (
+        "https://www.acme.com/careers/?gh_jid=2",
+        "https://www.acme.com/careers/1?gh_jid=2",
+        "https://www.acme.com/careers/2?gh_jid=1",
+        "https://www.acme.com/careers/1?gh_jid=1&gh_jid=2",
+        "https://www.acme.com/careers/general",
+    ):
+        assert saved_link(config, Job("greenhouse", "1", "Engineer", "Acme", link)) == link
+    config = board_config(tmp_path, "greenhouse", {"acme": "Acme", "another": "Acme"})
+    link = "https://www.acme.com/careers/1"
+    assert saved_link(config, Job("greenhouse", "1", "Engineer", "Acme", link)) == link

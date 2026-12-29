@@ -28,6 +28,19 @@ def record(store, number, questions):
     store.release_application(number)
 
 
+def test_options_are_only_shared_on_request_and_separate_different_questions(home, capsys):
+    with Store(home / "hirejutsu.db") as store:
+        record(store, 1, [
+            {"id": "a", "kind": "select", "label": "Choose", "options": ["Red", "Blue"]},
+            {"id": "b", "kind": "select", "label": "Choose", "options": ["Orange"], "value": "private"},
+        ])
+    plain = run(home, capsys, "questions", "1")
+    assert len(plain["questions"]) == 2
+    assert all("options" not in item for item in plain["questions"])
+    detailed = run(home, capsys, "questions", "1", "--context")
+    assert [item["options"] for item in detailed["questions"]] == [["Red", "Blue"], ["Orange"]]
+
+
 def test_inbox_only_returns_actionable_ids_and_tracks_browser_ownership(home, capsys):
     with Store(home / "hirejutsu.db") as store:
         store.record_picks(date.today(), [Match(store.get_job(i), 0.9) for i in (1, 2, 3)])

@@ -10,7 +10,7 @@ from . import browser
 from .applicant import Applicant
 from .errors import HirejutsuError
 from .fill import ANYTHING_ELSE, COVER_LETTER, RESUME, contact, fill_form
-from .forms import PAUSE, Field, WindowClosed, best_option, fillable, place_option, settle, words
+from .forms import PAUSE, Field, WindowClosed, best_option, dump_fields, fillable, place_option, settle, words
 from .resume import read_text
 
 
@@ -35,6 +35,7 @@ class VerifiedPage(browser.FormPage):
         self.application_tab = window.tab
         self.expected_url = url
         self.form = None
+        self.expected_identity: dict[str, str] = {}
         self.written: list[tuple[Field, str]] = []
 
     @property
@@ -104,14 +105,32 @@ class VerifiedPage(browser.FormPage):
     def type_search(self, control, value: str) -> None:
         control.type(value)
 
+    def checked_fields(self, *, complete: bool = False) -> list[Field]:
+        """Check the pinned form and applicant again after the portal processes each write."""
+        fields = self.fields()
+        if not self.call(lambda tab: self.form.evaluate("form => form.isConnected")):
+            raise Handoff("form_changed")
+        current = identity(fields, self.identity_fields)
+        if not current or (complete and any(not field.value for field in current.values())):
+            raise Handoff("form_changed")
+        if not matches_identity(current, self.expected_identity):
+            raise Handoff("identity_mismatch")
+        return fields
+
+    def upload(self, control, field: Field, value: str) -> bool:
+        super().upload(control, field, value)
+        if self.run("busy") is not False:
+            raise Handoff("form_changed")
+        return True
+
     def fill(self, field: Field, value: str) -> bool:
         """Re-resolve the unambiguous empty field and check the page accepted the write."""
-        current = resolve(field, self.fields())
-        if not current:
+        current = resolve(field, self.checked_fields())
+        if current != field:
             return False
         if not fillable(current) or not unambiguous_choice(current, value) or not super().fill(current, value):
             return False
-        found = resolve(field, self.fields())
+        found = resolve(field, self.checked_fields())
         if not found or not accepted(found, value):
             return False
         self.written.append((found, value))
@@ -225,6 +244,22 @@ def result(status: str, reason: str, filled: int = 0, questions: list | None = N
     return {"status": status, "reason": reason, "filled": filled, "questions": questions or []}
 
 
+def question(field: Field) -> dict:
+    """Describe an unanswered field without copying its current value."""
+    key = field.ids[0] if field.ids else f"field-{field.ref}"
+    item = {"id": key[:100], "label": field.label[:250], "kind": field.kind}
+    if len(key) > 100 or len(field.label) > 250:
+        item["truncated"] = True
+    if field.options:
+        if len(field.options) > 32 or any(len(option) > 120 for option in field.options):
+            item["truncated"] = True
+        else:
+            item["options"] = list(field.options)
+    if field.max_length is not None:
+        item["max_length"] = field.max_length
+    return item
+
+
 def fill_for_review(page: VerifiedPage, details: Applicant, resume: Path, letter: Path | None,
                     form_wait: int) -> dict:
     if not page.until(page.fields, form_wait):
@@ -236,6 +271,7 @@ def fill_for_review(page: VerifiedPage, details: Applicant, resume: Path, letter
     if not original:
         return result("needs_user", "unrecognized_form")
     expected = {key: want.value for want in contact(details) for key in want.ids}
+    page.expected_identity = expected
     if not matches_identity(original, expected):
         return result("needs_user", "identity_mismatch")
     files = resume_fields(fields)
@@ -249,17 +285,18 @@ def fill_for_review(page: VerifiedPage, details: Applicant, resume: Path, letter
             cover_text = read_text(letter).strip()
         except HirejutsuError:
             pass
-    fill_form(page, page.system, details, resume, letter, cover_text)
-    settle(page)
-    fields = page.fields()
+    try:
+        fill_form(page, page.system, details, resume, letter, cover_text)
+        settle(page)
+        fields = page.checked_fields()
+    except Handoff as exc:
+        if str(exc) == "identity_mismatch":
+            return result("needs_user", "identity_mismatch")
+        raise
     kept = page.retained(fields)
     missing = {field.ref: field for field in fields if field.required and not field.value}
     invalid = [field for field in page.invalid_fields(fields) if field.ref not in missing]
-    questions = [
-        {"id": (field.ids[0] if field.ids else f"field-{field.ref}")[:100],
-         "label": field.label[:250], "kind": field.kind}
-        for field in [*missing.values(), *invalid]
-    ]
+    questions = [question(field) for field in [*missing.values(), *invalid]]
     filled = len(kept)
     uploads = resume_fields(fields)
     if len(uploads) != 1 or uploads[0] not in kept or resolve(files[0], uploads) is None:
@@ -278,7 +315,7 @@ def fill_for_review(page: VerifiedPage, details: Applicant, resume: Path, letter
     final = identity(fields, page.identity_fields)
     if not final or not matches_identity(final, expected) or not all(field.value for field in final.values()):
         return result("needs_input", "form_changed", filled)
-    if fields != page.fields() or filled != len(page.written):
+    if fields != page.checked_fields(complete=True) or filled != len(page.written):
         return result("needs_input", "form_changed", filled)
     return result("ready_for_review", "form_filled", filled)
 
@@ -299,6 +336,8 @@ def run(settings: dict, expected: str | None, details: Applicant, resume: Path, 
             page = page_type(window, expected)
             page.goto(expected)
             outcome = fill_for_review(page, details, resume, letter, form_wait)
+            if settings.get("dump_folder") and outcome["status"] in ("ready_for_review", "needs_input"):
+                dump_fields(page, page.system, "form", expected, settings["dump_folder"])
         except WindowClosed:
             outcome = result("needs_user", "window_closed_before_review")
         except Handoff as exc:

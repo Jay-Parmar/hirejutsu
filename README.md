@@ -368,14 +368,41 @@ The link tells which form it is:
 - Workday: myworkdayjobs.com and myworkdaysite.com. For a Workday site at a company's own address,
   use `hirejutsu workday <job link>`, which takes any link and fills only Workday forms.
 
-A saved Greenhouse job that links to the company's own site opens on the company's Greenhouse board,
-when the company is among yours.
+For a Greenhouse link on a company's own site, hirejutsu can use the hosted board when the saved
+company maps to a single board and the posting ID matches the link.
+
+### Confirmed answers
+
+In **Your details**, use **Add an answer** to confirm a fact for one employer board and exact
+question. Paste the posting or board URL. Include the country exactly as the question spells it
+for work rights and visa sponsorship. Salary questions must include a currency code and a pay
+period. Enter the amount in those units. Provide start dates as YYYY-MM-DD.
+
+For example, this entry in the local applicant.yaml applies only to the named board and question.
+
+~~~yaml
+confirmed_answers:
+  - board: https://jobs.lever.co/acme
+    question: "Are you authorized to work in India?"
+    country: India
+    answer: "Yes"
+    confirmed_on: "2026-01-31"
+~~~
+
+Older global answers for pay, work rights, sponsorship and prior employment remain in the file
+for reference. The filler leaves these questions for you until a confirmed answer matches.
+Changed wording, ambiguous choices and prompts asking for consent stay manual.
 
 ### Greenhouse, Lever and Ashby
 
-These three ask for everything on one page. A browser window opens on the form, hirejutsu fills the
-empty fields it knows and prints what it filled and what it left for you. Check the form, fill in
-the rest, submit it and close the window.
+On hosted forms, use **Prepare application** in the job view, then check the attachments in
+**Applications** before filling. The CLI prepares a saved job on its first fill and checks
+the saved plan on later runs. Use `hj agent prepare ID` to refresh it after a change.
+Even a pasted hosted link or an explicit file uses the verified form checks. If the account
+changes during resume parsing, the filler stops. Check the form and submit it yourself.
+
+Workday and embedded Greenhouse forms use the separate assisted workflow. Check the destination
+and signed-in account before starting.
 
 What it fills:
 
@@ -387,10 +414,8 @@ What it fills:
 - Your LinkedIn, GitHub and website links.
 - Your resume and cover letter, see below. On Lever the resume goes first, as Lever reads it and
   fills in the fields that are still empty. hirejutsu waits for that and keeps what Lever filled.
-- Questions about your notice period, expected and current salary, whether you may work there,
-  need sponsorship or would relocate, and how you heard about the job, from your `answers`. A
-  question that fits two of them is left for you, and so is a yes or no where the question asks
-  for more, like an address.
+- Notice period, willingness to relocate and how you heard about the job, plus matching
+  [confirmed answers](#confirmed-answers).
 - Voluntary self-identification: only what you filled in under `gender`, `ethnicity`,
   `veteran_status` and `disability`.
 
@@ -410,14 +435,12 @@ Workday asks step by step, after you sign in:
 
 What it fills:
 
-- My Information: how you heard about the job, whether you worked there before (No, unless
-  `answers.worked_here_before` says otherwise), country, name, address, email, phone type, country
-  code and number.
+- My Information uses your source, country, name, address and phone details. Prior employment
+  requires a confirmed answer for that employer.
 - My Experience: your jobs and schools from `applicant.yaml`, up to `max_skills` (10) skills from
   your resume, your resume when it is a PDF or DOCX, and your links.
-- Application Questions: notice period, expected and current salary, whether you may work there,
-  need sponsorship or would relocate, and how you heard about the job, from your `answers`. A
-  question that fits two of them is left for you.
+- Application Questions uses the same rules for notice period, relocation and
+  [confirmed answers](#confirmed-answers).
 - Voluntary Disclosures and Self Identify: only what you filled in under `gender`, `ethnicity`,
   `veteran_status` and `disability`.
 
@@ -429,8 +452,9 @@ When the link is a job hirejutsu saved, `fill` uses these files.
 - without those, the version of your resume under `resumes` that fits the job best.
 
 Otherwise it uploads your main resume. `--resume <file>` and `--cover-letter <file>` choose the
-files yourself, including older tailored files saved before job-specific binding. It prints which
-files it uses. Forms take a PDF or DOCX file, so a resume of another kind is left for you to upload.
+files yourself, including older tailored files saved before job-specific binding. A one-time
+choice leaves the saved plan intact. Verified hosted forms need a PDF or DOCX resume. Assisted
+forms leave other resume formats for you to upload.
 
 If the posting, printed contact details or generated documents change, run `hj tailor JOB_ID`
 again before preparing or filling. Older job-specific files without a revision also need this

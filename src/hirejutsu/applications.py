@@ -15,7 +15,7 @@ from .app import App
 from .applicant import Applicant, load_applicant
 from .destinations import target_for
 from .errors import HirejutsuError
-from .fill import OutdatedDocuments, tailored_for
+from .fill import OutdatedDocuments, saved_link, tailored_for
 from .fit import fits, resume_texts
 from .forms import UPLOADS
 from .models import Job
@@ -51,13 +51,22 @@ def eligible_job(app: App, job_id: int) -> Job:
         raise ApplicationBlocked("posting_closed")
     if job.status not in ("new", "saved"):
         raise ApplicationBlocked("job_already_reviewed")
-    if app.store.application_conflict(job_id, job.url):
+    destination = job_target(app, job)
+    if destination and app.store.application_conflict(job_id, destination[1]):
         raise ApplicationBlocked("duplicate_application")
     return job
 
 
+def job_target(app: App, job: Job) -> tuple[str, str] | None:
+    """Only use a saved Greenhouse board when its link still identifies the same posting."""
+    try:
+        return target_for(saved_link(app.config, job))
+    except (ValueError, HirejutsuError):
+        return None
+
+
 def make_plan(app: App, job: Job) -> tuple[dict, Applicant]:
-    destination = target_for(job.url)
+    destination = job_target(app, job)
     if destination is None:
         raise ApplicationBlocked("unsupported_portal")
     portal, url = destination
@@ -136,7 +145,7 @@ def runner_lock(home: Path):
         yield
 
 
-def execute(app: App, job_id: int, handoff: Callable[[dict], None]) -> None:
+def execute(app: App, job_id: int, handoff: Callable[[dict], None], *, dump_folder: Path | None = None) -> None:
     """Fill a prepared posting and publish its result while the window is open."""
     with runner_lock(app.home):
         app.store.recover_applications()
@@ -162,6 +171,8 @@ def execute(app: App, job_id: int, handoff: Callable[[dict], None]) -> None:
                     if plan != current:
                         raise ApplicationBlocked("plan_changed")
                     settings = load_settings(app.config)
+                    if dump_folder:
+                        settings["dump_folder"] = dump_folder
                     folder = Path(staged.enter_context(TemporaryDirectory(
                         prefix="hirejutsu-application-", ignore_cleanup_errors=True,
                     )))
