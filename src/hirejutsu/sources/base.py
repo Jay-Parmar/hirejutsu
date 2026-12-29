@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
 from ..config import Config, deep_merge
+from ..errors import ConfigError
 from ..http import Client
 from ..models import Job
 
@@ -54,6 +55,8 @@ class Source:
         user = config.section("sources").get(self.name)
         if isinstance(user, bool):
             user = {"enabled": user}
+        elif user is not None and not isinstance(user, dict):
+            raise ConfigError(f"sources.{self.name} must be a mapping, true or false")
         self.settings = deep_merge({"enabled": True, **self.defaults}, user or {})
 
     def fetch(self) -> list[Job]:

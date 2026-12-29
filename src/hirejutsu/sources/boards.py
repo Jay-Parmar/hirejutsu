@@ -5,10 +5,13 @@ These sites forbid scraping in their terms, so every board here is off until the
 
 import logging
 import re
+import threading
 import time
+from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 
 from ..errors import HirejutsuError
+from ..fetch_notes import board_note, refusal_advice
 from ..models import Job
 from ..text import clean, html_to_text, parse_date
 from . import register
@@ -17,30 +20,45 @@ from .base import Source
 log = logging.getLogger(__name__)
 
 PERIODS = {"yearly": "year", "monthly": "month", "weekly": "week", "daily": "day", "hourly": "hour"}
-# What jobspy logs when a board refuses us for a while: HTTP 429, a captcha or a block page.
-BLOCKED = re.compile(r"\b429\b|recaptcha|rate limited|blocked", re.IGNORECASE)
+# Two simultaneous searches of the same board share the same jobspy loggers.
+_locks = defaultdict(threading.Lock)
 # LinkedIn job pages sometimes leak the end of a CSS class attribute into the description.
 CLASS_JUNK = re.compile(r'^[^\n]*\]:[^\n]*?">\s*')
 
 
 class _Recorder(logging.Handler):
-    """Keeps log records instead of printing them."""
+    """Keep safe diagnostics from both the board's logger and JobSpy 1.4 result metadata."""
 
-    def __init__(self):
+    def __init__(self, label: str):
         super().__init__(logging.WARNING)
+        self.label = label
         self.records: list[logging.LogRecord] = []
 
     def emit(self, record: logging.LogRecord) -> None:
-        self.records.append(record)
+        self.add(record.levelno, record.getMessage())
+
+    def add(self, level: int, message: str) -> None:
+        # LinkedIn also logs this at the ordinary end of a result set.
+        if level == logging.WARNING and "the end of the results, or throttled" in message:
+            return
+        note = board_note(self.label, message)
+        self.records.append(logging.LogRecord(self.label, level, "", 0, note, (), None))
+
+    def metadata(self, attrs: dict, site: str) -> None:
+        for key, level in (("errors", logging.ERROR), ("warnings", logging.WARNING)):
+            messages = attrs.get(key, {}).get(site, [])
+            for message in [messages] if isinstance(messages, str) else messages:
+                if message:
+                    self.add(level, message)
 
 
-def _scrape(**search) -> list[dict]:
-    """Run one jobspy search and return its rows."""
+def _scrape(**search):
+    """Keep the result frame intact until its per-site diagnostics have been read."""
     try:
         from jobspy import scrape_jobs
     except ImportError as exc:
         raise HirejutsuError('python-jobspy is not installed. Run: pip install -e ".[jobspy]"') from exc
-    return scrape_jobs(**search).to_dict(orient="records")
+    return scrape_jobs(**search)
 
 
 def _value(row: dict, key: str):
@@ -80,37 +98,55 @@ class Board(Source):
     defaults = {"enabled": False, "results": 25, "max_searches": 3, "delay_seconds": 15, "descriptions": True}
 
     def fetch(self) -> list[Job]:
+        self.warning = ""
         jobs: list[Job] = []
-        errors: list[str] = []
+        issues: list[str] = []
+        failed = False
         for number, search in enumerate(self.searches()):
             if number:
                 time.sleep(self.settings["delay_seconds"])
-            rows, records = self.run(search)
-            jobs += [job for job in map(self.to_job, rows) if job]
-            errors += [record.getMessage() for record in records if record.levelno >= logging.ERROR]
-            if any(BLOCKED.search(record.getMessage()) for record in records):
+            try:
+                rows, records = self.run(search)
+            except HirejutsuError:
+                raise
+            except Exception as exc:
+                issues.append(board_note(self.label, str(exc)))
+                failed = True
                 break
-        errors = list(dict.fromkeys(errors))
-        if errors and not jobs:
-            raise HirejutsuError("; ".join(errors))
-        if errors:
-            log.warning("Some %s results may be missing: %s", self.name, "; ".join(errors))
+            jobs += [job for job in map(self.to_job, rows) if job]
+            issues.extend(record.getMessage() for record in records)
+            failed |= any(record.levelno >= logging.ERROR for record in records)
+            if any(refusal_advice(record.getMessage()) for record in records):
+                failed = True
+                break
+        # A site can report the same problem through both the logger and result metadata.
+        note = " ".join(dict.fromkeys(issues))
+        if failed and not jobs:
+            raise HirejutsuError(note)
+        if issues:
+            self.warning = note
+            log.warning("Some %s results may be missing: %s", self.name, note)
         return jobs
 
     def run(self, search: dict) -> tuple[list[dict], list[logging.LogRecord]]:
-        """Run one search and keep what jobspy logs about it. Board failures are logged, not raised."""
-        # jobspy 1.3 logs each board on a logger named after it, like "JobSpy:LinkedIn",
-        # with its own handler that prints to stderr. The labels here use the same names.
-        logger = logging.getLogger(f"JobSpy:{self.label}")
-        recorder = _Recorder()
-        saved = logger.handlers
-        logger.handlers = [recorder]
-        try:
-            rows = _scrape(**search)
-        finally:
-            logger.handlers = saved
-        for record in recorder.records:
-            log.debug("%s: %s", self.name, record.getMessage())
+        """JobSpy 1.3 uses JobSpy:LinkedIn, 1.4 uses module names such as jobspy.linkedin."""
+        recorder = _Recorder(self.label)
+        with _locks[self.site]:
+            loggers = [logging.getLogger(f"JobSpy:{self.label}"), logging.getLogger(f"jobspy.{self.name}")]
+            saved = [(logger, logger.handlers, logger.propagate, logger.level) for logger in loggers]
+            for logger in loggers:
+                logger.handlers = [recorder]
+                logger.propagate = False
+                logger.setLevel(logging.WARNING)
+            try:
+                result = _scrape(**search)
+            finally:
+                for logger, handlers, propagate, level in saved:
+                    logger.handlers = handlers
+                    logger.propagate = propagate
+                    logger.setLevel(level)
+        recorder.metadata(getattr(result, "attrs", {}), self.site)
+        rows = result.to_dict(orient="records") if hasattr(result, "to_dict") else result
         return rows, recorder.records
 
     def searches(self) -> list[dict]:

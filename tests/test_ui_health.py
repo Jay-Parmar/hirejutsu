@@ -5,9 +5,10 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from hirejutsu import http, schedule, sources
+from hirejutsu import doctor, http, schedule, sources
 from hirejutsu.models import Job
 from hirejutsu.sources import Source
+from hirejutsu.sources.boards import Indeed
 from hirejutsu.store import Store
 from hirejutsu.ui import api
 from uiclient import AppClient
@@ -67,7 +68,8 @@ def test_health_distinguishes_empty_partial_and_failed_fetches(client, home):
         store.log_fetch("demo", yesterday, 1, 8, 1)
         store.log_fetch("demo", now - timedelta(minutes=2), 1, 2, 0, warning="partial")
         partial, = client.get("/api/health")["sources"]
-        assert partial == {"source": "demo", "status": "partial", "found": 2, "change": None,
+        assert partial == {"source": "demo", "status": "partial", "found": 2, "change": None, "retryable": False,
+                           "guidance": "Some results may be missing. The next run will check this source again.",
                            "last_complete": yesterday.astimezone().strftime("%d %b %Y %H:%M"), "oldest_hours": 24}
         store.log_fetch("demo", now - timedelta(minutes=1), 1, 0, 0, "offline")
         failed, = client.get("/api/health")["sources"]
@@ -76,21 +78,97 @@ def test_health_distinguishes_empty_partial_and_failed_fetches(client, home):
         store.log_fetch("demo", now, 1, 0, 0)
     empty, = client.get("/api/health")["sources"]
     assert (empty["status"], empty["found"], empty["change"]) == ("empty", 0, -8)
+    assert empty["guidance"] == ""
+
+
+@pytest.mark.parametrize("note, expected", [
+    ("response status code 429 (blocked: use a proxy)", "HTTP 429"),
+    ("response status code 403 (blocked: use a proxy)", "blocked the request"),
+    ("SitePaused: jobs.example asked hirejutsu to slow down", "pause"),
+    ("unexpected response", "source settings"),
+])
+def test_health_shows_safe_guidance_for_past_failures(client, home, note, expected):
+    with Store(home / "hirejutsu.db") as store:
+        store.log_fetch("demo", datetime.now(timezone.utc), 1, 0, 0, note + " https://example.com/?token=secret")
+    row, = client.get("/api/health")["sources"]
+    assert row["status"] == "failed" and expected in row["guidance"]
+    assert "proxy" not in str(row) and "secret" not in str(row)
+
+
+def retry(client):
+    task = client.post("/api/health/retry")["task"]
+    deadline = time.monotonic() + 10
+    while task["running"]:
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
+        task = client.get("/api/task")["task"]
+    assert not task["error"]
+    return task
 
 
 def test_retry_saves_jobs_without_picking_or_sending(client, home, posts):
     with Store(home / "hirejutsu.db") as store:
         store.log_fetch("demo", datetime.now(timezone.utc), 1, 0, 0, "offline")
-        task = client.post("/api/health/retry")["task"]
-        deadline = time.monotonic() + 10
-        while task["running"]:
-            assert time.monotonic() < deadline
-            time.sleep(0.02)
-            task = client.get("/api/task")["task"]
-        assert not task["error"]
+        retry(client)
         assert len(store.find_jobs()) == 1
         assert store.pick_count() == 0
         assert not store.failed_sources()
+    assert posts == []
+
+
+def test_missing_jobspy_keeps_other_sources_visible_and_retryable(client, home, monkeypatch):
+    monkeypatch.setitem(sources.SOURCES, "indeed", Indeed)
+    monkeypatch.setattr(doctor.importlib.util, "find_spec", lambda name: None)
+    monkeypatch.setattr(Indeed, "fetch", lambda self: pytest.fail("Unavailable boards must not be retried"))
+    with (home / "config.yaml").open("a", encoding="utf-8") as config:
+        config.write("sources:\n  indeed: true\n")
+    now = datetime.now(timezone.utc)
+    with Store(home / "hirejutsu.db") as store:
+        for name in ("demo", "indeed"):
+            store.log_fetch(name, now, 1, 0, 0, "offline")
+        health = client.get("/api/health")
+        check = next(item for item in health["checks"] if item["part"] == "sources")
+        assert check["status"] == "fail" and "jobspy" in check["detail"]
+        demo, indeed = health["sources"]
+        assert demo["source"] == "demo" and demo["retryable"]
+        assert indeed["source"] == "Indeed" and not indeed["retryable"]
+        assert "python-jobspy" in indeed["guidance"]
+        assert retry(client)["result"]["sources"][0]["source"] == "demo"
+        assert store.failed_sources() == ["indeed"]
+        assert "python-jobspy" in retry(client)["result"]["summary"]
+    demo, indeed = client.get("/api/health")["sources"]
+    assert demo["status"] == "ok" and not demo["retryable"]
+    assert indeed["status"] == "failed" and not indeed["retryable"]
+
+
+@pytest.mark.parametrize("invalid, part", [
+    ("sources: [", "config"),
+    ("sources: [demo]", "sources"),
+    ("sources:\n  demo: invalid", "sources"),
+    ("http:\n  per_second: invalid", "sources"),
+])
+def test_invalid_settings_do_not_break_health_or_offer_retry(client, home, invalid, part):
+    with Store(home / "hirejutsu.db") as store:
+        store.log_fetch("demo", datetime.now(timezone.utc), 1, 0, 0, "offline")
+    with (home / "config.yaml").open("a", encoding="utf-8") as config:
+        config.write(invalid + "\n")
+    health = client.get("/api/health")
+    assert health["sources"] == []
+    assert any(check["part"] == part and check["status"] == "fail" for check in health["checks"])
+
+
+def test_retry_reports_partial_recovery_without_retrying_it_again(client, home, posts, monkeypatch):
+    monkeypatch.setattr(Demo, "warning", "HTTP 429 (blocked: use a proxy)")
+    with Store(home / "hirejutsu.db") as store:
+        store.log_fetch("demo", datetime.now(timezone.utc), 1, 0, 0, "offline")
+        task = retry(client)
+        assert "1 partial" in task["result"]["summary"]
+        assert "proxy" not in str(task)
+        assert not store.failed_sources()
+        assert retry(client)["result"]["summary"] == "No failed sources to retry."
+    row, = client.get("/api/health")["sources"]
+    assert row["status"] == "partial" and row["found"] == 1
+    assert "HTTP 429" in row["guidance"]
     assert posts == []
 
 

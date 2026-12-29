@@ -1,9 +1,13 @@
+import logging
 from datetime import datetime, timedelta, timezone
 
 import pytest
+from fakes import FakeClient
 
+from hirejutsu.config import Config
 from hirejutsu.models import Job
 from hirejutsu.pipeline import fetch_all
+from hirejutsu.sources import boards
 from hirejutsu.store import Store
 
 NOW = datetime(2026, 10, 17, 9, 0, tzinfo=timezone.utc)
@@ -67,6 +71,53 @@ def test_partial_failure_is_kept_as_warning(store):
     results = fetch_all([StaticSource("a", [job("a", "1")], warning="1 of 2 boards failed")], store, now=NOW)
     assert (results[0].added, results[0].error, results[0].warning) == (1, "", "1 of 2 boards failed")
     assert store.last_fetches()[0]["error"] == "1 of 2 boards failed"
+
+
+def test_refusals_keep_partial_jobs_and_hide_provider_instructions(store, caplog):
+    caplog.set_level(logging.DEBUG, logger="hirejutsu.pipeline")
+    raw = "response status code 429 (blocked: use a proxy) https://example.com/?token=secret"
+    coverage = "1 of 3 searches completed without errors; 2 attempted. "
+    failed, partial, empty = fetch_all([
+        StaticSource("bad", error=RuntimeError(raw)),
+        StaticSource("some", [job("some", "1")], warning=coverage + raw),
+        StaticSource("empty"),
+    ], store, now=NOW)
+    assert "HTTP 429" in failed.error and "Wait" in failed.error
+    assert partial.warning == coverage + failed.error
+    assert partial.added == 1 and not partial.error
+    assert empty.found == 0 and not empty.error and not empty.warning
+    rows = {row["source"]: (row["outcome"], row["error"]) for row in store.last_fetches()}
+    assert rows == {"bad": ("failed", failed.error), "some": ("partial", partial.warning), "empty": ("ok", "")}
+    assert store.failed_sources() == ["bad"]
+    for output in (caplog.text, failed.error, partial.warning):
+        assert "proxy" not in output and "secret" not in output
+
+
+def test_a_board_count_is_not_an_http_status(store):
+    warning = "429 of 500 boards failed"
+    result, = fetch_all([StaticSource("a", warning=warning)], store, now=NOW)
+    assert result.warning == warning
+
+
+@pytest.mark.parametrize("with_job", [True, False])
+def test_board_warning_stops_searches_and_does_not_leak_to_logs(store, tmp_path, caplog, monkeypatch, with_job):
+    caplog.set_level(logging.DEBUG)
+    searches = []
+
+    def scrape(**search):
+        searches.append(search)
+        logging.getLogger("JobSpy:Indeed").warning("response status code 429 (blocked: use a proxy)")
+        return [{"id": "1", "title": "Engineer", "job_url": "https://jobs.example/1"}] if with_job else []
+
+    monkeypatch.setattr(boards, "_scrape", scrape)
+    config = Config({"search": {"keywords": ["python", "engineer"]}, "sources": {"indeed": {"delay_seconds": 0}}},
+                    tmp_path)
+    result, = fetch_all([boards.Indeed(config, FakeClient())], store, now=NOW)
+    assert len(searches) == 1
+    assert result.found == int(with_job)
+    assert "429" in (result.warning if with_job else result.error)
+    assert "proxy" not in caplog.text
+    assert store.last_fetches()[0]["outcome"] == ("partial" if with_job else "failed")
 
 
 def test_fetch_all_drops_duplicates_and_incomplete_jobs(store):
