@@ -750,6 +750,11 @@ to open the HTML page after every run, and `keep_days`: reports older than that 
 
 ## Ranking
 
+To test a change, edit a profile or ranking field in **Settings** and choose **Preview picks**.
+The comparison uses recent local openings. It shows how many picks change and examples of the
+rules that added or removed jobs. Your edits stay in the form until you save them. The preview
+runs before referrals, previous outcomes or model scoring and leaves today's picks alone.
+
 Each job gets a score from 0 to 1, a weighted mix of six parts:
 
 - **skills**: which of your skills the job mentions. Skills that few of the day's jobs mention count
