@@ -34,6 +34,7 @@ MESSAGES = {
     "required_fields": "Answer the remaining required questions before submitting.",
     "resume_needs_review": "Check that the application has the planned resume.",
     "runner_busy": "An application is open in the browser. Close it before filling another.",
+    "tailored_files_outdated": "Open the job, tailor your resume again, then prepare the application.",
     "unexpected_destination": "The page opened a different posting. Open the job to check its link.",
     "unexpected_form_action": "The form points to a different posting. Check it in your browser.",
     "unknown_job": "This job is no longer saved.",

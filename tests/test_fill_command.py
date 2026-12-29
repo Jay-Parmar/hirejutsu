@@ -197,6 +197,30 @@ def test_the_cover_note_is_pasted_where_the_form_takes_it_as_text(tmp_path, monk
     assert page.value(1) == NOTE.strip()
 
 
+def test_an_old_contact_stops_filling_unless_a_resume_is_chosen(tmp_path, monkeypatch, capsys):
+    home = with_tailored(tmp_path)
+    (tmp_path / "applicant.yaml").write_text(DETAILS.replace("Asha", "Dana"), encoding="utf-8")
+    page = FakeForm([Field(1, ("resume",), "Resume", "file"), Field(2, ("cover_letter",), "Cover Letter", "file")])
+    opened = fake_window(monkeypatch, page)
+    assert main(["--home", home, "fill", "1"]) == 2
+    assert "Tailor the documents" in capsys.readouterr().out
+    assert opened == []
+    write_docx(tmp_path / "new.docx", "Dana Rao")
+    assert main(["--home", home, "fill", "1", "--resume", "new.docx"]) == 0
+    assert Path(page.value(1)).name == "new.docx"
+    assert not page.value(2)
+
+
+def test_text_box_uses_selected_letter_even_when_a_sibling_text_file_exists(tmp_path, monkeypatch):
+    page = FakeForm([Field(1, ("comments",), "Cover letter", "textarea")])
+    fake_window(monkeypatch, page)
+    home = make_home(tmp_path)
+    write_docx(tmp_path / "note.docx", "My chosen letter")
+    (tmp_path / "note.txt").write_text("An unrelated draft", encoding="utf-8")
+    assert main(["--home", home, "fill", LEVER, "--cover-letter", "note.docx"]) == 0
+    assert page.value(1) == "My chosen letter"
+
+
 def test_resume_and_cover_letter_choose_the_files_by_hand(tmp_path, capsys, monkeypatch):
     page = FakeForm([Field(1, ("resume",), "Resume/CV", "file"), Field(2, ("cover_letter",), "Cover Letter", "file")])
     fake_window(monkeypatch, page)

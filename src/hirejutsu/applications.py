@@ -13,7 +13,7 @@ from . import ashby_application, greenhouse_application, lever_application
 from .app import App
 from .applicant import Applicant, load_applicant
 from .errors import HirejutsuError
-from .fill import tailored_for
+from .fill import OutdatedDocuments, tailored_for
 from .fit import fits, resume_texts
 from .forms import UPLOADS
 from .models import Job
@@ -69,7 +69,10 @@ def make_plan(app: App, job: Job) -> tuple[dict, Applicant]:
         applicant_revision = revision(asdict(details))
     except TypeError as exc:
         raise ApplicationBlocked("invalid_applicant_profile") from exc
-    resume, letter = tailored_for(app.config, job)
+    try:
+        resume, letter = tailored_for(app.config, job, details)
+    except OutdatedDocuments as exc:
+        raise ApplicationBlocked("tailored_files_outdated") from exc
     if resume is None:
         profile = load_profile(app.config)
         versions = {

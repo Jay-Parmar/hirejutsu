@@ -43,7 +43,7 @@ def fill_job(request: Request) -> dict:
 
 def fill(app: App, task: Task, job: Job, details: Applicant, settings: dict, system: str, link: str) -> dict:
     """hirejutsu fill for a saved job, with a line for each step, until you close the window."""
-    resume, letter = uploads(app, task, job)
+    resume, letter = uploads(app, task, job, details)
     if system == "workday" and letter:
         task.say(f"hirejutsu uploads no cover letter on Workday, so {letter.name} is left for you")
     task.say(f"Opening {link} in {browser.NAMES[settings['browser']]}")
@@ -95,13 +95,13 @@ def say_report(task: Task, report: Report) -> None:
         task.say(f"Left for you: {', '.join(left)}")
 
 
-def uploads(app: App, task: Task, job: Job) -> tuple[Path | None, Path | None]:
+def uploads(app: App, task: Task, job: Job, details: Applicant) -> tuple[Path | None, Path | None]:
     """The resume and cover letter to upload, as fill picks them for a saved job, each named in a line.
 
     What hirejutsu tailor wrote for this job comes first. Without it the resume is the version that fits the job
     best, or else your resume.
     """
-    resume, letter = tailored_for(app.config, job)
+    resume, letter = tailored_for(app.config, job, details)
     why = f", tailored for {job.company}"
     if resume is None:
         resume, why = best_resume(app, task, job)

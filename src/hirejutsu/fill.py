@@ -13,9 +13,10 @@ from urllib.parse import parse_qs, urlparse
 from .applicant import Applicant
 from .companies import GREENHOUSE_HOSTS, companies_for, segment_after
 from .config import Config
+from .errors import HirejutsuError
 from .forms import ANSWERABLE, PAUSE, UPLOADS, Field, Report, Want, answer_key, fill_values, find, settle, words
 from .models import Job
-from .tailor import FOLDER, binding_path
+from .tailor import FOLDER, binding_path, document_revision
 from .workday import job_page
 
 NAMES = {"greenhouse": "Greenhouse", "lever": "Lever", "ashby": "Ashby", "workday": "Workday"}
@@ -89,7 +90,11 @@ def saved_link(config: Config, job: Job) -> str:
     return f"https://job-boards.greenhouse.io/{board}/jobs/{job.external_id}" if board else job.url
 
 
-def tailored_for(config: Config, job: Job) -> tuple[Path | None, Path | None]:
+class OutdatedDocuments(HirejutsuError):
+    """Saved documents need to be tailored again."""
+
+
+def tailored_for(config: Config, job: Job, applicant: Applicant) -> tuple[Path | None, Path | None]:
     """The documents tailored for this saved posting, if its binding and files still match."""
     if job.id is None:
         return None, None
@@ -101,6 +106,8 @@ def tailored_for(config: Config, job: Job) -> tuple[Path | None, Path | None]:
         return None, None
     folder = config.home / FOLDER
     resume = bound_file(folder, binding.get("resume"))
+    if resume and binding.get("revision") != document_revision(job, applicant):
+        raise OutdatedDocuments(f"Tailor the documents for job {job.id} again to match the current posting and details.")
     return (resume, bound_file(folder, binding.get("note"))) if resume else (None, None)
 
 

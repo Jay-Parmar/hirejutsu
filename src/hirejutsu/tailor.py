@@ -3,6 +3,7 @@
 Everything here picks and orders what you wrote. Nothing is rewritten or added.
 """
 
+import hashlib
 import json
 import re
 import textwrap
@@ -455,7 +456,7 @@ def save(resume: Resume, note: str, config: Config, day: date) -> list[Path]:
     paths[1].write_text(markdown(layout), encoding="utf-8")
     paths[2].write_text(note, encoding="utf-8")
     write_note_docx(note, paths[3], resume.applicant.name)
-    bind_files(config, resume.job, paths[0], paths[3])
+    bind_files(config, resume.job, resume.applicant, paths[0], paths[3])
     return paths
 
 
@@ -480,13 +481,20 @@ def binding_path(config: Config, job_id: int) -> Path:
     return config.home / "tailored-index" / f"{job_id}.json"
 
 
-def bind_files(config: Config, job: Job, resume: Path, note: Path) -> None:
+def document_revision(job: Job, applicant: Applicant) -> str:
+    """Match the posting and the contact details printed on a resume."""
+    fields = [job.company, job.title, job.location, job.description, applicant.name, contact(applicant)]
+    return hashlib.sha256(json.dumps(fields).encode("utf-8")).hexdigest()
+
+
+def bind_files(config: Config, job: Job, applicant: Applicant, resume: Path, note: Path) -> None:
     """Publish the complete pair together, after both documents have been written."""
     if job.id is None:
         return
     path = binding_path(config, job.id)
     path.parent.mkdir(parents=True, exist_ok=True)
-    data = {"key": job.key, "url": job.url, "resume": resume.name, "note": note.name}
+    data = {"key": job.key, "url": job.url, "revision": document_revision(job, applicant),
+            "resume": resume.name, "note": note.name}
     temporary = NamedTemporaryFile("w", dir=path.parent, encoding="utf-8", delete=False)
     pending = Path(temporary.name)
     try:
