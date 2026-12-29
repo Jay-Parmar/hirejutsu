@@ -2051,3 +2051,9 @@ dialog.palette {
 .palette li[aria-selected="true"] .icon {
   color: var(--accent);
 }
+
+/* Applications */
+
+.applications {
+  overflow-wrap: anywhere;
+}

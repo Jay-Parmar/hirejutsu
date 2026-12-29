@@ -121,8 +121,8 @@ def test_the_window_opens_signed_in_on_today_without_the_token_in_its_address(pa
     assert page.url == f"http://127.0.0.1:{client.server.port}/#/today"
     assert page.title() == "hirejutsu"
     assert texts(page, ".top .name") == ["hirejutsu"]
-    assert texts(page, "#nav a") == ["Today", "Jobs", "People", "Follow-ups", "Run", "Schedule", "Companies",
-                                     "Insights", "Settings", "Your details", "Health"]
+    assert texts(page, "#nav a") == ["Today", "Applications", "Jobs", "People", "Follow-ups", "Run", "Schedule",
+                                     "Companies", "Insights", "Settings", "Your details", "Health"]
     assert page.locator('#nav a[aria-current="page"]').inner_text() == "Today"
 
 

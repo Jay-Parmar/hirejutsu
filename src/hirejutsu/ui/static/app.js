@@ -5,6 +5,7 @@ import { enso, icon } from "./icons.js";
 import { palette } from "./palette.js";
 import { ask, empty, fill, h, status, toast } from "./parts.js";
 import { route, start, stop } from "./router.js";
+import * as applications from "./screens/applications.js";
 import * as companies from "./screens/companies.js";
 import * as details from "./screens/details.js";
 import * as followups from "./screens/followups.js";
@@ -23,6 +24,7 @@ import { check, follow, running } from "./tasks.js";
 // Each screen: its path, the module that shows it and, for a screen in the navigation, its name and icon there.
 const SCREENS = [
   ["/today", today, "Today", "today"],
+  ["/applications", applications, "Applications", "fill"],
   ["/jobs", jobs, "Jobs", "jobs"],
   ["/jobs/:id", job],
   ["/people", people, "People", "people"],
