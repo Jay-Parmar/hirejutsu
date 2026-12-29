@@ -17,9 +17,9 @@ STALE_AFTER_DAYS = 3
 
 def candidates(store: Store, now: datetime) -> list[Job]:
     """New jobs that are still listed and were not picked on an earlier day."""
-    shown = store.picked_job_ids(before=now.date())
+    shown = store.reviewed_postings(before=now.date())
     recent = store.find_jobs(statuses=["new"], seen_since=now - timedelta(days=STALE_AFTER_DAYS))
-    return direct.prefer_hosted([job for job in recent if job.id not in shown and not job.closed_at])
+    return direct.prefer_hosted([job for job in recent if not job.closed_at], shown)
 
 
 def ranking_settings(config: Config) -> dict:

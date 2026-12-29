@@ -41,12 +41,14 @@ CAREERS_PAGES = {
 }
 
 
-def prefer_hosted(jobs: list[Job]) -> list[Job]:
+def prefer_hosted(jobs: list[Job], seen: set[str]) -> list[Job]:
     """Rank the employer's version so the score and reasons describe the chosen posting."""
     chosen = {}
     for job in jobs:
         target = target_for(job.url)
         key = target[1] if target else job.key
+        if key in seen:
+            continue
         if key not in chosen or (target and job.source == target[0]):
             chosen[key] = job
     return list(chosen.values())
