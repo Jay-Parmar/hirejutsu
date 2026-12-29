@@ -54,6 +54,24 @@ def test_new_filter_and_paging_on_a_small_screen(page, home):
     expect(page.locator("tbody")).to_contain_text("Globex")
 
 
+def test_outgoing_search_event_cannot_cancel_a_switch_to_all_jobs(page):
+    page.get_by_role("link", name="Jobs", exact=True).click()
+    all_jobs = page.get_by_role("button", name="All jobs", exact=True)
+    # Deliver the old input event before the browser dispatches hashchange.
+    target = all_jobs.evaluate("""button => {
+        const old = document.querySelector('input[aria-label="Search"]');
+        button.click();
+        old.value = "stale";
+        old.dispatchEvent(new Event("input", { bubbles: true }));
+        return location.hash;
+    }""")
+    assert target == "#/jobs?scope=all"
+    expect(all_jobs).to_have_attribute("aria-pressed", "true")
+    page.get_by_label("Search").fill("Globex")
+    expect(page.locator(".job-results li")).to_have_count(1)
+    expect(page.locator(".job-results")).to_contain_text("Platform Engineer")
+
+
 def test_fresh_remote_filters_survive_back_and_reset_on_mobile(page, home):
     now = datetime.now(timezone.utc)
     with Store(home / "hirejutsu.db") as store:
@@ -69,6 +87,7 @@ def test_fresh_remote_filters_survive_back_and_reset_on_mobile(page, home):
     page.set_viewport_size({"width": 320, "height": 720})
     page.get_by_role("link", name="Jobs", exact=True).click()
     page.get_by_role("button", name="All jobs").click()
+    expect(page.get_by_role("button", name="All jobs")).to_have_attribute("aria-pressed", "true")
     page.get_by_label("Search").fill("Test Labs")
     results = page.locator(".job-results li")
     expect(results).to_have_count(4)
