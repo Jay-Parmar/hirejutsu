@@ -271,3 +271,17 @@ def test_older_database_gets_the_ai_scores_table(tmp_path):
     conn.close()
     with Store(path) as store:
         assert store.ai_score(1, "m", "r") is None
+
+
+def test_cached_ai_replies_expire_and_follow_their_job(store):
+    store.upsert_jobs([make_job("stale")], NOW - timedelta(days=60))
+    job_id = store.find_jobs()[0].id
+    store.save_ai_reply(job_id, "email", "key", "Draft")
+    assert store.ai_reply(job_id, "email", "key") == "Draft"
+    with store.conn:
+        store.conn.execute("UPDATE ai_replies SET created_at = datetime('now', '-8 days')")
+    assert store.ai_reply(job_id, "email", "key") is None
+    store.save_ai_reply(job_id, "explain", "key2", "Verdict")
+    assert store.conn.execute("SELECT COUNT(*) FROM ai_replies").fetchone()[0] == 1
+    assert store.prune(NOW - timedelta(days=30)) == 1
+    assert store.conn.execute("SELECT COUNT(*) FROM ai_replies").fetchone()[0] == 0

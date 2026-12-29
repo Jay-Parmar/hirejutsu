@@ -28,6 +28,7 @@ AI_DEFAULTS = {
     "weight": 0.5,
     "max_resume_chars": 8000,
     "max_description_chars": 3000,
+    "cache_replies": True,
     "timeout": 120,
 }
 
@@ -46,6 +47,7 @@ PROVIDERS = {
 
 # Thinking counts toward this limit, so leave plenty of room for the answer itself.
 MAX_TOKENS = 16000
+MAX_REPLY_CHARS = 4096
 
 SYSTEM = (
     "You help a job seeker decide where to apply. You compare their resume with job postings and judge "
@@ -202,19 +204,62 @@ def _build_prompt(resume: str, jobs: list[Job], request: str, max_description_ch
     return "\n\n".join(parts)
 
 
-def explain(job: Job, profile: Profile, settings: dict, client: http.Client) -> str:
-    """The AI's plain text verdict on how well one job fits the resume."""
+def _question(job: Job, profile: Profile, settings: dict, body: str | None) -> tuple[str, str, str]:
+    """The system message, rendered prompt and cache key for a single job."""
     resume = profile.text[: settings["max_resume_chars"]]
-    prompt = _build_prompt(resume, [job], EXPLAIN_REQUEST, settings["max_description_chars"])
-    return ask(SYSTEM, prompt, settings, client).strip()
-
-
-def rewrite_email(job: Job, profile: Profile, body: str, settings: dict, client: http.Client) -> str:
-    """The AI's version of an email body about one job. An empty answer keeps the body as it was."""
-    resume = profile.text[: settings["max_resume_chars"]]
-    request = EMAIL_REQUEST.format(company=job.company, body=body)
+    system, request = SYSTEM, EXPLAIN_REQUEST
+    if body is not None:
+        system, request = EMAIL_SYSTEM, EMAIL_REQUEST.format(company=job.company, body=body)
     prompt = _build_prompt(resume, [job], request, settings["max_description_chars"])
-    return ask(EMAIL_SYSTEM, prompt, settings, client).strip() or body
+    endpoint = requests.utils.urldefragauth(settings["base_url"]).rstrip("/")
+    inputs = [settings["provider"], settings["model"], endpoint, system, prompt]
+    return system, prompt, hashlib.sha256(json.dumps(inputs).encode()).hexdigest()
+
+
+def email_key(job: Job, profile: Profile, body: str, settings: dict) -> str:
+    return _question(job, profile, settings, body)[2]
+
+
+def _answer(job: Job, profile: Profile, settings: dict, client: http.Client,
+            store: Store | None, refresh: bool, body: str | None = None) -> str:
+    task = "explain" if body is None else "email"
+    system, prompt, key = _question(job, profile, settings, body)
+    cache = store is not None and job.id is not None and settings["cache_replies"]
+    if cache and not refresh:
+        saved = store.ai_reply(job.id, task, key)
+        if saved is not None:
+            return saved
+    reply = ask(system, prompt, settings, client).strip()
+    # Keep prompt echoes out of both the reply cache and the recruiter reports.
+    resume = profile.text[: settings["max_resume_chars"]].strip()
+    secret = os.environ.get(settings["api_key_env"])
+    if "<resume>" in reply.lower() or _echoes_resume(resume, reply) or (secret and secret in reply):
+        raise HirejutsuError("The model repeated private input. Discarded its answer.")
+    if body is not None and len(reply) > MAX_REPLY_CHARS:
+        raise HirejutsuError("The generated email is too long. Keeping the original draft.")
+    if cache and reply and len(reply) <= MAX_REPLY_CHARS:
+        store.save_ai_reply(job.id, task, key, reply)
+    return reply
+
+
+def _echoes_resume(resume: str, reply: str) -> bool:
+    original = " ".join(resume.casefold().split())
+    answer = " ".join(reply.casefold().split())
+    # A profile can be as short as a single skill.
+    block = len(original) >= 32 or "@" in resume or "\n" in resume
+    return bool(original) and (original == answer or (block and original in answer))
+
+
+def explain(job: Job, profile: Profile, settings: dict, client: http.Client, *,
+            store: Store | None = None, refresh: bool = False) -> str:
+    """The AI's plain text verdict on how well one job fits the resume."""
+    return _answer(job, profile, settings, client, store, refresh)
+
+
+def rewrite_email(job: Job, profile: Profile, body: str, settings: dict, client: http.Client, *,
+                  store: Store | None = None, refresh: bool = False) -> str:
+    """An empty answer keeps the original draft."""
+    return _answer(job, profile, settings, client, store, refresh, body) or body
 
 
 def parse_scores(reply: str, job_ids: set[int]) -> dict[int, tuple[float, str]]:

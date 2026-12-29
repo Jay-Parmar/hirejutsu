@@ -196,6 +196,8 @@ ai:
   # Longest resume and job description to send, in characters.
   max_resume_chars: 8000
   max_description_chars: 3000
+  # Reuse matching AI explanations and recruiter drafts locally for seven days.
+  cache_replies: true
   # Seconds to wait for an answer. Raise it for slow local models.
   timeout: 120
 

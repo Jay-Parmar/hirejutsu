@@ -326,3 +326,80 @@ def test_an_empty_rewrite_keeps_the_draft():
     client = FakeClient({CLAUDE_URL: claude_reply(" ")})
     job = Job("demo", "1", "Backend Engineer", "Acme", "https://x/1", id=1)
     assert ai.rewrite_email(job, PROFILE, "The draft.", settings(), client) == "The draft."
+
+
+def test_ai_replies_distinguish_tasks_and_effective_prompts(store, monkeypatch):
+    job = saved_matches(store, 0.8)[0].job
+    config = settings(max_description_chars=3)
+    client = FakeClient({CLAUDE_URL: claude_reply("Verdict")})
+    assert ai.explain(job, PROFILE, config, client, store=store) == "Verdict"
+    client.routes[CLAUDE_URL] = claude_reply("Draft")
+    assert ai.rewrite_email(job, PROFILE, "Hello", config, client, store=store) == "Draft"
+    job.description = "DDD beyond the limit"
+    assert ai.explain(job, PROFILE, config, client, store=store) == "Verdict"
+    assert ai.rewrite_email(job, PROFILE, "Hello", config, client, store=store) == "Draft"
+    assert len(client.calls) == 2
+    ai.rewrite_email(job, PROFILE, "Different draft", config, client, store=store)
+    job.description = "A new role"
+    ai.explain(job, PROFILE, config, client, store=store)
+    monkeypatch.setattr(ai, "SYSTEM", "Another system message")
+    ai.explain(job, PROFILE, config, client, store=store)
+    ai.explain(job, PROFILE, settings(model="different", max_description_chars=3), client, store=store)
+    assert len(client.calls) == 6
+
+
+def test_replies_use_provider_and_endpoint_without_storing_credentials_or_prompts(store):
+    job = saved_matches(store, 0.8)[0].job
+    client = FakeClient({CLAUDE_URL: claude_reply("First")})
+    endpoint = "https://user:examplepass@example.org"
+    client.routes[endpoint + "/v1/messages"] = claude_reply("Second")
+    client.routes[endpoint + "/chat/completions"] = {"choices": [{"message": {"content": "Third"}}]}
+    assert ai.explain(job, PROFILE, settings(model="demo"), client, store=store) == "First"
+    config = settings(model="demo", base_url=endpoint)
+    assert ai.explain(job, PROFILE, config, client, store=store) == "Second"
+    config.update(provider="openai")
+    assert ai.explain(job, PROFILE, config, client, store=store) == "Third"
+    config.update(base_url=endpoint + "/")
+    assert ai.explain(job, PROFILE, config, client, store=store) == "Third"
+    assert len(client.calls) == 3
+    row, = store.conn.execute("SELECT * FROM ai_replies").fetchall()
+    for text in ["examplepass", PROFILE.text, "sk-ant-test", "<resume>", ai.EXPLAIN_REQUEST]:
+        assert text not in str(dict(row))
+
+
+def test_failed_empty_and_echoed_replies_are_not_cached(store):
+    job = saved_matches(store, 0.8)[0].job
+    client = FakeClient()
+    with pytest.raises(HirejutsuError):
+        ai.explain(job, PROFILE, settings(), client, store=store)
+    for reply in (PROFILE.text, "<resume>Echo</resume>", "My key is sk-ant-test"):
+        client.routes[CLAUDE_URL] = claude_reply(reply)
+        with pytest.raises(HirejutsuError, match="repeated private input"):
+            ai.explain(job, PROFILE, settings(), client, store=store)
+    client.routes[CLAUDE_URL] = claude_reply("  ")
+    assert ai.explain(job, PROFILE, settings(), client, store=store) == ""
+    assert ai.rewrite_email(job, PROFILE, "Original", settings(), client, store=store) == "Original"
+    assert store.conn.execute("SELECT COUNT(*) FROM ai_replies").fetchone()[0] == 0
+
+
+def test_disabled_reply_cache_skips_both_reading_and_writing(store):
+    job = saved_matches(store, 0.8)[0].job
+    client = FakeClient({CLAUDE_URL: claude_reply("Earlier")})
+    assert ai.explain(job, PROFILE, settings(), client, store=store) == "Earlier"
+    client.routes[CLAUDE_URL] = claude_reply("Later")
+    for _ in range(2):
+        assert ai.explain(job, PROFILE, settings(cache_replies=False), client, store=store) == "Later"
+    assert ai.explain(job, PROFILE, settings(), client, store=store) == "Earlier"
+    assert len(client.calls) == 3
+
+
+def test_reformatted_resume_and_oversized_email_do_not_reach_the_cache(store):
+    job = saved_matches(store, 0.8)[0].job
+    profile = Profile(text="Asha Rao\nasha@example.org")
+    client = FakeClient({CLAUDE_URL: claude_reply("Earlier: ASHA RAO  asha@example.org")})
+    with pytest.raises(HirejutsuError, match="repeated private input"):
+        ai.explain(job, profile, settings(), client, store=store)
+    client.routes[CLAUDE_URL] = claude_reply("x" * 4097)
+    with pytest.raises(HirejutsuError, match="too long"):
+        ai.rewrite_email(job, profile, "Hello", settings(), client, store=store)
+    assert store.conn.execute("SELECT COUNT(*) FROM ai_replies").fetchone()[0] == 0
