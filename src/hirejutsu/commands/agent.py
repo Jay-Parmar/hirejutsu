@@ -77,6 +77,8 @@ def dispatch(app, args) -> int:
                     result = {}
     finally:
         logging.disable(level)
+    if args.operation == "writing" and args.silent and result == {"jobs": []}:
+        return 0
     if args.operation != "worker" or (result and not args.silent):
         write(result)
     return int("error" in result or "fail" in result or "issues" in result or "error" in result.get("inbox", {}))
@@ -168,6 +170,7 @@ def questions(app, args) -> dict:
                field.get("max_length"), field.get("truncated", False))
         group = grouped.setdefault(key, {"label": key[0], "kind": key[1], "fields": []})
         if args.context:
+            group["category"] = writing.category(field)
             for name in ("options", "max_length", "truncated"):
                 if name in field:
                     group[name] = field[name]

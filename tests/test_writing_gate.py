@@ -1,0 +1,77 @@
+"""Writing-only checks for local scripts."""
+
+import io
+import json
+import sys
+from datetime import datetime, timezone
+
+from hirejutsu.cli import main
+from hirejutsu.models import Job
+from hirejutsu.store import Store
+
+
+def agent(home, capsys, *args, code=0):
+    assert main(["--home", str(home), "agent", *args]) == code
+    out, err = capsys.readouterr()
+    assert err == "" and "private" not in out
+    return json.loads(out) if out else None
+
+
+def seed(home, counts):
+    jobs = [Job("lever", str(i), "Engineer", f"Team {i}", f"https://jobs.lever.co/team/{i}",
+                description="Build Python services.") for i in range(1, len(counts) + 1)]
+    with Store(home / "hirejutsu.db") as db:
+        db.upsert_jobs(jobs, datetime.now(timezone.utc))
+        for number, count in enumerate(counts, 1):
+            plan = {"url": jobs[number - 1].url + "/apply"}
+            db.prepare_application(number, plan)
+            assert db.claim_application(number, plan)
+            fields = [{"id": "visa", "label": "Describe your visa status", "kind": "text"}]
+            fields.extend({"id": f"q{i}", "label": f"Describe project {i}", "kind": "textarea",
+                           "value": "private"} for i in range(count))
+            db.finish_application(number, {"status": "needs_input", "reason": "required_fields", "questions": fields})
+            db.release_application(number)
+
+
+def test_silent_only_suppresses_empty_success(tmp_path, capsys):
+    seed(tmp_path, [0])
+    assert agent(tmp_path, capsys, "writing") == {"jobs": []}
+    assert agent(tmp_path, capsys, "writing", "--silent", "--context") is None
+    (tmp_path / "config.yaml").write_text("token: [private", encoding="utf-8")
+    assert agent(tmp_path, capsys, "writing", "--silent", code=1) == {"error": "invalid_config"}
+
+
+def test_only_new_writing_after_saving_a_draft(tmp_path, capsys, monkeypatch):
+    seed(tmp_path, [1])
+    (tmp_path / "resume.yaml").write_text(
+        "work:\n  - title: Developer\n    company: Acme\n    bullets: [Built Python APIs.]\n", encoding="utf-8")
+    job, = agent(tmp_path, capsys, "writing", "1", "--silent", "--context")["jobs"]
+    assert job["context"]["bullets"] == ["Built Python APIs."]
+    field, = job["fields"]
+    assert set(field) == {"id", "label", "rev", "limit"}
+    draft = {"job": 1, "rev": field["rev"], "text": "A private draft.", "evidence": [1]}
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps([draft])))
+    assert agent(tmp_path, capsys, "draft") == {"drafted": 1}
+    assert agent(tmp_path, capsys, "writing", "--silent") is None
+    with Store(tmp_path / "hirejutsu.db") as db:
+        assert db.conn.execute("SELECT approved FROM writing_drafts").fetchone()[0] == 0
+
+
+def test_repeat_oversized_forms_before_advancing_the_job_cursor(tmp_path, capsys, monkeypatch):
+    seed(tmp_path, [1, 6, 5, 5, 5, 5, 1, 1, 1, 1, 1])
+    page = agent(tmp_path, capsys, "writing", "--after", "1", "--silent")
+    assert page["repeat_after_draft"] and "next_after" not in page
+    assert [job["job"] for job in page["jobs"]] == [2, 3, 4, 5, 6]
+    drafts = [{"job": job["job"], "rev": field["rev"], "text": "A private draft."}
+              for job in page["jobs"] for field in job["fields"]]
+    assert len(drafts) == 25
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps(drafts)))
+    assert agent(tmp_path, capsys, "draft") == {"drafted": 25}
+    again = agent(tmp_path, capsys, "writing", "--after", "1", "--silent")
+    assert [job["job"] for job in again["jobs"]] == [2, 7, 8, 9, 10]
+    assert [field["id"] for field in again["jobs"][0]["fields"]] == ["q5"]
+    assert again["next_after"] == 10 and "repeat_after_draft" not in again
+    last = agent(tmp_path, capsys, "writing", "--after", str(again["next_after"]))
+    assert [job["job"] for job in last["jobs"]] == [11]
+    assert "next_after" not in last
+    assert agent(tmp_path, capsys, "writing", "1", "--after", "1", "--silent") is None

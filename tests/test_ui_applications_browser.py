@@ -64,7 +64,8 @@ def test_questions_are_text_and_an_interrupted_fill_can_retry(page, home, client
 
     def incomplete(settings, url, details, resume, letter, handoff):
         questions = [{"label": label, "id": "work", "kind": "text"}]
-        handoff({"status": "needs_input", "reason": "required_fields", "filled": 1, "questions": questions})
+        handoff({"status": "needs_input", "reason": "required_fields", "filled": 1, "questions": questions,
+                 "answer_sources": [{"label": "Expected annual salary in USD", "confirmed_on": "2025-01-01"}]})
 
     monkeypatch.setattr(lever_application, "run", incomplete)
     client.post("/api/applications/1/prepare")
@@ -73,9 +74,12 @@ def test_questions_are_text_and_an_interrupted_fill_can_retry(page, home, client
     page.set_viewport_size({"width": 360, "height": 700})
     backend = open_inbox(page, home).filter(has_text="Backend Engineer")
     backend.get_by_role("button", name="Fill again").click()
-    expect(backend.get_by_role("listitem")).to_have_text(label)
+    expect(backend.get_by_role("listitem")).to_have_text("Writing · " + label)
     expect(backend.get_by_role("button", name="Fill again")).to_be_enabled()
     expect(backend.get_by_role("button", name="Mark applied")).to_have_count(0)
+    backend.get_by_text("Check application details").click()
+    expect(backend).to_contain_text("Confirmed 2025-01-01")
+    expect(backend).to_contain_text("Expected annual salary in USD")
     assert page.locator("main").evaluate("main => main.scrollWidth <= main.clientWidth")
     page.evaluate("navigator.clipboard.writeText = async text => { window.copied = text; }")
     backend.get_by_role("button", name="Copy questions").click()
@@ -148,6 +152,28 @@ def test_page_clamps_after_filter_and_open_details_survive_refresh(page, home, c
     expect(cards).to_have_count(1)
     expect(cards.first).to_contain_text("Designer 19")
     expect(page.locator(".job-pager")).to_have_count(0)
+
+
+def test_review_compares_changed_postings_as_text_before_preparing_again(page, home, client):
+    client.post("/api/applications/1/prepare")
+    with Store(home / "hirejutsu.db") as store:
+        job = store.get_job(1)
+        job.title = "Senior Backend Engineer"
+        job.location = "Pune"
+        job.description = "Requirements: <b>Python</b> and Django"
+        store.upsert_jobs([job], datetime.now(timezone.utc))
+    page.set_viewport_size({"width": 320, "height": 850})
+    page.get_by_role("link", name="Applications", exact=True).click()
+    changes = page.locator(".posting-change")
+    expect(changes.first.locator("dd")).to_have_text(["Backend Engineer", "Senior Backend Engineer"])
+    expect(changes.nth(1).locator("dd")).to_have_text(["Not listed", "Pune"])
+    expect(changes.last.locator("dd")).to_have_text(["Not listed", job.description])
+    expect(changes.locator("b")).to_have_count(0)
+    assert page.locator("main").evaluate("main => main.scrollWidth <= main.clientWidth")
+    expect(page.get_by_role("button", name="Fill application")).to_have_count(0)
+    page.get_by_role("button", name="Prepare again").click()
+    expect(changes).to_have_count(0)
+    expect(page.get_by_role("button", name="Fill application")).to_be_enabled()
 
 
 def test_only_hosted_ashby_postings_with_a_job_id_can_be_prepared(page, home):

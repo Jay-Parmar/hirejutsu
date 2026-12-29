@@ -168,7 +168,12 @@ function renderCards(screen, items) {
 function application(screen, item) {
   const title = h("a", { href: `#/jobs/${item.id}` }, item.title);
   const state = h("span", { class: `badge ${item.status}` }, STATES[item.status]);
-  const questions = item.questions.map((question) => h("li", {}, question.label || question.id || question.kind));
+  const kinds = { consent: "Consent", browser: "In browser", writing: "Writing", profile: "Check details",
+    decision: "Your decision" };
+  const questions = item.questions.map((question, index) => {
+    const kind = kinds[item.question_types?.[index]];
+    return h("li", {}, kind && h("strong", {}, kind + " · "), question.label || question.id || question.kind);
+  });
   const filled = item.filled === 1 ? "1 field filled" : `${item.filled} fields filled`;
   const facts = [item.company, item.location, PORTALS[item.portal], item.filled > 0 && filled, `#${item.id}`]
     .filter(Boolean);
@@ -183,8 +188,7 @@ function application(screen, item) {
     h("div", { class: "application-info" },
       h("div", { class: "application-title" }, h("h2", {}, title), state),
       h("p", { class: "about" }, facts.join(" · ")),
-      item.changed.length > 0 && h("p", { class: "plan-change" },
-        `Changed since preparation: ${item.changed.join(", ")}. Check the job before preparing again.`),
+      item.changed.length > 0 && planChanges(item),
       item.status === "unsupported" && h("p", {}, "Open the job to see how to apply."),
       (item.resume || item.cover_letter) && h("div", { class: "attachments" },
         item.resume && h("span", {}, icon("fill"), "Resume", h("strong", {}, item.resume)),
@@ -202,6 +206,20 @@ function application(screen, item) {
   );
 }
 
+function planChanges(item) {
+  const names = { title: "Job title", company: "Company", location: "Location", description: "Requirements and description" };
+  const side = (label, text) => h("div", {}, h("dt", {}, label), h("dd", {}, text || "Not listed"));
+  const changes = item.posting_changes.map(({ field, before, after }) =>
+    h("div", { class: "posting-change" },
+      h("h3", {}, names[field]),
+      h("dl", {}, side("Before", before), side("Now", after))));
+  return h("div", { class: "plan-change" },
+    h("strong", {}, `Changed since preparation: ${item.changed.join(", ")}`),
+    changes,
+    item.changed.includes("posting") && !changes.length && h("p", {}, "No matching excerpt was saved for this change."),
+    h("p", {}, h("a", { href: `#/jobs/${item.id}` }, "Check the full posting"), " before preparing again."));
+}
+
 function review(item) {
   return h("details", { class: "plan-facts" },
     h("summary", {}, "Check application details"),
@@ -209,6 +227,10 @@ function review(item) {
       h("dt", {}, "Destination"), h("dd", {}, outside(item.destination, item.destination)),
       item.plan_revision && [h("dt", {}, "Your details"), h("dd", {},
         item.changed.includes("applicant") ? "Changed or unavailable" : "Match the prepared profile")],
+      (item.answer_sources || []).map((answer) => [
+        h("dt", {}, answer.confirmed_on ? "Confirmed " + answer.confirmed_on : "From profile"),
+        h("dd", {}, answer.label),
+      ]),
       item.score != null && [h("dt", {}, "Pick score"), h("dd", {}, item.score.toFixed(2))],
       item.seen && [h("dt", {}, "Last seen"), h("dd", {}, item.seen)]));
 }

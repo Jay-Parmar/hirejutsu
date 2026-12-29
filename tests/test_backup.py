@@ -1,4 +1,6 @@
 import json
+import sqlite3
+from contextlib import closing
 from datetime import date, datetime, timedelta, timezone
 
 import pytest
@@ -133,6 +135,98 @@ def test_restore_does_not_publish_a_damaged_or_invalid_snapshot(tmp_path):
     with pytest.raises(HirejutsuError, match="Invalid"):
         restore(saved, target, True)
     assert not target.exists()
+
+
+def test_copy_drops_provider_explanations_and_preserves_pick_history(tmp_path):
+    home, saved, restored = (tmp_path / name for name in ("home", "saved", "restored"))
+    app = App(home)
+    local = ["Skills: Python", "Title: AI: team"]
+    reasons = ["AI: private-marker", *local]
+    with app.store as store:
+        store.upsert_jobs([Job("demo", "1", "Dev", "Acme", "https://example.org")], datetime.now(timezone.utc))
+        store.record_picks(date.today(), [Match(store.get_job(1), 0.8, reasons)])
+        backup(app, saved, True)
+        assert store.picks(date.today())[0].reasons == reasons
+    database = saved / "hirejutsu.db"
+    assert b"private-marker" not in database.read_bytes()
+    with closing(sqlite3.connect(database)) as db, db:
+        assert json.loads(db.execute("SELECT reasons FROM picks").fetchone()[0]) == local
+        # Simulate an older backup which still includes the provider text.
+        db.execute("UPDATE picks SET reasons = ?", (json.dumps(reasons),))
+    manifest = saved / "snapshot.json"
+    data = json.loads(manifest.read_text())
+    data["files"][database.name] = digest(database)
+    manifest.write_text(json.dumps(data))
+    restore(saved, restored, True)
+    assert b"private-marker" not in (restored / database.name).read_bytes()
+    with Store(restored / database.name) as store:
+        pick = store.picks(date.today())[0]
+        assert pick.reasons == local and pick.score == 0.8
+
+
+@pytest.mark.parametrize("url", [
+    "https://user:private-marker@example.org/jobs",
+    "https://example.org/jobs?access_token=private-marker",
+    "https://example.org/jobs#api%5Fkey=private-marker",
+    "https://example.org/jobs?ref=apply&X-Amz-Signature=private-marker",
+    "https://boards.greenhouse.io/embed/job_app?token=123&auth=private-marker",
+])
+def test_private_posting_links_block_preview_and_write(tmp_path, url):
+    app = App(tmp_path / "home")
+    saved = tmp_path / "saved"
+    with app.store as store:
+        store.upsert_jobs([Job("demo", "1", "Dev", "Acme", url)], datetime.now(timezone.utc))
+        for write in (False, True):
+            with pytest.raises(HirejutsuError, match="private link") as error:
+                backup(app, saved, write)
+            assert "private-marker" not in str(error.value)
+            assert not saved.exists()
+        assert store.get_job(1).url == url
+
+
+def test_receipt_links_are_checked_independently_of_current_postings(tmp_path):
+    home, saved, restored = (tmp_path / name for name in ("home", "saved", "restored"))
+    app = App(home)
+    url = "https://boards.greenhouse.io/embed/job_app?token=123"
+    plan = {"portal": "greenhouse", "job_key": "demo:1", "url": url,
+            "resume": {"path": "resume.pdf", "sha256": "a" * 64}}
+    with app.store as store:
+        store.upsert_jobs([Job("demo", "1", "Dev", "Acme", url)], datetime.now(timezone.utc))
+        store.prepare_application(1, plan)
+        assert store.claim_application(1, plan)
+        store.finish_application(1, {"status": "ready_for_review"})
+        store.release_application(1)
+        store.set_status(1, "applied", confirm_plan=plan)
+        receipts = store.receipts(1)
+        assert receipts[0]["confirmed"]
+        backup(app, saved, True)
+        restore(saved, restored, True)
+        with Store(restored / "hirejutsu.db") as copy:
+            assert copy.receipts(1) == receipts and copy.get_job(1).url == url
+        with store.conn:
+            store.conn.execute("UPDATE application_receipts SET url = 'https://example.org/?password=private-marker'")
+        with pytest.raises(HirejutsuError, match="private link"):
+            backup(app, tmp_path / "unsafe", True)
+        assert not (tmp_path / "unsafe").exists()
+
+
+def test_restore_refuses_private_links_in_old_snapshots(tmp_path):
+    app = App(tmp_path / "home")
+    saved, restored = tmp_path / "saved", tmp_path / "restored"
+    with app.store as store:
+        store.upsert_jobs([Job("demo", "1", "Dev", "Acme", "https://example.org")], datetime.now(timezone.utc))
+        backup(app, saved, True)
+    database = saved / "hirejutsu.db"
+    with closing(sqlite3.connect(database)) as db, db:
+        db.execute("UPDATE jobs SET url = 'https://example.org/?key=private-marker'")
+    manifest = saved / "snapshot.json"
+    data = json.loads(manifest.read_text())
+    data["files"][database.name] = digest(database)
+    manifest.write_text(json.dumps(data))
+    for write in (False, True):
+        with pytest.raises(HirejutsuError, match="private link"):
+            restore(saved, restored, write)
+        assert not restored.exists()
 
 
 def test_preview_leaves_both_homes_untouched_and_existing_folders_are_refused(tmp_path):

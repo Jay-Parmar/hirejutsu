@@ -16,7 +16,7 @@ from .applicant import Applicant, load_applicant
 from .destinations import target_for
 from .errors import HirejutsuError
 from .fill import OutdatedDocuments, saved_link, tailored_for
-from .fit import fits, resume_texts
+from .fit import REQUIRED_WORDS, fits, resume_texts
 from .forms import UPLOADS
 from .models import Job
 from .resume import load_profile
@@ -37,11 +37,22 @@ class ApplicationBlocked(Exception):
 
 def prepare(app: App, job_id: int) -> dict:
     """Save a deterministic plan for the current posting, applicant, and files."""
-    plan, _ = make_plan(app, eligible_job(app, job_id))
+    job = eligible_job(app, job_id)
+    plan, _ = make_plan(app, job)
     try:
-        return app.store.prepare_application(job_id, plan)
+        return app.store.prepare_application(job_id, plan, snapshot=posting_snapshot(job))
     except DuplicateApplication as exc:
         raise ApplicationBlocked("duplicate_application") from exc
+
+
+def posting_snapshot(job: Job) -> dict:
+    """Keep a short excerpt around the requirements for desktop review."""
+    text = job.description
+    heading = REQUIRED_WORDS.search(text)
+    start = max(0, heading.start() - 240) if heading and len(text) > 4096 else 0
+    snapshot = {key: getattr(job, key)[:180] for key in ("title", "company", "location")}
+    snapshot["description"] = " ".join(text[start:start + 4096].split())
+    return snapshot
 
 
 def eligible_job(app: App, job_id: int) -> Job:
