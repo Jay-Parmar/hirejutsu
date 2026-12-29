@@ -108,12 +108,17 @@ def prepare_one(app, job_id: int) -> dict:
         return issue(job_id, "files_unavailable")
 
 
-def fill_job(app, args) -> int:
+def fill_job(app, args, *, brief: bool = False) -> int:
     exit_code = None
 
     def handoff(result: dict) -> None:
         nonlocal exit_code
         exit_code = int(result["status"] == "blocked")
+        if brief:
+            count = len(result.get("questions", []))
+            result = {key: result[key] for key in ("status", "reason") if key in result}
+            if count:
+                result["questions"] = count
         output({"job_id": args.job_id, **result})
 
     try:
