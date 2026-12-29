@@ -16,13 +16,12 @@ from .config import Config
 from .direct import reason_html
 from .fit import OTHER, PART_WEIGHTS, REQUIRED, Fit
 from .followups import NO_REPLY
-from .learning import APPLIED
 from .models import Job
 from .outreach import EMAILED
 from .referrals import ASKED, Referrer, same_company, who
 from .report import web_link
 from .resume import spellings
-from .store import Store
+from .store import APPLIED, Store, current_attempt
 
 PREP_DEFAULTS = {"auto": True}
 # Most bullets shown for one skill, the ones that fit the job best.
@@ -241,7 +240,7 @@ def recruiter_emails(jobs: list[tuple[Job, list]], job: Job) -> list[str]:
 
 def applied_on(history: list) -> datetime | None:
     """When you last marked the job applied, from Store.history, or None if you never did."""
-    return next((at for status, at, _ in reversed(history) if status == "applied"), None)
+    return next((at for status, at, _ in current_attempt(history) if status == "applied"), None)
 
 
 def sent_resume(folder: Path, job: Job, applied: datetime | None, fit: Fit, versions: bool) -> str:

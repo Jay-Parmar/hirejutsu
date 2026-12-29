@@ -98,6 +98,13 @@ def test_taking_a_job_back_drops_only_its_application(status):
     ) == [Followup("asked", at(3), "Priya Sharma")]
 
 
+def test_reapplying_after_a_reset_drops_contact_steps_from_the_previous_application():
+    assert followups_in(
+        ("applied", at(1), ""), (None, at(2), "Emailed hiring@acme.com"), ("new", at(3), ""),
+        (None, at(4), "Asked Priya Sharma for a referral"), ("applied", at(5), ""),
+    ) == [Followup("asked", at(4), "Priya Sharma"), Followup("applied", at(5))]
+
+
 def test_applying_twice_waits_from_the_second_time():
     assert followups_in(("applied", at(2), ""), ("applied", at(5), "")) == [Followup("applied", at(5))]
 

@@ -18,7 +18,7 @@ from ..learning import FEW, Application, Group, answer_days, by_channel, by_scor
 from ..models import Job, Match
 from ..ranking import RANKING_DEFAULTS
 from ..skips import RECENT_DAYS, skip_reasons, skipped_note, suggestion
-from ..store import STATUSES, Store
+from ..store import STATUSES, Store, current_attempt
 
 DESCRIPTION_LINES = 40
 TRACKED = tuple(status for status in STATUSES if status != "new")
@@ -344,6 +344,7 @@ def print_skips(console, reasons: dict[str, list[Job]], ranking: dict) -> None:
 
 
 def export_row(job: Job, history: list) -> list:
+    history = current_attempt(history)
     applied = next((at for status, at, _ in history if status == "applied"), None)
     notes = "; ".join(text for _, _, text in history if text)
     return [

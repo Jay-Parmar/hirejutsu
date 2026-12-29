@@ -13,7 +13,7 @@ from .models import Job, Match
 from .outreach import EMAILED, MOVED_ON, and_list, can_contact, mailto, role
 from .referrals import ASKED, Network, Referrer, asked
 from .report import web_link
-from .store import Store
+from .store import Store, current_attempt
 
 FOLLOWUPS_DEFAULTS = {"after_days": 6, "no_reply_days": 21}
 FOLLOWED_UP = "Followed up"
@@ -92,6 +92,8 @@ def due_date(followup: Followup, after_days: int) -> date:
 def open_followups(history: list, after_days: int) -> list[Followup]:
     """What you did about a job that still needs a follow-up or an answer, oldest first, from Store.history."""
     found = []
+    if next((status for status, _, _ in reversed(history) if status), None) == "applied":
+        history = current_attempt(history)
     for status, at, note in history:
         ask = ASKED.fullmatch(note)
         if status in MOVED_ON or NO_REPLY.fullmatch(note):

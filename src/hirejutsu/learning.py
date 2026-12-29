@@ -8,7 +8,7 @@ from .config import Config
 from .models import Job, Match
 from .outreach import EMAILED
 from .referrals import ASKED, company_key
-from .store import Store
+from .store import APPLIED, Store, current_attempt
 
 LEARNING_DEFAULTS = {
     "enabled": True,
@@ -17,8 +17,7 @@ LEARNING_DEFAULTS = {
     "penalty": 0.1,
     "boost": 0.05,
 }
-# Statuses that mean you applied, and the ones among them that mean the company answered.
-APPLIED = ("applied", "interview", "offer", "rejected")
+# Any response from the company, including a rejection.
 ANSWERS = ("interview", "offer", "rejected")
 # A referral ask or a recruiter email counts for an application when it came before it or at most
 # this many days after.
@@ -82,12 +81,24 @@ def days_between(start: datetime, end: datetime) -> int:
 
 def load_applications(store: Store) -> list[Application]:
     """Every job you applied to or got further with."""
-    alerted = store.alerted_job_ids()
-    scores = store.pick_scores()
-    return [
-        application(job, store.history(job.id), job.id in alerted, scores.get(job.id))
-        for job in store.find_jobs(statuses=APPLIED)
-    ]
+    sources = store.application_sources()
+    histories = store.histories()
+    applications = []
+    for job in store.find_jobs(statuses=APPLIED):
+        history = histories.get(job.id, [])
+        attempt = current_attempt(history)
+        if not any(status in APPLIED for status, _, _ in attempt):
+            continue
+        alert, picked, score = sources.get(job.id, (None, None, None))
+        if len(attempt) < len(history):
+            reset = attempt[0][1]
+            if alert and alert <= reset:
+                alert = None
+            # A pick has no time of day, so a same-day reset makes its attribution uncertain.
+            if picked and picked <= reset.astimezone().date().isoformat():
+                score = None
+        applications.append(application(job, attempt, alert is not None, score))
+    return applications
 
 
 def application(job: Job, history: list, alerted: bool = False, score: float | None = None) -> Application:
