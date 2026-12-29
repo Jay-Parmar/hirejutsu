@@ -139,7 +139,7 @@ def test_page_clamps_after_filter_and_open_details_survive_refresh(page, home, c
         store.record_picks(date.today(), [Match(store.get_job(n), 0.8) for n in range(1, 24)])
     page.get_by_role("link", name="Applications", exact=True).click()
     page.get_by_role("button", name="Next").first.click()
-    expect(page.locator(".job-pager span")).to_have_text("Page 2 of 2")
+    expect(page.locator(".job-pager span")).to_have_text(["Page 2 of 2"])
     cards = page.locator(".applications .card")
     expect(cards).to_have_count(3)
     cards.first.locator("summary").click()
