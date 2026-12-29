@@ -5,6 +5,7 @@ from datetime import datetime
 from rich.text import Text
 
 from .. import alerts
+from ..daily import first_number
 from ..notify import alert_line, alert_message, send_all
 from ..report import report_settings, save_reports
 from ..resume import load_profile
@@ -40,8 +41,8 @@ def watch(app, args) -> int:
     for match in matches:
         app.console.print(Text(f"{alert_line(match, now)}\n{match.job.url}"))
     day = app.store.picks(now.date())
-    first = len(day) - len(matches) + 1
-    numbers = f"#{first}" if first == len(day) else f"#{first} to #{len(day)}"
+    first = first_number(day, matches)
+    numbers = f"#{first}" if len(matches) == 1 else f"#{first} to #{first + len(matches) - 1}"
     app.console.print(f"Added to today's picks as {numbers}.")
     show_saved(app, save_reports(day, app.config, now.date(), formats, todays_part(app, now.date())), False)
     print_sent(app.console, send_all(app.config, app.client, alert_message(matches, now)))

@@ -4,7 +4,7 @@ from datetime import date, datetime
 
 from rich.text import Text
 
-from ..daily import candidates, pick_today, ranking_settings
+from ..daily import candidates, first_number, pick_today, ranking_settings
 from ..direct import add_companies
 from ..pipeline import fetch_problem
 from ..ranking import rank
@@ -59,7 +59,7 @@ def run(app, args) -> int:
     files = write_reports(matches, app.config, now.date(), todo)
     show_saved(app, files, args.open or reports["open"])
     if added and not args.no_notify:
-        send_picks(app, added, now.date(), files, first=kept + 1, todo=todo)
+        send_picks(app, added, now.date(), files, first=first_number(matches, added), todo=todo)
     return 0
 
 

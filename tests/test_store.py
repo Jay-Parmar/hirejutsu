@@ -1,5 +1,7 @@
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
+from threading import Barrier
 
 import pytest
 
@@ -203,6 +205,28 @@ def test_record_picks_adds_to_same_day(store):
     store.record_picks(day, [Match(first, 0.5)])
     store.record_picks(day, [Match(second, 0.7)])
     assert [match.job.id for match in store.picks(day)] == [first.id, second.id]
+
+
+def test_concurrent_runs_only_return_their_own_picks(tmp_path):
+    path = tmp_path / "test.db"
+    with Store(path) as store:
+        store.upsert_jobs([make_job(str(i), company=f"Company {i}") for i in range(3)], NOW)
+    ready = Barrier(2, timeout=10)
+
+    def rank(index):
+        with Store(path) as store:
+            jobs = store.find_jobs()
+            matches = [Match(jobs[0], 1), Match(jobs[index], 0.5)]
+            ready.wait()
+            saved = store.record_picks(NOW.date(), matches, alert_at=NOW if index == 1 else None)
+            return [match.job.id for match in saved]
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        watch, daily = list(pool.map(rank, (1, 2)))
+    with Store(path) as store:
+        assert sorted(watch + daily) == [1, 2, 3]
+        assert store.alerted_job_ids() == set(watch)
+        assert [row[0] for row in store.conn.execute("SELECT rank FROM picks ORDER BY rank")] == [1, 2, 3]
 
 
 def test_log_fetch(store):

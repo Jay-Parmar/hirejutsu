@@ -604,9 +604,19 @@ class Store:
         """The score each picked job had when it was picked, by job id. A job is only ever picked once."""
         return dict(self.conn.execute("SELECT job_id, score FROM picks").fetchall())
 
-    def record_picks(self, day: date, matches: list[Match]) -> None:
-        """Save more jobs picked for a day, numbered after the ones picked earlier that day."""
-        with self.conn:
+    def record_picks(self, day: date, matches: list[Match], *, alert_at: datetime | None = None) -> list[Match]:
+        """Append just the picks that another run hasn't saved while we ranked."""
+        if not matches:
+            return []
+        with self._write():
+            seen = {row[0] for row in self.conn.execute("SELECT job_id FROM picks WHERE day = ?", (day.isoformat(),))}
+            if alert_at:
+                seen.update(self.alerted_job_ids())
+            added = []
+            for match in matches:
+                if match.job.id not in seen:
+                    seen.add(match.job.id)
+                    added.append(match)
             last = self.conn.execute(
                 "SELECT COALESCE(MAX(rank), 0) FROM picks WHERE day = ?", (day.isoformat(),)
             ).fetchone()[0]
@@ -614,9 +624,12 @@ class Store:
                 "INSERT INTO picks (day, job_id, rank, score, reasons) VALUES (?, ?, ?, ?, ?)",
                 [
                     (day.isoformat(), match.job.id, rank, match.score, json.dumps(match.reasons))
-                    for rank, match in enumerate(matches, start=last + 1)
+                    for rank, match in enumerate(added, start=last + 1)
                 ],
             )
+            if alert_at:
+                self.record_alerts([match.job.id for match in added], alert_at)
+        return added
 
     def picks(self, day: date) -> list[Match]:
         rows = self.conn.execute(
@@ -637,7 +650,7 @@ class Store:
 
     def record_alerts(self, job_ids: Iterable[int], at: datetime) -> None:
         """Remember the jobs that hirejutsu watch alerted on."""
-        with self.conn:
+        with self._write():
             self.conn.executemany(
                 "INSERT INTO alerts (job_id, at) VALUES (?, ?)", [(job_id, _to_text(at)) for job_id in job_ids]
             )
