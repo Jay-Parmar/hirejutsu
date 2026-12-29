@@ -229,6 +229,27 @@ def test_concurrent_runs_only_return_their_own_picks(tmp_path):
         assert [row[0] for row in store.conn.execute("SELECT rank FROM picks ORDER BY rank")] == [1, 2, 3]
 
 
+def test_concurrent_runs_cannot_pick_two_rows_for_one_vacancy(tmp_path):
+    path = tmp_path / "test.db"
+    link = "https://jobs.lever.co/acme/a1"
+    with Store(path) as start:
+        start.upsert_jobs([make_job("a", source="linkedin", url=link + "?ref=board"),
+                           make_job("b", source="lever", url=link + "/apply")], NOW)
+    ready = Barrier(2, timeout=10)
+
+    def pick(number):
+        with Store(path) as store:
+            match = Match(store.get_job(number), 0.7)
+            ready.wait()
+            return store.record_picks(NOW.date(), [match])
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        batches = list(pool.map(pick, (1, 2)))
+    assert sorted(map(len, batches)) == [0, 1]
+    with Store(path) as store:
+        assert store.pick_count() == 1
+
+
 def test_log_fetch(store):
     store.log_fetch("lever", NOW, 1.5, found=10, added=3)
     store.log_fetch("ashby", NOW, 0.2, found=0, added=0, error="timeout")

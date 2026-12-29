@@ -638,14 +638,19 @@ class Store:
         if not matches:
             return []
         with self._write():
-            seen = {row[0] for row in self.conn.execute("SELECT job_id FROM picks WHERE day = ?", (day.isoformat(),))}
+            existing = self.picks(day)
+            seen = {match.job.id for match in existing}
+            postings = {match.job.posting_key for match in existing}
             if alert_at:
                 seen.update(self.alerted_job_ids())
             added = []
             for match in matches:
-                if match.job.id not in seen:
-                    seen.add(match.job.id)
-                    added.append(match)
+                key = match.job.posting_key
+                if match.job.id in seen or key in postings:
+                    continue
+                seen.add(match.job.id)
+                postings.add(key)
+                added.append(match)
             last = self.conn.execute(
                 "SELECT COALESCE(MAX(rank), 0) FROM picks WHERE day = ?", (day.isoformat(),)
             ).fetchone()[0]
