@@ -1,0 +1,103 @@
+"""A submission is recorded only by the applicant."""
+
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from hirejutsu.errors import HirejutsuError
+from hirejutsu.models import Job
+from hirejutsu.store import Store
+
+NOW = datetime(2026, 12, 29, tzinfo=timezone.utc)
+JOB = Job("lever", "1", "Engineer", "Acme", "https://jobs.lever.co/acme/1")
+PLAN = {
+    "job_key": JOB.key,
+    "portal": "lever",
+    "url": JOB.url + "/apply",
+    "resume": {"path": "private/one.pdf", "sha256": "a" * 64},
+    "cover_letter": {"path": r"private\letter.docx", "sha256": "b" * 64},
+    "applicant_revision": "private",
+}
+
+
+@pytest.fixture
+def store(tmp_path):
+    with Store(tmp_path / "hirejutsu.db") as store:
+        store.upsert_jobs([JOB], NOW)
+        yield store
+
+
+def review(store, plan=PLAN, status="ready_for_review"):
+    store.prepare_application(1, plan)
+    assert store.claim_application(1, plan)
+    store.finish_application(1, {"status": status})
+    store.release_application(1)
+
+
+@pytest.mark.parametrize("status", ["ready_for_review", "needs_input"])
+def test_confirmation_captures_the_reviewed_plan_once(store, status):
+    review(store, status=status)
+    assert store.receipts(1) == []
+    store.set_status(1, "applied", at=NOW, confirm_plan=PLAN)
+    with pytest.raises(HirejutsuError, match="open application"):
+        store.set_status(1, "applied", at=NOW, confirm_plan=PLAN)
+    [receipt] = store.receipts(1)
+    assert receipt == {
+        "job_id": 1, "attempt": 1, "job_key": JOB.key, "url": PLAN["url"], "at": NOW,
+        "channel": "lever", "confirmed": True,
+        "attachments": {
+            "resume": {"name": "one.pdf", "sha256": "a" * 64},
+            "cover_letter": {"name": "letter.docx", "sha256": "b" * 64},
+        },
+    }
+    assert "private" not in str(receipt)
+    store.set_status(1, "new", at=NOW)
+    changed = {**PLAN, "resume": {"path": "two.pdf", "sha256": "c" * 64}, "cover_letter": None}
+    review(store, changed)
+    store.set_status(1, "applied", at=NOW, confirm_plan=changed)
+    first, second = store.receipts(1)
+    assert first == receipt
+    assert second["attempt"] == 2
+    assert second["attachments"] == {"resume": {"name": "two.pdf", "sha256": "c" * 64}}
+
+
+def test_status_by_itself_never_claims_the_planned_documents_were_sent(store):
+    review(store)
+    store.set_status(1, "applied", at=NOW)
+    [receipt] = store.receipts(1)
+    assert receipt["confirmed"] is False
+    assert receipt["attachments"]["resume"]["name"] == "one.pdf"
+    assert receipt["url"] == JOB.url
+    store.set_status(1, "new", at=NOW)
+    assert store.prune(NOW + timedelta(days=10)) == 0
+    assert store.receipts(1) == [receipt]
+
+
+def test_status_without_a_plan_keeps_the_original_posting(store):
+    store.set_status(1, "applied", at=NOW)
+    store.upsert_jobs([Job("lever", "1", "Other", "Acme", JOB.url + "/changed")], NOW + timedelta(days=1))
+    [receipt] = store.receipts(1)
+    assert receipt["url"] == JOB.url
+    assert not receipt["attachments"] and not receipt["confirmed"]
+
+
+def test_a_stale_revision_rolls_back_the_event_and_status(store):
+    review(store)
+    store.prepare_application(1, {**PLAN, "cover_letter": None})
+    with pytest.raises(HirejutsuError, match="plan changed"):
+        store.set_status(1, "applied", "via referral", confirm_plan=PLAN)
+    assert store.history(1) == store.receipts(1) == []
+    assert store.get_job(1).status == "new"
+    assert store.get_job(1).note == ""
+
+
+def test_confirmation_waits_for_review_and_window_close(store):
+    store.prepare_application(1, PLAN)
+    with pytest.raises(HirejutsuError, match="reviewing"):
+        store.set_status(1, "applied", confirm_plan=PLAN)
+    assert store.claim_application(1, PLAN)
+    store.finish_application(1, {"status": "ready_for_review"})
+    with pytest.raises(HirejutsuError, match="reviewing"):
+        store.set_status(1, "applied", confirm_plan=PLAN)
+    assert store.history(1) == []
+    assert store.application(1)["running"]

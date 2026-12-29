@@ -6,7 +6,7 @@ import sqlite3
 from contextlib import contextmanager
 from datetime import date, datetime, timezone
 from itertools import groupby
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Iterable
 
 from .destinations import target_for
@@ -158,6 +158,16 @@ MIGRATIONS = [
     UPDATE fetches SET outcome = CASE WHEN found > 0 THEN 'partial' ELSE 'unknown' END WHERE error <> '';
     CREATE INDEX complete_fetches ON fetches (source, id) WHERE outcome = 'ok';
     CREATE INDEX usable_fetches ON fetches (started_at) WHERE outcome IN ('ok', 'partial');
+    """,
+    """
+    CREATE TABLE application_receipts (
+        event_id INTEGER PRIMARY KEY REFERENCES events (id) ON DELETE CASCADE,
+        job_key TEXT NOT NULL,
+        channel TEXT NOT NULL,
+        url TEXT NOT NULL,
+        attachments TEXT NOT NULL,
+        confirmed INTEGER NOT NULL CHECK (confirmed IN (0, 1))
+    );
     """,
 ]
 
@@ -430,21 +440,71 @@ class Store:
             jobs.append(Job(**values))
         return jobs, total
 
-    def set_status(self, job_id: int, status: str, note: str | None = None, at: datetime | None = None) -> None:
+    def set_status(self, job_id: int, status: str, note: str | None = None, at: datetime | None = None,
+                   *, confirm_plan: dict | None = None) -> None:
         if status not in STATUSES:
             raise HirejutsuError(f"Unknown status '{status}'. Use one of: {', '.join(STATUSES)}")
         at = _to_text(at or datetime.now(timezone.utc))
+        if confirm_plan is not None and status != "applied":
+            raise HirejutsuError("Confirm documents only when recording a submission.")
+        condition = " AND status IN ('new', 'saved')" if confirm_plan is not None else ""
         with self.conn:
             cursor = self.conn.execute(
-                "UPDATE jobs SET status = ?, status_at = ?, note = COALESCE(?, note) WHERE id = ?",
+                "UPDATE jobs SET status = ?, status_at = ?, note = COALESCE(?, note) WHERE id = ?" + condition,
                 (status, at, note, job_id),
             )
             if not cursor.rowcount:
+                if confirm_plan is not None:
+                    raise HirejutsuError("Only an open application can be confirmed.")
                 raise HirejutsuError(f"No job with id {job_id}")
-            self.conn.execute(
+            event = self.conn.execute(
                 "INSERT INTO events (job_id, status, at, note) VALUES (?, ?, ?, ?)",
                 (job_id, status, at, note or ""),
             )
+            if status == "applied":
+                self._save_receipt(job_id, event.lastrowid, confirm_plan)
+
+    def _save_receipt(self, job_id: int, event_id: int, confirm_plan: dict | None) -> None:
+        """Snapshot the posting and file references in the same transaction as the status."""
+        job = self.conn.execute("SELECT key, source, url FROM jobs WHERE id = ?", (job_id,)).fetchone()
+        record = self.application(job_id)
+        plan = record["plan"] if record and record["plan"].get("job_key") == job["key"] else {}
+        attachments = {}
+        for kind in ("resume", "cover_letter"):
+            file = plan.get(kind)
+            if isinstance(file, dict) and file.get("path") and re.fullmatch("[0-9a-f]{64}", file.get("sha256") or ""):
+                attachments[kind] = {"name": PureWindowsPath(file["path"]).name, "sha256": file["sha256"]}
+        confirmed = confirm_plan is not None
+        if confirmed:
+            missing = "resume" not in attachments or (plan.get("cover_letter") and "cover_letter" not in attachments)
+            if not record or not plan or plan != confirm_plan or missing:
+                raise HirejutsuError("The plan changed. Check the application again.")
+            if record["running"] or record["result"]["status"] not in ("ready_for_review", "needs_input"):
+                raise HirejutsuError("Finish reviewing the form and close its window before confirming the files.")
+        self.conn.execute(
+            """
+            INSERT INTO application_receipts (event_id, job_key, channel, url, attachments, confirmed)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (event_id, job["key"], plan.get("portal", job["source"]) if confirmed else job["source"],
+             plan.get("url", job["url"]) if confirmed else job["url"], json.dumps(attachments), confirmed),
+        )
+
+    def receipts(self, job_id: int) -> list[dict]:
+        """Each application in order, including earlier attempts without a file record."""
+        rows = self.conn.execute(
+            """
+            SELECT e.at, r.job_key, r.channel, r.url, r.attachments, r.confirmed
+            FROM events e LEFT JOIN application_receipts r ON r.event_id = e.id
+            WHERE e.job_id = ? AND e.status = 'applied' ORDER BY e.at, e.id
+            """, (job_id,)
+        )
+        return [
+            {"job_id": job_id, "attempt": number, "at": _to_datetime(row["at"]), "job_key": row["job_key"],
+             "channel": row["channel"], "url": row["url"], "confirmed": bool(row["confirmed"]),
+             "attachments": json.loads(row["attachments"] or "{}")}
+            for number, row in enumerate(rows, 1)
+        ]
 
     def add_note(self, job_id: int, note: str, at: datetime | None = None) -> None:
         """Note something about a job without changing its status."""
