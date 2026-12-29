@@ -180,7 +180,10 @@ def test_changing_the_form_after_upload_stops_contact_writes(window, change, rea
 
     def review(outcome):
         results.append(outcome)
-        assert window.tab.locator("#full").input_value() == ""
+        if "remove()" in change:
+            assert not window.tab.locator("#full").count()
+        else:
+            assert window.tab.locator("#full").input_value() == ""
         assert window.tab.locator("#email").input_value() == ""
         window.tab.close()
 
