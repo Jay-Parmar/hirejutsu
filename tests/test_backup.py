@@ -142,6 +142,57 @@ def test_live_wal_is_included_in_the_read_only_preview_and_snapshot(tmp_path):
         assert db.picks(date.today())[0].score == 0.7
 
 
+def test_private_settings_and_unrelated_files_stay_out_of_the_copy(tmp_path):
+    home, saved = tmp_path / "home", tmp_path / "saved"
+    home.mkdir()
+    (home / "config.yaml").write_text(
+        "resume: browser/session.txt\nresumes: [alternate.md, sessions/login.txt, logs/run.txt]\n"
+        "workday: {profile_folder: sessions}\n"
+        "profile: {skills: [Python], credentials: secret-marker}\n"
+        "sources: {greenhouse: {enabled: true, workers: 2, custom: secret-marker}}\n"
+        "referrals: {search_key_env: secret-marker}\n"
+        "notify: {email: {password: secret-marker}}\n", encoding="utf-8")
+    for name in ("browser/session.txt", "sessions/login.txt", "logs/run.txt", "tailored-index/login.json"):
+        path = home / name
+        path.parent.mkdir()
+        path.write_text("secret-marker")
+    (home / "alternate.md").write_text("Developer")
+    (home / "applicant.yaml").write_text(
+        "first_name: Example\n# secret-marker\nanswers: {notice_period: 1, auth_key: secret-marker}\n"
+        "links: {github: 'https://example.org/person', portfolio: 'https://example.org/a?key=secret-marker'}\n")
+    (home / "Connections.csv").write_text(
+        "First Name,Last Name,Company,Unrelated\nJane,Example,Acme,secret-marker\n")
+    (home / "tailored").mkdir()
+    for suffix in (".docx", ".md"):
+        (home / "tailored" / f"Resume_Example_2026-01-01{suffix}").write_bytes(b"Document")
+    (home / "tailored" / "notes.txt").write_text("secret-marker")
+    result = backup(App(home), saved, True)
+    assert not result["resume"] and result["skipped"] == 4
+    assert all(b"secret-marker" not in path.read_bytes() for path in saved.rglob("*") if path.is_file())
+    config = yaml.safe_load((saved / "config.yaml").read_text())
+    assert config["resumes"] == ["resume-1.md"] and config["sources"]["greenhouse"]["workers"] == 2
+    details = yaml.safe_load((saved / "applicant.yaml").read_text())
+    assert details["answers"] == {"notice_period": 1}
+    assert details["links"]["github"] == "https://example.org/person"
+    assert "Jane" in (saved / "Connections.csv").read_text(encoding="utf-8-sig")
+    assert (saved / "tailored" / "Resume_Example_2026-01-01.md").read_bytes() == b"Document"
+
+
+def test_config_cannot_be_copied_under_another_name(tmp_path):
+    home, saved = tmp_path / "home", tmp_path / "saved"
+    home.mkdir()
+    config = home / "config.yaml"
+    config.write_text("resume: alias.txt\napplicant: config.yaml\nai: {api_key: secret-marker}\n")
+    try:
+        (home / "alias.txt").hardlink_to(config)
+    except OSError:
+        pytest.skip("Hard links unavailable")
+    result = backup(App(home), saved, True)
+    assert result["skipped"] == 2
+    assert not (saved / "applicant.yaml").exists()
+    assert not (saved / "resume.txt").exists()
+
+
 @pytest.mark.parametrize("name", [
     "unknown.txt", "tailored/aux.docx", "tailored/../config.yaml", "tailored-index/credentials.json",
     "tailored/file.txt", "tailored/" + "a" * 260 + ".docx", "resume-2.yaml", "tailored/Resume.docx:details",

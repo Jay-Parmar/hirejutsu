@@ -1,5 +1,6 @@
 """Portable local profiles with a consistent SQLite snapshot."""
 
+import csv
 import hashlib
 import json
 import re
@@ -7,32 +8,43 @@ import shutil
 import sqlite3
 import tempfile
 from contextlib import closing
+from dataclasses import fields
 from pathlib import Path
 
 import yaml
 
 from .app import App
-from .applicant import applicant_path
+from .applicant import Applicant, applicant_path
+from .bank import SECTIONS
+from .companies import ATSES
+from .config import template
 from .errors import HirejutsuError
 from .resume import resume_paths
+from .sources import available
 from .store import MIGRATIONS, Store
-from .tailor import bank_path
+from .tailor import TAILOR_DEFAULTS, bank_path
 
 DATABASE = "hirejutsu.db"
 MANIFEST = "snapshot.json"
 SETTINGS = {"profile", "search", "ranking", "learning", "sources", "companies", "direct",
             "followups", "prep", "ui", "report", "alerts", "tailor", "referrals"}
-PRIVATE = re.compile(r"password|secret|token|api.?key|authorization|headers|cookie|webhook|url|proxy", re.I)
+PRIVATE = re.compile(
+    r"password|passphrase|credential|secret|token|(?:api|access|private|auth).?key|authorization|headers|cookie|"
+    r"webhook|proxy|session.?id|_env$", re.I,
+)
+PRIVATE_LINK = re.compile(r"://[^/\s]*@|[?&](?:[^&\s=]*token|key|signature|password|api.?key)=", re.I)
 RESUME = re.compile(r"resume\.(?:pdf|docx|md|txt)")
 VERSION = re.compile(r"resume-[1-9]\d*\.(?:pdf|docx|md|txt)")
 FIXED = {DATABASE, "config.yaml", "applicant.yaml", "resume.yaml", "companies.yaml", "Connections.csv", "people.yaml"}
 INDEX = re.compile(r"tailored-index/[1-9]\d{0,18}\.json")
 TAILORED = re.compile(r"tailored/[\w-][\w .-]*\.docx")
+TEXT_COPY = re.compile(r"tailored/(?:[\w-]+_)?(?:Resume_[\w-]+\.md|Cover_Note_[\w-]+\.txt)")
 DEVICE = re.compile(r"(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)", re.I)
 
 
 def allowed_name(name: str) -> bool:
-    if name not in FIXED and not any(pattern.fullmatch(name) for pattern in (RESUME, VERSION, INDEX, TAILORED)):
+    patterns = (RESUME, VERSION, INDEX, TAILORED, TEXT_COPY)
+    if name not in FIXED and not any(pattern.fullmatch(name) for pattern in patterns):
         return False
     leaf = name.rsplit("/", 1)[-1]
     return len(leaf.encode("utf-8")) <= 255 and not DEVICE.match(leaf)
@@ -44,34 +56,58 @@ def local_folder(path: Path) -> Path:
     return path.absolute()
 
 
-def clean_settings(data):
-    """Keep local settings and drop connection details."""
+def without_credentials(data):
     if isinstance(data, dict):
-        return {key: clean_settings(value) for key, value in data.items() if not PRIVATE.search(str(key))}
+        return {key: without_credentials(value) for key, value in data.items() if not PRIVATE.search(str(key))}
     if isinstance(data, list):
-        return [clean_settings(item) for item in data]
-    return "" if isinstance(data, str) and "://" in data else data
+        return [without_credentials(item) for item in data]
+    return "" if isinstance(data, str) and PRIVATE_LINK.search(data) else data
+
+
+def clean_settings(data: dict) -> dict:
+    """Restore only recognized local preferences, never connections or provider settings."""
+    allowed = yaml.safe_load(template())
+    allowed["tailor"] = TAILOR_DEFAULTS
+    allowed["referrals"] = {"connections", "people", "boost", "max_searches"}
+    saved = {}
+    for part in SETTINGS - {"sources"}:
+        if part in data and isinstance(data[part], dict):
+            saved[part] = {k: v for k, v in data[part].items() if k in allowed[part]}
+    sources = data.get("sources") or {}
+    if not isinstance(sources, dict):
+        raise HirejutsuError("Check the sources section before backing up.")
+    if "sources" in data:
+        saved["sources"] = {}
+    for name, source in available().items():
+        if name not in sources:
+            continue
+        settings = sources[name]
+        if isinstance(settings, bool):
+            saved["sources"][name] = settings
+        elif isinstance(settings, dict):
+            saved["sources"][name] = {k: v for k, v in settings.items() if k == "enabled" or k in source.defaults}
+    return without_credentials(saved)
 
 
 def selection(app: App) -> tuple[dict, dict[str, Path], int]:
     config = app.config
-    data = clean_settings({k: v for k, v in config.data.items() if k in SETTINGS})
+    data = clean_settings(config.data)
     files = {}
     skipped = 0
+    home = app.home.resolve()
+    browser = config.path(config.section("workday").get("profile_folder") or "browser").absolute()
+    excluded = (browser, home / "browser", home / "logs")
 
     def include(path: Path, name: str) -> str:
         nonlocal skipped
         path = path.absolute()
-        browser = config.path(config.section("workday").get("profile_folder") or "browser").resolve()
-        if path.resolve().is_relative_to(browser) or path.resolve() == (app.home / "config.yaml").resolve():
+        suffixes = {".yaml", ".yml"} if name.endswith(".yaml") else {Path(name).suffix}
+        if (not allowed_name(name) or path.suffix.lower() not in suffixes or not path.is_relative_to(home)
+                or any(path.is_relative_to(folder) for folder in excluded)
+                or path == home / "config.yaml" or path.resolve() != path or path.is_symlink()):
             skipped += 1
-            return name
-        if not path.is_file():
-            if not path.resolve().is_relative_to(app.home.resolve()):
-                skipped += 1
-        else:
-            if (path.is_symlink() or not path.resolve().is_relative_to(app.home.resolve())
-                    or path.suffix.lower() not in {".pdf", ".docx", ".md", ".txt", ".yaml", ".yml", ".csv"}):
+        elif path.is_file():
+            if path.stat().st_nlink > 1:
                 skipped += 1
             else:
                 files[name] = path
@@ -92,10 +128,54 @@ def selection(app: App) -> tuple[dict, dict[str, Path], int]:
         path = config.path(referrals.get(key) or name)
         referrals[key] = include(path, name)
     for folder, suffix in (("tailored", ".docx"), ("tailored-index", ".json")):
-        for path in (app.home / folder).glob("*" + suffix):
-            if path.is_file() and not path.is_symlink() and path.resolve().is_relative_to(app.home.resolve()):
-                files[f"{folder}/{path.name}"] = path
+        root = home / folder
+        if root.resolve() == root:
+            for path in root.glob("*" + suffix):
+                include(path, f"{folder}/{path.name}")
+    for name, path in list(files.items()):
+        if TAILORED.fullmatch(name):
+            for suffix in (".md", ".txt"):
+                copy = path.with_suffix(suffix)
+                if TEXT_COPY.fullmatch(f"tailored/{copy.name}"):
+                    include(copy, f"tailored/{copy.name}")
     return data, files, skipped
+
+
+YAML_FIELDS = {
+    "applicant.yaml": {field.name for field in fields(Applicant)},
+    "companies.yaml": {*ATSES, "removed", "starred"},
+    "resume.yaml": SECTIONS,
+}
+
+
+def copy_profile_file(name: str, source: Path, out: Path) -> None:
+    """Keep the fields used by Hirejutsu and leave out unrelated private metadata."""
+    if name.endswith(".yaml"):
+        data = yaml.safe_load(source.read_text(encoding="utf-8-sig"))
+        if name in YAML_FIELDS and isinstance(data, dict):
+            data = {key: value for key, value in data.items() if key in YAML_FIELDS[name]}
+        elif data and not (name == "people.yaml" and isinstance(data, list)):
+            raise HirejutsuError(f"Check {name} before backing up.")
+        out.write_text(yaml.safe_dump(without_credentials(data), allow_unicode=True), encoding="utf-8")
+    elif name == "Connections.csv":
+        titles = ("First Name", "Last Name", "URL", "Email Address", "Company", "Position", "Connected On")
+        with (source.open(encoding="utf-8-sig", newline="") as file,
+              out.open("w", encoding="utf-8-sig", newline="") as copy):
+            header = next((row for row in csv.reader(file) if row and row[0] == "First Name"), None)
+            if not header or "Company" not in header:
+                raise HirejutsuError("Check Connections.csv before backing up.")
+            writer = csv.DictWriter(copy, fieldnames=titles, extrasaction="ignore")
+            writer.writeheader()
+            for row in csv.DictReader(file, fieldnames=header):
+                writer.writerow(without_credentials(row))
+    elif INDEX.fullmatch(name):
+        info = json.loads(source.read_text(encoding="utf-8"))
+        keys = {"key", "url", "revision", "resume", "resume_hash", "note", "note_hash"}
+        if not isinstance(info, dict) or not keys.issubset(info):
+            raise HirejutsuError("Check the tailored document index before backing up.")
+        out.write_text(json.dumps({k: without_credentials(info[k]) for k in sorted(keys)}), encoding="utf-8")
+    else:
+        shutil.copyfile(source, out)
 
 
 def digest(path: Path) -> str:
@@ -136,7 +216,10 @@ def backup(app: App, target: Path, write: bool) -> dict:
     home = local_folder(app.home)
     if any((home / name).is_symlink() for name in ("config.yaml", DATABASE)):
         raise HirejutsuError("Use a local profile without linked settings or databases.")
-    data, files, skipped = selection(app)
+    try:
+        data, files, skipped = selection(app)
+    except (TypeError, ValueError, RecursionError) as exc:
+        raise HirejutsuError("Check the profile settings before backing up.") from exc
     result = {"files": len(files) + 2, "skipped": skipped, "resume": data["resume"] in files, "written": write}
     if not write:
         return {**result, **database_counts(home / DATABASE, live=True)}
@@ -148,7 +231,10 @@ def backup(app: App, target: Path, write: bool) -> dict:
         for name, source in files.items():
             out = stage / name
             out.parent.mkdir(exist_ok=True)
-            shutil.copyfile(source, out)
+            try:
+                copy_profile_file(name, source, out)
+            except (yaml.YAMLError, csv.Error, ValueError, RecursionError) as exc:
+                raise HirejutsuError("Check the selected profile documents before backing up.") from exc
         hashes = {name: digest(stage / name) for name in [DATABASE, "config.yaml", *files]}
         (stage / MANIFEST).write_text(json.dumps({"version": 1, "files": hashes}), encoding="utf-8")
         check_config(stage, read_manifest(stage))
