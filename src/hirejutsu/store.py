@@ -7,6 +7,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Iterable
 
+from .destinations import target_for
 from .errors import HirejutsuError
 from .models import Job, Match
 
@@ -184,6 +185,10 @@ FIRST_COPY = """
       AND julianday(earlier.first_seen) >= julianday(jobs.first_seen) - 90
 """
 SELECT_JOBS = f"SELECT *, ({FIRST_COPY}) AS first_copy FROM jobs"
+
+
+class DuplicateApplication(HirejutsuError):
+    """Another saved record owns this application."""
 
 
 class Store:
@@ -465,10 +470,51 @@ class Store:
             questions = [{key: field.get(key, "") for key in ("id", "kind", "label")} for field in result["questions"]]
             yield {"job_id": row["job_id"], "title": row["title"], "company": row["company"], "questions": questions}
 
+    def reviewed_postings(self, before: date) -> set[str]:
+        """Source keys and verified destinations already seen on another day or tracked."""
+        rows = self.conn.execute(
+            """
+            SELECT key, url FROM jobs
+            WHERE status <> 'new' OR id IN (SELECT job_id FROM picks WHERE day < ?)
+               OR id IN (SELECT job_id FROM application_plans)
+            """,
+            (before.isoformat(),),
+        )
+        seen = set()
+        for row in rows:
+            seen.add(row["key"])
+            if target := target_for(row["url"]):
+                seen.add(target[1])
+        return seen
+
+    def application_conflict(self, job_id: int, url: str) -> bool:
+        """Another row has an active plan or a decision for this verified posting."""
+        target = target_for(url)
+        if not target:
+            return False
+        rows = self.conn.execute(
+            """
+            SELECT jobs.url, plans.plan FROM jobs
+            LEFT JOIN application_plans AS plans ON jobs.id = plans.job_id
+            WHERE jobs.id <> ? AND (
+                status NOT IN ('new', 'saved') OR plans.running = 1
+                OR (plans.job_id IS NOT NULL AND closed_at IS NULL)
+            )
+            """,
+            (job_id,),
+        )
+        return any(target_for(row["url"]) == target or
+                   (row["plan"] and json.loads(row["plan"]).get("url") == target[1]) for row in rows)
+
     def prepare_application(self, job_id: int, plan: dict) -> dict:
         """Save the plan. Preserve the last result when preparing the same plan again."""
         encoded = json.dumps(plan, sort_keys=True)
         with self.conn:
+            # Two agents can plan different source rows at the same time.
+            if not self.conn.in_transaction:
+                self.conn.execute("BEGIN IMMEDIATE")
+            if self.application_conflict(job_id, plan.get("url", "")):
+                raise DuplicateApplication("This posting is already tracked under another job.")
             self.conn.execute(
                 """
                 INSERT INTO application_plans (job_id, plan, result)

@@ -4,6 +4,8 @@ import re
 from dataclasses import dataclass, field
 from datetime import datetime
 
+from .destinations import target_for
+
 
 @dataclass
 class Job:
@@ -39,9 +41,16 @@ class Job:
         return f"{self.source}:{self.external_id}"
 
     @property
+    def posting_key(self) -> str:
+        """A verified destination or the original source record for unrecognized links."""
+        target = target_for(self.url)
+        return target[1] if target else self.key
+
+    @property
     def fingerprint(self) -> str:
-        """Company and title squashed, to spot the same job listed on two sites."""
-        return f"{_squash(self.company)}|{_squash(self.title)}"
+        """Company and title for spotting likely reposts on the same site."""
+        title = re.sub(r"[^\w+#]+", "", self.title.casefold())
+        return f"{_squash(self.company)}|{title}"
 
 
 def _squash(text: str) -> str:

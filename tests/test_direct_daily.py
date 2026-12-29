@@ -34,23 +34,26 @@ def store(tmp_path):
 
 
 def test_a_job_board_pick_gives_way_to_its_career_page_copy(store, tmp_path):
-    # The LinkedIn copy names both your skills, so it ranks above the career page copy.
-    store.upsert_jobs([job("linkedin", description="python django"), job("lever")], NOW)
+    url = "https://jobs.lever.co/acme/1"
+    store.upsert_jobs([job("linkedin", url=url + "?source=linkedin", description="python django"),
+                       job("lever", url=url)], NOW)
     matches = pick_today(store, Config({}, tmp_path), PROFILE, NOW)
     assert [match.job.source for match in matches] == ["lever"]
-    assert matches[0].reasons[0] == "Skills: python, django (2 of 2)"
+    assert matches[0].reasons[0] == "Skills: python (1 of 2)"
     assert store.picks(NOW.date()) == matches
     assert picks_to_write(matches, OUTREACH_DEFAULTS) == matches
 
 
 def test_the_career_page_copy_wins_with_the_ai_second_opinion_too(store, tmp_path, monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
-    store.upsert_jobs([job("linkedin", description="python django"), job("lever")], NOW)
+    url = "https://jobs.lever.co/acme/1"
+    store.upsert_jobs([job("linkedin", url=url + "?source=linkedin", description="python django"),
+                       job("lever", url=url)], NOW)
     ids = {stored.source: stored.id for stored in store.find_jobs()}
     client = FakeClient({CLAUDE_URL: claude_scorer({ids["linkedin"]: 9, ids["lever"]: 5})})
     config = Config({"ai": {"enabled": True}}, tmp_path)
     matches = pick_today(store, config, PROFILE, NOW, client=client)
-    assert [(match.job.source, match.reasons[0]) for match in matches] == [("lever", "AI: Fit 9")]
+    assert [(match.job.source, match.reasons[0]) for match in matches] == [("lever", "AI: Fit 5")]
 
 
 def test_a_job_board_pick_at_a_company_you_list_leads_with_its_careers_page(store, tmp_path):

@@ -10,6 +10,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 import yaml
 
 from .config import Config
+from .destinations import GREENHOUSE_HOSTS
 from .errors import HirejutsuError
 from .models import _squash
 
@@ -25,9 +26,6 @@ ATSES = (
     "workday", "personio", "breezy", "bamboohr", "teamtailor",
     "darwinbox", "keka", "zohorecruit", "oracle",
 )
-GREENHOUSE_HOSTS = {
-    "boards.greenhouse.io", "job-boards.greenhouse.io", "boards.eu.greenhouse.io", "job-boards.eu.greenhouse.io",
-}
 # Boards that live on their own subdomain, by the domain after it.
 SUBDOMAINS = {
     "recruitee.com": "recruitee",

@@ -63,9 +63,31 @@ def test_job_boards_are_sources_other_than_career_pages():
 
 
 def test_a_job_board_pick_gives_way_to_its_career_page_copy(tmp_path):
-    copy = job("lever")
+    copy = job("lever", url="https://jobs.lever.co/acme/1")
+    original = job("linkedin", url=copy.url + "/apply?source=linkedin")
     reasons = ["Skills: python (1 of 1)", "In Bengaluru"]
-    assert pointed(tmp_path, [Match(job("linkedin"), 0.8, reasons)], [copy]) == [Match(copy, 0.8, reasons)]
+    assert pointed(tmp_path, [Match(original, 0.8, reasons)], [copy]) == [Match(copy, 0.8, reasons)]
+
+
+def test_a_similar_title_cannot_replace_a_job_board_pick(tmp_path):
+    pick = Match(job("linkedin"), 0.8)
+    assert pointed(tmp_path, [pick], [job("lever", url="https://jobs.lever.co/acme/1")]) == [pick]
+
+
+@pytest.mark.parametrize("change", [
+    {"url": "https://jobs.lever.co/acme/2"},
+    {"location": "London"},
+    {"title": "C# Developer"},
+])
+def test_matching_titles_and_acceptable_cities_cannot_redirect_a_pick(tmp_path, change):
+    fields = {"url": "https://jobs.lever.co/acme/1", "location": "Pune", "title": "C++ Developer"}
+    pick = Match(job("linkedin", **fields), 0.8, ["In Pune"])
+    other = job("lever", **{**fields, **change})
+    profile = Profile(skills=["python"], locations=["Pune", "London"])
+    config = Config({}, tmp_path)
+    chosen = point([pick], [other], profile, ranking_settings(config), NOW, config)[0]
+    assert chosen.job == pick.job
+    assert "In Pune" in chosen.reasons
 
 
 def test_a_copy_in_a_city_you_cannot_work_in_is_not_swapped_in(tmp_path):
@@ -74,9 +96,10 @@ def test_a_copy_in_a_city_you_cannot_work_in_is_not_swapped_in(tmp_path):
 
 
 def test_the_copy_in_your_city_is_taken_from_several(tmp_path):
-    here = job("greenhouse", "1")
-    copies = [here, job("greenhouse", "2", location="San Francisco")]
-    assert pointed(tmp_path, [Match(job("naukri"), 0.8)], copies)[0].job == here
+    here = job("greenhouse", "1", url="https://job-boards.greenhouse.io/acme/jobs/1")
+    other = job("greenhouse", "2", url="https://job-boards.greenhouse.io/acme/jobs/2", location="San Francisco")
+    original = job("naukri", url="https://boards.greenhouse.io/acme/jobs/1")
+    assert pointed(tmp_path, [Match(original, 0.8)], [here, other])[0].job == here
 
 
 @pytest.mark.parametrize("source", ["greenhouse", "hackernews"])

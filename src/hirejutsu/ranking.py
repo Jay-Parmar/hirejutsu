@@ -209,9 +209,10 @@ def pick(matches: Iterable[Match], top: int, per_company: int) -> list[Match]:
         if match.score <= 0 or len(chosen) >= top:
             break
         company = match.job.company.strip().lower()
-        if match.job.fingerprint in seen or per[company] >= per_company:
+        key = match.job.posting_key
+        if key in seen or per[company] >= per_company:
             continue
-        seen.add(match.job.fingerprint)
+        seen.add(key)
         per[company] += 1
         chosen.append(match)
     return chosen

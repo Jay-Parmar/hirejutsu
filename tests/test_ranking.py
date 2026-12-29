@@ -166,10 +166,20 @@ def test_rank_returns_top_n():
 
 def test_rank_skips_duplicate_listings():
     jobs = [
-        job("1", "Backend Engineer", description="python"),
-        Job("other", "9", "Backend Engineer", "Acme", "https://y/9", description="python", id=9),
+        Job("lever", "1", "Backend Engineer", "Acme", "https://jobs.lever.co/acme/1", description="python", id=1),
+        Job("other", "9", "Backend Engineer", "Acme", "https://jobs.lever.co/acme/1/apply", description="python", id=9),
     ]
     assert len(rank(jobs, PROFILE, settings(per_company=5))) == 1
+
+
+def test_similar_openings_remain_separate():
+    jobs = [
+        Job("lever", "1", "C++ Developer", "Acme", "https://jobs.lever.co/acme/1", "Pune", description="python"),
+        Job("lever", "2", "C++ Developer", "Acme", "https://jobs.lever.co/acme/2", "Pune", description="python"),
+        Job("lever", "3", "C++ Developer", "Acme", "https://jobs.lever.co/acme/3", "London", description="python"),
+        Job("lever", "4", "C# Developer", "Acme", "https://jobs.lever.co/acme/4", "Pune", description="python"),
+    ]
+    assert len(rank(jobs, PROFILE, settings(per_company=5))) == 4
 
 
 def test_jobs_far_above_your_years_rank_lower():

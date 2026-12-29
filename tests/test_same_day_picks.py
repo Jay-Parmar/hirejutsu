@@ -40,8 +40,10 @@ def store(tmp_path):
 
 
 def test_pick_more_never_picks_a_job_twice_in_a_day():
-    repost = Match(Job("other", "9", "Engineer 2", "Company 2", "https://y/9", id=9), 0.9)
-    assert pick_more([repost, entry(1), entry(3)], [entry(1), entry(2)], 10, 2) == [entry(3)]
+    original = entry(2)
+    original.job.url = "https://jobs.lever.co/company/2"
+    repost = Match(Job("other", "9", "Engineer 2", "Company 2", original.job.url + "/apply", id=9), 0.9)
+    assert pick_more([repost, entry(1), entry(3)], [entry(1), original], 10, 2) == [entry(3)]
 
 
 def test_pick_more_counts_the_earlier_picks_per_company():
@@ -71,9 +73,10 @@ def test_a_later_run_adds_up_to_top_more_even_when_the_earlier_picks_rank_first(
 
 
 def test_a_later_run_skips_a_job_picked_earlier_from_another_site(store, tmp_path):
-    store.upsert_jobs([job("a")], MORNING)
+    url = "https://jobs.lever.co/company/a"
+    store.upsert_jobs([job("a", url=url)], MORNING)
     pick_today(store, Config({}, tmp_path), PROFILE, MORNING)
-    store.upsert_jobs([Job("other", "a", "Engineer a", "a", "https://y/a", description="python django")], AFTERNOON)
+    store.upsert_jobs([Job("other", "a", "Engineer a", "a", url + "/apply", description="python django")], AFTERNOON)
     assert pick_today(store, Config({}, tmp_path), PROFILE, AFTERNOON) == []
 
 

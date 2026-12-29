@@ -10,6 +10,7 @@ from .companies import (
     workday_url,
 )
 from .config import Config
+from .destinations import target_for
 from .errors import HirejutsuError
 from .models import Job, Match, Profile
 from .ranking import rank
@@ -40,6 +41,19 @@ CAREERS_PAGES = {
 }
 
 
+def prefer_hosted(jobs: list[Job], seen: set[str]) -> list[Job]:
+    """Rank the employer's version so the score and reasons describe the chosen posting."""
+    chosen = {}
+    for job in jobs:
+        target = target_for(job.url)
+        key = target[1] if target else job.key
+        if key in seen:
+            continue
+        if key not in chosen or (target and job.source == target[0]):
+            chosen[key] = job
+    return list(chosen.values())
+
+
 def point(matches: list[Match], jobs: list[Job], profile: Profile, settings: dict, now: datetime,
           config: Config) -> list[Match]:
     """The picks, with those from job boards swapped for their career page copy or led by the careers page."""
@@ -57,9 +71,9 @@ def _pointed(match: Match, copies: dict[str, Job], companies: list[Company]) -> 
     job = match.job
     if job.source not in JOB_BOARDS:
         return match
-    if job.fingerprint in copies:
-        # The copy keeps the score and reasons that got the job picked.
-        return Match(copies[job.fingerprint], match.score, match.reasons)
+    copy = copies.get(job.posting_key)
+    if copy and copy.fingerprint == job.fingerprint and copy.location == job.location and copy.remote == job.remote:
+        return Match(copy, match.score, match.reasons)
     board = careers_board(job, companies)
     if not board:
         return match
@@ -94,14 +108,16 @@ def add_companies(config: Config, matches: list[Match]) -> list[tuple[Company, J
 
 def career_copies(matches: list[Match], jobs: list[Job], profile: Profile, settings: dict,
                   now: datetime) -> dict[str, Job]:
-    """The career page copy of each job board pick among the jobs, by fingerprint, when it passes your filters."""
-    wanted = {match.job.fingerprint for match in matches if match.job.source in JOB_BOARDS}
-    copies = [job for job in jobs if job.source in ATSES and job.fingerprint in wanted]
+    """Only a verified posting on the same employer board can replace a pick."""
+    wanted = {match.job.posting_key for match in matches if match.job.source in JOB_BOARDS}
+    copies = [job for job in jobs if job.source in ATSES and job.posting_key in wanted]
+    if not copies:
+        return {}
     # Ranked only to apply your filters, so a posting of the same title in a city you can't work in is
     # left out. min_score is not applied, as scores depend on the other jobs ranked.
     size = len(copies)
     ranked = rank(copies, profile, {**settings, "top": size, "per_company": size, "min_score": 0}, now)
-    return {match.job.fingerprint: match.job for match in ranked}
+    return {match.job.posting_key: match.job for match in ranked}
 
 
 def careers_board(job: Job, companies: list[Company]) -> Company | None:

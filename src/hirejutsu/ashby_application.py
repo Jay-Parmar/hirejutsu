@@ -1,35 +1,18 @@
 """Fill a hosted Ashby application for review."""
 
-import re
 from collections.abc import Callable
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from . import verified_application
 from .applicant import Applicant
-from .fill import ASHBY_HOST
+from .destinations import target_url
 
-POSTING = re.compile(
-    r"/([a-zA-Z0-9](?:[a-zA-Z0-9_.-]|%20)*)/"
-    r"([a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12})(?:/application)?/?"
-)
 FORM_WAIT = 10
 
 
 def target(link: str) -> str | None:
-    """Return the application URL for one Ashby board and posting."""
-    if re.search(r"[\s\x00-\x1f\x7f\\]", link):
-        return None
-    try:
-        url = urlsplit(link)
-    except ValueError:
-        return None
-    if url.scheme != "https" or url.netloc.lower() != ASHBY_HOST:
-        return None
-    found = POSTING.fullmatch(url.path)
-    if found is None:
-        return None
-    return f"https://{ASHBY_HOST}/{found[1]}/{found[2]}/application"
+    return target_url(link, "ashby")
 
 
 class AshbyPage(verified_application.VerifiedPage):

@@ -676,8 +676,9 @@ boards brought 61% of applicants and 42% of hires. So when a pick comes from Lin
 Naukri, Glassdoor, ZipRecruiter or a remote job board other than Hacker News, hirejutsu points you to
 the company's careers page:
 
-- If hirejutsu also read the same job (same company and title) from the company's career page and
-  it passes your filters, that copy becomes the pick, with the same score and reasons.
+- If two sources point to the same hosted Lever, Greenhouse or Ashby application, hirejutsu
+  ranks the employer's version. Different regions, boards or posting IDs stay separate, even
+  when the company and title match. Both source records remain in Jobs.
 - Otherwise, if hirejutsu reads the company's career page, built in or added by you, the first
   reason links it, like "Apply on Acme's careers page: https://jobs.lever.co/acme".
 - Otherwise, if the job's link or description points to a careers page, the first reason links that

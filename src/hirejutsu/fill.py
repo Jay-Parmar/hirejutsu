@@ -13,6 +13,7 @@ from urllib.parse import parse_qs, urlparse
 from .applicant import Applicant
 from .companies import GREENHOUSE_HOSTS, companies_for, segment_after
 from .config import Config
+from .destinations import ASHBY_HOST, LEVER_HOSTS
 from .errors import HirejutsuError
 from .forms import ANSWERABLE, PAUSE, UPLOADS, Field, Report, Want, answer_key, fill_values, find, settle, words
 from .models import Job
@@ -20,8 +21,6 @@ from .tailor import FOLDER, binding_path, document_revision, file_digest
 from .workday import job_page
 
 NAMES = {"greenhouse": "Greenhouse", "lever": "Lever", "ashby": "Ashby", "workday": "Workday"}
-LEVER_HOSTS = ("jobs.lever.co", "jobs.eu.lever.co")
-ASHBY_HOST = "jobs.ashbyhq.com"
 WORKDAY_HOSTS = (".myworkdayjobs.com", ".myworkdaysite.com")
 # Lever and Ashby show the form on a page of its own, after the job's link.
 FORM_PAGES = {"lever": "/apply", "ashby": "/application"}

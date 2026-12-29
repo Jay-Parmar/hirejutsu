@@ -13,12 +13,14 @@ from typing import Callable
 from . import ashby_application, greenhouse_application, lever_application, usage
 from .app import App
 from .applicant import Applicant, load_applicant
+from .destinations import target_for
 from .errors import HirejutsuError
 from .fill import OutdatedDocuments, tailored_for
 from .fit import fits, resume_texts
 from .forms import UPLOADS
 from .models import Job
 from .resume import load_profile
+from .store import DuplicateApplication
 from .workday import load_settings
 
 PORTALS = {"lever": lever_application, "greenhouse": greenhouse_application, "ashby": ashby_application}
@@ -35,7 +37,10 @@ class ApplicationBlocked(Exception):
 def prepare(app: App, job_id: int) -> dict:
     """Save a deterministic plan for the current posting, applicant, and files."""
     plan, _ = make_plan(app, eligible_job(app, job_id))
-    return app.store.prepare_application(job_id, plan)
+    try:
+        return app.store.prepare_application(job_id, plan)
+    except DuplicateApplication as exc:
+        raise ApplicationBlocked("duplicate_application") from exc
 
 
 def eligible_job(app: App, job_id: int) -> Job:
@@ -46,15 +51,9 @@ def eligible_job(app: App, job_id: int) -> Job:
         raise ApplicationBlocked("posting_closed")
     if job.status not in ("new", "saved"):
         raise ApplicationBlocked("job_already_reviewed")
+    if app.store.application_conflict(job_id, job.url):
+        raise ApplicationBlocked("duplicate_application")
     return job
-
-
-def target_for(link: str) -> tuple[str, str] | None:
-    """The portal and exact application URL for a supported posting."""
-    for name, portal in PORTALS.items():
-        if url := portal.target(link):
-            return name, url
-    return None
 
 
 def make_plan(app: App, job: Job) -> tuple[dict, Applicant]:
