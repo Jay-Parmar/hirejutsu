@@ -4,7 +4,7 @@ from ..companies import Company
 from ..models import Job
 from ..text import clean, html_to_text, parse_date
 from . import register
-from .ats import DetailSource, remote_from, tags
+from .ats import DetailSource, listing_revision, remote_from, tags
 
 API = "https://boards-api.greenhouse.io/v1/boards"
 
@@ -19,7 +19,12 @@ class Greenhouse(DetailSource):
 
     def board_jobs(self, board: Company) -> list[Job]:
         data = self.client.get_json(f"{API}/{board.slug}/jobs")
-        return [self.to_job(board, item) for item in data["jobs"]]
+        jobs = []
+        for item in data["jobs"]:
+            job = self.to_job(board, item)
+            job.detail_revision = listing_revision(job, item.get("updated_at") or "")
+            jobs.append(job)
+        return jobs
 
     def job_details(self, board: Company, job: Job) -> Job:
         item = self.client.get_json(f"{API}/{board.slug}/jobs/{job.external_id}", params={"pay_transparency": "true"})

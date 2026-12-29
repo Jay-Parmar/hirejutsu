@@ -10,6 +10,7 @@ from .commands.applications import prepare_one
 from .commands.fetch import fetch_jobs
 from .daily import pick_today
 from .errors import ConfigError, HirejutsuError
+from .pipeline import fetch_problem
 from .resume import load_profile
 
 
@@ -35,11 +36,9 @@ def run(app: App, args) -> dict:
     result = {}
     if args.fetch:
         sources = fetch_jobs(app)
-        if not sources:
-            raise AgentError("no_sources")
+        if problem := fetch_problem(sources):
+            raise AgentError(problem)
         failed = sum(bool(source.error) for source in sources)
-        if failed == len(sources):
-            raise AgentError("fetch_failed")
         result["fetch"] = {"new": sum(source.added for source in sources)}
         if failed:
             result["fetch"]["failed"] = failed

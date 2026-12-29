@@ -55,8 +55,12 @@ def pick_today(store: Store, config: Config, profile: Profile, now: datetime, cl
     # Picks from job boards point you to the company's own site, where applications get read.
     matches = direct.point(matches, jobs, profile, settings, now, config)
     matches = fit.add_best_resume(matches, profile, config)
-    store.record_picks(now.date(), matches)
-    return matches
+    return store.record_picks(now.date(), matches)
+
+
+def first_number(today: list[Match], added: list[Match]) -> int:
+    """Another run can append picks after ours, before the report is read."""
+    return next(number for number, match in enumerate(today, 1) if match.job.id == added[0].job.id)
 
 
 def rank_all(jobs: list[Job], profile: Profile, settings: dict, now: datetime) -> list[Match]:

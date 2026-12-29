@@ -187,6 +187,44 @@ def test_details_are_capped_newest_first(tmp_path):
     assert {item.external_id: item.description for item in found} == {"acme-1": "Job 1", "acme-2": "Job 2", "acme-3": ""}
 
 
+def test_seen_again_does_not_extend_the_detail_lifetime(tmp_path):
+    listing = job("detailed", "acme", 1)
+    settings = config(tmp_path, "detailed", detail_hours=24)
+    client = FakeClient({listing.url: {"text": "Original"}})
+    source = Detailed(settings, client, {"acme": [listing]})
+    with Store(settings.db_path) as store:
+        store.upsert_jobs(source.fetch(), NOW - timedelta(hours=23))
+        store.upsert_jobs(source.fetch(), NOW)
+        assert len(client.calls) == 1
+        assert store.get_job(1).last_seen == NOW
+        assert store.conn.execute("SELECT checked_at FROM job_details").fetchone()[0] == (
+            NOW - timedelta(hours=23)
+        ).isoformat()
+        source.settings["detail_hours"] = 22
+        client.routes[listing.url] = {"text": "Revised"}
+        store.upsert_jobs(source.fetch(), NOW)
+        assert len(client.calls) == 2
+        assert store.get_job(1).description == "Revised"
+
+
+def test_detail_failure_after_change_is_retried_on_the_next_fetch(tmp_path):
+    listing = job("detailed", "acme", 1)
+    settings = config(tmp_path, "detailed")
+    client = FakeClient({listing.url: {"text": "Original"}})
+    source = Detailed(settings, client, {"acme": [listing]})
+    with Store(settings.db_path) as store:
+        store.upsert_jobs(source.fetch(), NOW)
+        listing.location = "London"
+        client.routes[listing.url] = requests.HTTPError("retry")
+        store.upsert_jobs(source.fetch(), NOW)
+        assert store.get_job(1).description == ""
+        assert source.warning
+        client.routes[listing.url] = {"text": "Revised"}
+        store.upsert_jobs(source.fetch(), NOW)
+        assert store.get_job(1).description == "Revised"
+        assert source.warning == ""
+
+
 def test_old_date_found_in_details_drops_the_job(tmp_path):
     class Dated(Detailed):
         def job_details(self, board, job):

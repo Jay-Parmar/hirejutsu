@@ -4,8 +4,9 @@ from datetime import date, datetime
 
 from rich.text import Text
 
-from ..daily import candidates, pick_today, ranking_settings
+from ..daily import candidates, first_number, pick_today, ranking_settings
 from ..direct import add_companies
+from ..pipeline import fetch_problem
 from ..ranking import rank
 from ..report import print_picks, report_settings, source_label, write_reports
 from ..resume import load_profile
@@ -37,7 +38,12 @@ def run(app, args) -> int:
     profile = load_profile(app.config)
     reports = report_settings(app.config)
     if not args.no_fetch:
-        print_results(app.console, fetch_jobs(app))
+        results = fetch_jobs(app)
+        print_results(app.console, results)
+        if problem := fetch_problem(results):
+            reason = "No sources are enabled." if problem == "no_sources" else "No source could be fetched."
+            app.console.print(f"{reason} Run 'hirejutsu run --no-fetch' to pick from saved jobs.")
+            return 1
     added = pick_today(app.store, app.config, profile, now)
     matches = app.store.picks(now.date())
     if not matches:
@@ -53,7 +59,7 @@ def run(app, args) -> int:
     files = write_reports(matches, app.config, now.date(), todo)
     show_saved(app, files, args.open or reports["open"])
     if added and not args.no_notify:
-        send_picks(app, added, now.date(), files, first=kept + 1, todo=todo)
+        send_picks(app, added, now.date(), files, first=first_number(matches, added), todo=todo)
     return 0
 
 

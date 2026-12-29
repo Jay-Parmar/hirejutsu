@@ -3,6 +3,7 @@
 import json
 import re
 import sqlite3
+from contextlib import contextmanager
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Iterable
@@ -139,6 +140,23 @@ MIGRATIONS = [
         PRIMARY KEY (day, portal, status, reason)
     );
     """,
+    """
+    CREATE INDEX fetches_source_started ON fetches (source, started_at);
+    """,
+    """
+    CREATE TABLE job_details (
+        job_id INTEGER PRIMARY KEY REFERENCES jobs (id) ON DELETE CASCADE,
+        listing_revision TEXT NOT NULL,
+        checked_at TEXT NOT NULL
+    );
+    """,
+    """
+    ALTER TABLE fetches ADD COLUMN outcome TEXT NOT NULL DEFAULT 'ok';
+    -- Older logs shared one column for failures and partial results.
+    UPDATE fetches SET outcome = CASE WHEN found > 0 THEN 'partial' ELSE 'unknown' END WHERE error <> '';
+    CREATE INDEX complete_fetches ON fetches (source, id) WHERE outcome = 'ok';
+    CREATE INDEX usable_fetches ON fetches (started_at) WHERE outcome IN ('ok', 'partial');
+    """,
 ]
 
 
@@ -226,29 +244,67 @@ class Store:
                     self.conn.execute(statement)
                 self.conn.execute(f"PRAGMA user_version = {number}")
 
+    @contextmanager
+    def _write(self):
+        """Join an open transaction or reserve the next write before reading."""
+        if self.conn.in_transaction:
+            yield
+            return
+        with self.conn:
+            self.conn.execute("BEGIN IMMEDIATE")
+            yield
+
+    @contextmanager
+    def refresh(self, source: str, started_at: datetime):
+        """Save one source snapshot only if no newer refresh has finished."""
+        with self._write():
+            newer = self.conn.execute(
+                "SELECT 1 FROM fetches WHERE source = ? AND started_at > ? LIMIT 1", (source, _to_text(started_at))
+            ).fetchone()
+            yield newer is None
+
     def upsert_jobs(self, jobs: Iterable[Job], seen_at: datetime) -> int:
         """Insert new jobs and refresh known ones. Returns how many were new."""
         seen = _to_text(seen_at)
         added = 0
-        with self.conn:
+        with self._write():
             for job in jobs:
                 values = self._job_values(job)
                 cursor = self.conn.execute(
                     f"UPDATE jobs SET {', '.join(f'{name} = ?' for name in values)}, last_seen = ? WHERE key = ?",
                     [*values.values(), seen, job.key],
                 )
-                if cursor.rowcount:
-                    continue
-                self.conn.execute(
-                    f"INSERT INTO jobs (key, {', '.join(values)}, first_seen, last_seen) "
-                    f"VALUES (?, {', '.join('?' for _ in values)}, ?, ?)",
-                    [job.key, *values.values(), seen, seen],
-                )
-                added += 1
+                if not cursor.rowcount:
+                    self.conn.execute(
+                        f"INSERT INTO jobs (key, {', '.join(values)}, first_seen, last_seen) "
+                        f"VALUES (?, {', '.join('?' for _ in values)}, ?, ?)",
+                        [job.key, *values.values(), seen, seen],
+                    )
+                    added += 1
+                if job.detail_revision and job.description:
+                    self.conn.execute(
+                        "INSERT OR REPLACE INTO job_details (job_id, listing_revision, checked_at) "
+                        "SELECT id, ?, ? FROM jobs WHERE key = ?", (job.detail_revision, seen, job.key),
+                    )
         return added
+
+    def recent_details(self, source: str, since: datetime) -> dict[str, tuple[Job, str]]:
+        """Before detail tracking, first seen is the only safe lower bound on freshness."""
+        rows = self.conn.execute(
+            """
+            SELECT jobs.*, listing_revision FROM jobs LEFT JOIN job_details ON job_id = jobs.id
+            WHERE source = ? AND description <> '' AND closed_at IS NULL AND COALESCE(checked_at, first_seen) > ?
+            """,
+            (source, _to_text(since)),
+        )
+        return {row["key"]: (self._row_to_job(row), row["listing_revision"]) for row in rows}
 
     def record_listings(self, source: str, listings: dict[str, set[str]], seen_at: datetime) -> list[Job]:
         """Refresh the jobs a source still lists and close the ones taken down. Returns the jobs closed now."""
+        with self._write():
+            return self._update_listings(source, listings, seen_at)
+
+    def _update_listings(self, source: str, listings: dict[str, set[str]], seen_at: datetime) -> list[Job]:
         # listings has the keys of every job on the boards that loaded, by company name. Jobs of other
         # companies are left alone, as their board may have failed.
         seen = _to_text(seen_at)
@@ -262,15 +318,14 @@ class Store:
         ]
         back = [row for row in rows if row["closed_at"] and row["key"] in listed]
         notes = [(row, "Posting closed") for row in gone] + [(row, "Posting reopened") for row in back]
-        with self.conn:
-            self.conn.executemany(
-                "UPDATE jobs SET last_seen = ?, closed_at = NULL WHERE key = ?", [(seen, key) for key in listed]
-            )
-            self.conn.executemany("UPDATE jobs SET closed_at = ? WHERE id = ?", [(seen, row["id"]) for row in gone])
-            self.conn.executemany(
-                "INSERT INTO events (job_id, at, note) VALUES (?, ?, ?)",
-                [(row["id"], seen, note) for row, note in notes if row["status"] in ACTIVE],
-            )
+        self.conn.executemany(
+            "UPDATE jobs SET last_seen = ?, closed_at = NULL WHERE key = ?", [(seen, key) for key in listed]
+        )
+        self.conn.executemany("UPDATE jobs SET closed_at = ? WHERE id = ?", [(seen, row["id"]) for row in gone])
+        self.conn.executemany(
+            "INSERT INTO events (job_id, at, note) VALUES (?, ?, ?)",
+            [(row["id"], seen, note) for row, note in notes if row["status"] in ACTIVE],
+        )
         return [self.get_job(row["id"]) for row in gone]
 
     @staticmethod
@@ -578,9 +633,24 @@ class Store:
         """The score each picked job had when it was picked, by job id. A job is only ever picked once."""
         return dict(self.conn.execute("SELECT job_id, score FROM picks").fetchall())
 
-    def record_picks(self, day: date, matches: list[Match]) -> None:
-        """Save more jobs picked for a day, numbered after the ones picked earlier that day."""
-        with self.conn:
+    def record_picks(self, day: date, matches: list[Match], *, alert_at: datetime | None = None) -> list[Match]:
+        """Append just the picks that another run hasn't saved while we ranked."""
+        if not matches:
+            return []
+        with self._write():
+            existing = self.picks(day)
+            seen = {match.job.id for match in existing}
+            postings = {match.job.posting_key for match in existing}
+            if alert_at:
+                seen.update(self.alerted_job_ids())
+            added = []
+            for match in matches:
+                key = match.job.posting_key
+                if match.job.id in seen or key in postings:
+                    continue
+                seen.add(match.job.id)
+                postings.add(key)
+                added.append(match)
             last = self.conn.execute(
                 "SELECT COALESCE(MAX(rank), 0) FROM picks WHERE day = ?", (day.isoformat(),)
             ).fetchone()[0]
@@ -588,9 +658,12 @@ class Store:
                 "INSERT INTO picks (day, job_id, rank, score, reasons) VALUES (?, ?, ?, ?, ?)",
                 [
                     (day.isoformat(), match.job.id, rank, match.score, json.dumps(match.reasons))
-                    for rank, match in enumerate(matches, start=last + 1)
+                    for rank, match in enumerate(added, start=last + 1)
                 ],
             )
+            if alert_at:
+                self.record_alerts([match.job.id for match in added], alert_at)
+        return added
 
     def picks(self, day: date) -> list[Match]:
         rows = self.conn.execute(
@@ -611,7 +684,7 @@ class Store:
 
     def record_alerts(self, job_ids: Iterable[int], at: datetime) -> None:
         """Remember the jobs that hirejutsu watch alerted on."""
-        with self.conn:
+        with self._write():
             self.conn.executemany(
                 "INSERT INTO alerts (job_id, at) VALUES (?, ?)", [(job_id, _to_text(at)) for job_id in job_ids]
             )
@@ -619,12 +692,42 @@ class Store:
     def pick_count(self) -> int:
         return self.conn.execute("SELECT COUNT(*) FROM picks").fetchone()[0]
 
-    def log_fetch(self, source: str, started_at: datetime, seconds: float, found: int, added: int, error: str = "") -> None:
-        with self.conn:
+    def log_fetch(self, source: str, started_at: datetime, seconds: float, found: int, added: int,
+                  error: str = "", warning: str = "") -> None:
+        outcome = "failed" if error else "partial" if warning else "ok"
+        with self._write():
             self.conn.execute(
-                "INSERT INTO fetches (source, started_at, seconds, found, added, error) VALUES (?, ?, ?, ?, ?, ?)",
-                (source, _to_text(started_at), seconds, found, added, error),
+                "INSERT INTO fetches (source, started_at, seconds, found, added, error, outcome) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (source, _to_text(started_at), seconds, found, added, error or warning, outcome),
             )
+
+    def last_refresh(self) -> datetime | None:
+        row = self.conn.execute("SELECT MAX(started_at) FROM fetches WHERE outcome IN ('ok', 'partial')").fetchone()
+        return _to_datetime(row[0])
+
+    def failed_sources(self) -> list[str]:
+        return [row["source"] for row in self.last_fetches() if row["outcome"] == "failed"]
+
+    def source_health(self) -> list[sqlite3.Row]:
+        """Compare the latest run with the previous complete fetch of the same source."""
+        return self.conn.execute(
+            """
+            SELECT current.source, current.started_at, current.outcome, current.found,
+                   previous.started_at AS previous_at, previous.found AS previous_found, details.oldest
+            FROM fetches AS current
+            LEFT JOIN fetches AS previous ON previous.id = (
+                SELECT MAX(id) FROM fetches
+                WHERE source = current.source AND outcome = 'ok' AND id < current.id
+            )
+            LEFT JOIN (
+                SELECT source, MIN(checked_at) AS oldest FROM job_details JOIN jobs ON jobs.id = job_id
+                WHERE closed_at IS NULL AND description <> '' GROUP BY source
+            ) AS details ON details.source = current.source
+            WHERE current.id IN (SELECT MAX(id) FROM fetches GROUP BY source)
+            ORDER BY current.source
+            """
+        ).fetchall()
 
     def last_fetches(self) -> list[sqlite3.Row]:
         """Latest fetch of every source."""

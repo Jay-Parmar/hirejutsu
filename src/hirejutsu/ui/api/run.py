@@ -11,13 +11,13 @@ from ...commands.fetch import FETCH_DEFAULTS, days_ago
 from ...commands.followups import today_part
 from ...commands.report import todays_part
 from ...config import Config
-from ...daily import pick_today
+from ...daily import first_number, pick_today
 from ...direct import add_companies
 from ...errors import HirejutsuError
 from ...followups import count
 from ...models import Job
 from ...notify import SENDERS, alert_message, channel_settings, picks_message, send_all
-from ...pipeline import FetchResult, fetch_all
+from ...pipeline import FetchResult, fetch_all, fetch_problem
 from ...report import report_settings, save_reports, source_label, write_reports
 from ...resume import load_profile
 from ...sources import load_sources
@@ -59,7 +59,15 @@ def run(app: App, task: Task, fetching: bool, notify: bool) -> dict:
     profile = load_profile(app.config)
     # Like run, a mistake in the report formats stops it before anything is fetched.
     report_settings(app.config)
-    found = fetched(app, fetch(app, task, load_sources(app.config, app.client))) if fetching else {}
+    found = {}
+    if fetching:
+        results = fetch(app, task, load_sources(app.config, app.client))
+        found = fetched(app, results)
+        problem = fetch_problem(results)
+        if problem == "no_sources":
+            return outcome("No matching jobs today. Add sources or skills and try again.", **found)
+        if problem:
+            raise HirejutsuError("No source could be fetched. Check Health or pick again without fetching.")
     task.say("Picking today's best")
     added = pick_today(app.store, app.config, profile, now)
     matches = app.store.picks(now.date())
@@ -72,10 +80,11 @@ def run(app: App, task: Task, fetching: bool, notify: bool) -> dict:
     task.say("Writing the reports")
     files = write_reports(matches, app.config, now.date(), todo)
     sent = []
+    first = first_number(matches, added) if added else 1
     if added and notify and channels_on(app.config):
         task.say("Sending the new picks")
-        sent = send_all(app.config, app.client, picks_message(added, now.date(), files, kept + 1, todo))
-    picks = [pick(number, match, now.date()) for number, match in enumerate(matches[kept:], start=kept + 1)]
+        sent = send_all(app.config, app.client, picks_message(added, now.date(), files, first, todo))
+    picks = [pick(number, match, now.date()) for number, match in enumerate(added, start=first)]
     return outcome(picked(kept, len(added)), picks=picks, companies=companies, files=[str(path) for path in files],
                    sent=sent_to(sent), **found)
 
@@ -108,15 +117,15 @@ def watch(app: App, task: Task, notify: bool) -> dict:
         new = sum(result.added for result in results)
         return outcome(f"No new matches in {count(new, 'new job')}." if new else "No new jobs.", **seen)
     day = app.store.picks(now.date())
-    first = len(day) - len(matches) + 1
+    first = first_number(day, matches)
     task.say("Writing the reports")
     files = save_reports(day, app.config, now.date(), formats, todays_part(app, now.date()))
     sent = []
     if notify and channels_on(app.config):
         task.say("Sending the new matches")
         sent = send_all(app.config, app.client, alert_message(matches, now))
-    numbers = f"#{first}" if first == len(day) else f"#{first} to #{len(day)}"
-    picks = [pick(number, match, now.date()) for number, match in enumerate(day[first - 1:], start=first)]
+    numbers = f"#{first}" if len(matches) == 1 else f"#{first} to #{first + len(matches) - 1}"
+    picks = [pick(number, match, now.date()) for number, match in enumerate(matches, start=first)]
     return outcome(f"Added to today's picks as {numbers}.", picks=picks, files=[str(path) for path in files],
                    sent=sent_to(sent), **seen)
 

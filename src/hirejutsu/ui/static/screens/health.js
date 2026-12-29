@@ -1,6 +1,8 @@
 // Health: the checks hirejutsu doctor makes and what to fix, and a test message to your notify channels.
 import { get, post } from "../api.js";
-import { badge, button, card, fill, h, head } from "../parts.js";
+import { badge, button, card, fill, h, head, table } from "../parts.js";
+import { follow, running, start } from "../tasks.js";
+import { progress } from "./run.js";
 
 // The screen that fixes what a check found, by the part it checks.
 const FIXES = {
@@ -18,19 +20,58 @@ const FIXES = {
 export async function show(root) {
   const counts = h("span", {});
   const list = h("ul", { class: "health" });
-  const again = button("Check again", () => check(again, counts, list));
-  showChecks(await get("/api/health"), counts, list);
-  fill(root, head("Health", counts), h("div", { class: "toolbar" }, again), list, message());
+  const sources = h("div", {});
+  const activity = h("div", { "aria-live": "polite" });
+  const again = button("Check again", check);
+  const retry = button("Retry failed sources", () => start("/api/health/retry"));
+  let request = 0;
+
+  async function check() {
+    const id = ++request;
+    again.disabled = true;
+    try {
+      const data = await get("/api/health");
+      if (id !== request) return;
+      showChecks(data, counts, list);
+      fill(sources, data.sources.length ? sourceHistory(data.sources, retry) : null);
+    } finally {
+      if (id === request) again.disabled = false;
+    }
+  }
+
+  await check();
+  fill(root, head("Health", counts), h("div", { class: "toolbar" }, again), activity, sources, list, message());
+  return follow((task, ended) => {
+    retry.disabled = running();
+    if (task?.name === "Retry failed sources") fill(activity, progress(task));
+    else fill(activity);
+    if (ended) check();
+  });
 }
 
-// Make the checks again, as after you fixed something.
-async function check(again, counts, list) {
-  again.disabled = true;
-  try {
-    showChecks(await get("/api/health"), counts, list);
-  } finally {
-    again.disabled = false;
-  }
+function sourceHistory(rows, retry) {
+  const columns = [
+    ["Source", (row) => row.source],
+    ["Latest", (row) => sourceBadge(row.status)],
+    ["Last complete", (row) => row.last_complete || "Never", "short"],
+    ["Found", (row) => row.found ?? "-", "number"],
+    ["Change", (row) => row.change === null ? "-" : row.change > 0 ? `+${row.change}` : row.change, "number"],
+    ["Oldest detail", (row) => age(row.oldest_hours), "short"],
+  ];
+  const about = "Change compares complete refreshes. Retry fetches failed sources only and sends no notifications.";
+  return card("Source history", h("p", { class: "about" }, about), table(columns, rows),
+    rows.some((row) => row.status === "failed") && h("div", { class: "actions" }, retry));
+}
+
+function age(hours) {
+  if (hours === null) return "-";
+  if (hours === 0) return "<1 hr";
+  return hours < 24 ? `${hours} hr` : `${Math.floor(hours / 24)} d`;
+}
+
+function sourceBadge(status) {
+  const tone = { failed: "fail", partial: "warn", unknown: "warn", ok: "ok" };
+  return h("span", { class: `badge ${tone[status] || ""}` }, status);
 }
 
 // Each check with its status and what it found, and a link to the screen that fixes what it found.

@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -74,3 +74,39 @@ def test_fetch_all_drops_duplicates_and_incomplete_jobs(store):
     results = fetch_all([StaticSource("a", jobs)], store, now=NOW)
     assert results[0].found == 1
     assert [stored.title for stored in store.find_jobs()] == ["Newer"]
+
+
+def test_slow_fetch_cannot_overwrite_newer_results_or_close_a_saved_job(store, tmp_path):
+    newer = NOW + timedelta(minutes=2)
+    source = StaticSource("a", [job("a", "1", title="Updated"), job("a", "2")])
+    fetch_all([source], store, now=newer)
+    store.set_status(2, "saved", at=newer)
+    older = StaticSource("a", [job("a", "1"), job("a", "3")])
+    older.listings = {"Acme": {"a:1", "a:3"}}
+    with Store(tmp_path / "test.db") as other:
+        result, separate = fetch_all([older, StaticSource("b", [job("b", "4")])], other, now=NOW)
+    assert "newer" in result.error
+    assert (result.added, result.closed, separate.added) == (0, [], 1)
+    assert store.get_job(1).title == "Updated"
+    assert store.get_job(1).last_seen == newer
+    assert store.get_job(2).closed_at is None
+    assert len(store.history(2)) == 1
+    assert store.last_fetches()[0]["started_at"] == newer.isoformat()
+
+
+def test_fetch_log_failure_rolls_back_jobs_closures_and_history(store, monkeypatch):
+    store.upsert_jobs([job("a", "1")], NOW)
+    store.set_status(1, "saved", at=NOW)
+    source = StaticSource("a", [job("a", "2")])
+    source.listings = {"Acme": {"a:2"}}
+
+    def no_space(*args):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(store, "log_fetch", no_space)
+    with pytest.raises(OSError, match="disk full"):
+        fetch_all([source], store, now=NOW + timedelta(minutes=5))
+    assert store.get_job(2) is None
+    assert store.get_job(1).closed_at is None
+    assert len(store.history(1)) == 1
+    assert store.last_fetches() == []

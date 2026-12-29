@@ -100,6 +100,17 @@ class Broken(Source):
         raise RuntimeError("the board is down")
 
 
+def test_run_stops_on_total_failure_and_allows_a_manual_offline_run(client, home, posts, monkeypatch):
+    with Store(home / "hirejutsu.db") as store:
+        store.upsert_jobs([Job("demo", "42", "Python Engineer", "Acme", "https://x/42", description="python")],
+                          datetime.now(timezone.utc))
+    monkeypatch.setattr(sources, "SOURCES", {"broken": Broken})
+    client.post("/api/run")
+    assert "No source could be fetched" in finish(client)["error"]
+    assert posts == []
+    assert len(run(client, {"fetch": False})["picks"]) == 1
+
+
 def test_a_run_says_each_source_as_it_is_fetched(client, monkeypatch):
     monkeypatch.setattr(sources, "SOURCES", {"demo": Demo, "broken": Broken})
     client.post("/api/run")

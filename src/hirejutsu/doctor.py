@@ -90,10 +90,15 @@ def check_last_fetch(app) -> tuple[str, str, str]:
     rows = app.store.last_fetches()
     if not rows:
         return WARN, "last fetch", "never, run 'hirejutsu run'"
-    failed = [row["source"] for row in rows if row["error"]]
+    failed = [row["source"] for row in rows if row["outcome"] == "failed"]
+    partial = [row["source"] for row in rows if row["outcome"] == "partial"]
+    unknown = [row["source"] for row in rows if row["outcome"] == "unknown"]
     when = max(row["started_at"] for row in rows)[:16].replace("T", " ")
-    if failed:
-        return WARN, "last fetch", f"{when} UTC, failed: {', '.join(failed)}. See 'hirejutsu sources'"
+    notes = [f"{label}: {', '.join(names)}" for label, names in (
+        ("failed", failed), ("partial", partial), ("check", unknown),
+    ) if names]
+    if notes:
+        return WARN, "last fetch", f"{when} UTC, {', '.join(notes)}. See 'hirejutsu sources'"
     return OK, "last fetch", f"{when} UTC"
 
 

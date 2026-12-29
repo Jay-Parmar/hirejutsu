@@ -149,8 +149,9 @@ So far it has these screens:
 - **Your details**: `applicant.yaml`, for forms and emails: your name, email, phone, address,
   links, answers to common questions, jobs and schools. New details can start from your resume.
 - **Health**: the checks `doctor` makes and what to fix, with a link to the screen that fixes it
-  where there is one. Check again once you fixed something, or send a test message to your notify
-  channels.
+  where there is one. Source history shows the latest result, last complete refresh, change in
+  job count and age of the oldest open job detail. Retry failed sources without sending any
+  notifications, check again after a fix or send a test message to your notify channels.
 - **Setup**: opens instead of Today while the data folder has no config or your resume can't be
   read. Choose your resume, which is copied into the data folder, say what you are looking for and
   check your details for forms and emails. It ends with how to get your first picks.
@@ -550,10 +551,13 @@ If a site clears the file picker after upload, check the attachment in the brows
 hirejutsu sources          # list sources, whether they are on, and their last fetch
 hirejutsu fetch            # download jobs from every enabled source
 hirejutsu fetch -s lever   # just one source
+hirejutsu fetch --retry-failed  # retry enabled sources whose last fetch failed
 ```
 
 Jobs are saved in `hirejutsu.db` inside the data folder, so each fetch only adds what is new.
-A source that fails is reported and skipped, the others still run.
+A source that fails is reported and skipped, the others still run. When every source fails,
+the daily run stops before picking or sending anything. Use `hirejutsu run --no-fetch` to
+pick from saved jobs. A successful fetch with no jobs counts as a working source.
 
 hirejutsu goes easy on the sites it reads, as a site that gets many quick requests can block you:
 
@@ -603,8 +607,9 @@ To keep the daily fetch to a few minutes, these sources keep only jobs posted wi
 `search.max_age_days` and, when you have keywords or target titles, jobs whose title shares a
 word with them ("Backend Engineer" also keeps "Engineering Manager"). Set `title_filter: false`
 for a source to keep every job. Greenhouse, SmartRecruiters, Workday, BambooHR and Oracle need one
-more request per job for its description. They read up to `max_details` (300) new jobs per fetch,
-newest first, and the rest on the next fetch. Workday takes the longest, as it lists 20 jobs a
+more request per job for its description. They recheck changed listings immediately and unchanged
+ones after `detail_hours` (24). The `max_details` limit (300) applies to each fetch, newest first.
+Any remaining jobs wait for the next fetch. Workday takes the longest, as it lists 20 jobs a
 request; a lower `max_pages` for `workday` makes it quicker. Oracle lists 200 jobs a page, newest
 first, and up to `max_pages` (5) pages are read per company.
 

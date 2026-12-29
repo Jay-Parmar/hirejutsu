@@ -41,6 +41,23 @@ def test_run_picks_jobs_and_saves_report(home, tmp_path, capsys):
     assert len(list((tmp_path / "reports").glob("*.md"))) == 1
 
 
+def test_failed_refresh_does_not_announce_saved_jobs(home, tmp_path, monkeypatch, capsys):
+    def offline(self):
+        raise RuntimeError("offline")
+
+    sent = []
+    monkeypatch.setattr("hirejutsu.commands.daily.send_picks", lambda *a, **kw: sent.append(a))
+    assert main(["--home", home, "fetch"]) == 0
+    monkeypatch.setattr(Demo, "fetch", offline)
+    assert main(["--home", home, "run"]) == 1
+    assert "No source could be fetched" in capsys.readouterr().out
+    with Store(tmp_path / "hirejutsu.db") as store:
+        assert store.pick_count() == 0
+    assert sent == []
+    assert main(["--home", home, "run", "--no-fetch"]) == 0
+    assert len(sent) == 1
+
+
 @pytest.fixture
 def opened(monkeypatch):
     urls = []

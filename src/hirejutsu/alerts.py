@@ -51,9 +51,7 @@ def pick_alerts(store: Store, config: Config, profile: Profile, now: datetime, s
     ]
     matches = pick_more(fresh, store.picks(now.date()), alerts["max_per_run"], settings["per_company"])
     matches = fit.add_best_resume(matches, profile, config)
-    store.record_picks(now.date(), matches)
-    store.record_alerts([match.job.id for match in matches], now)
-    return matches
+    return store.record_picks(now.date(), matches, alert_at=now)
 
 
 def score_needed(ranked: list[Match], settings: dict, alerts: dict) -> float:
