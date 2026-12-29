@@ -32,7 +32,8 @@ export async function show(root, { query }) {
 }
 
 async function showAutomation(root) {
-  const { days, tasks, portals } = await get("/api/automation");
+  const { days, tasks, portals, coverage } = await get("/api/automation");
+  const manual = Object.entries(coverage.manual_hosts || {});
   const count = (key) => tasks.reduce((total, row) => total + row[key], 0);
   const ready = portals.reduce((total, row) => total + row.ready, 0);
   const runs = portals.reduce((total, row) => total + row.runs, 0);
@@ -40,17 +41,23 @@ async function showAutomation(root) {
     card("Form handoffs",
       h("p", { class: "total" }, `${ready} of ${runs}`, h("span", {}, " ready for review")),
       portals.length > 0 && table([
-        ["Portal", (row) => row.portal],
+        ["Portal", (row) => row.portal, "short"],
         ["Ready", (row) => row.ready, "number"],
         ["Needs attention", (row) => row.runs - row.ready, "number"],
         ["Average wait", (row) => `${row.seconds}s`, "number"],
         ["Top issue", (row) => row.issue.replaceAll("_", " ") || "None"],
       ], portals),
       h("p", { class: "more" }, "Counts each fill attempt up to handoff. Review time and submissions are separate.")),
+    card("Recent picks",
+      h("p", {}, `${coverage.supported} supported by a verified playbook, ${coverage.manual} with other destinations.`),
+      manual.length > 0 && table([
+        ["Manual destination", ([host]) => host],
+        ["Picks", ([, jobs]) => jobs, "number"],
+      ], manual)),
     card("Model usage",
       h("p", { class: "total" }, count("calls"), h("span", {}, " requests")),
       tasks.length > 0 && table([
-        ["Task", (row) => row.task],
+        ["Task", (row) => row.task, "short"],
         ["Calls", (row) => row.calls, "number"],
         ["Failed", (row) => row.failed, "number"],
         ["Reused results", (row) => row.reused, "number"],

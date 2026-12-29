@@ -38,8 +38,12 @@ def public_host(url: str) -> str | None:
 def coverage(app: App, args) -> dict:
     if args.days > 365:
         raise AgentError("invalid_days")
+    return recent(app, args.days)
+
+
+def recent(app: App, days: int) -> dict:
     today = date.today()
-    since = today - timedelta(days=args.days - 1)
+    since = today - timedelta(days=days - 1)
     rows = app.store.conn.execute(
         """
         SELECT jobs.id, source, external_id, title, company, url, plan, result
@@ -75,7 +79,7 @@ def coverage(app: App, args) -> dict:
             hosts[host] += 1
 
     manual = total - portals.total()
-    result = {"days": args.days, "picks": total, "supported": portals.total(), "manual": manual}
+    result = {"days": days, "picks": total, "supported": portals.total(), "manual": manual}
     if portals:
         result["portals"] = dict(sorted(portals.items()))
     if outcomes:
