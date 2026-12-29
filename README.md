@@ -76,21 +76,20 @@ It opens in a window of its own, without tabs or an address bar: Microsoft Edge 
 with a browser profile of its own, kept in the `app-browser` folder of the data folder, so it never
 touches the profile you browse with. Without Edge or Chrome it opens in your default browser.
 
-Its screens are on the left, in three groups: the day's work, finding jobs, and you and the app.
-Beside Today is how many of its picks you still have to go through, and at the foot is what the app
-is doing. Press Ctrl+K anywhere to go to a screen by typing part of its name, or to search the jobs.
+The sidebar groups screens under Workspace, Discovery and Preferences. The number beside Today
+shows how many picks still need review. Click **Jump to** or press Ctrl+K to find a screen or job.
 The app follows your system's light or dark theme.
 
 So far it has these screens:
 
-- **Today**: the day's picks with their score and reasons, under a short list of what to do today.
-  Open a pick on its site in your own browser, then mark it applied, skip it, with a reason if you
-  like, or keep it for later. The keys do the same: `j` and `k` move between the picks, `a`, `s`
-  and `l` mark the selected one, `o` opens it and Enter shows it in full.
-- **Applications**: prepare today's picks and see which documents go with each job. Fill supported
-  Lever and hosted Greenhouse forms, review the questions left for you, and mark the job applied
-  after you submit it.
-  The screen also shows jobs prepared from the `applications` command.
+- **Today** shows ranked picks, daily progress and follow-ups. Use **New only** to hide reviewed
+  jobs. Press `j` and `k` to move between picks, `o` to open the posting or Enter to see details.
+  Press `a` to mark a job applied, `s` to skip it or `l` to save it for later.
+- **Applications** shows today's open picks and earlier jobs prepared with `applications`.
+  Filter by stage or press `/` to search by title, company or portal. Check the documents, then
+  fill a hosted Lever, Greenhouse or Ashby form. **Copy questions** copies the job ID, title,
+  company and remaining questions as JSON for a separate drafting step. Review and submit the
+  form in the browser before marking it applied.
 - **Job**: one job in full, with its details and description, how it scored and which filters it
   passed, which of its skills your resume shows and which it doesn't, and its history and notes.
   Set its status or add a note here. **Tailor resume** writes a resume and cover note for it, as
@@ -471,7 +470,7 @@ hj applications status 42
   resume. This step stays local. Run `hj tailor 42` first to generate a resume and cover note from
   your bullet bank. Repeating preparation with the same inputs preserves the previous result.
 - **Fill** checks that the posting, profile, and documents still match the plan, then opens the
-  Lever or hosted Greenhouse form in the application browser. It fills recognized empty fields and
+  hosted Lever, Greenhouse or Ashby form in the application browser. It fills recognized empty fields and
   prints the result while the window stays open. Use `prepare` again if the plan changed. Only one
   runner fills at a time.
 - **Status** gives counts and up to ten IDs ready to fill or needing attention. For one job, it
@@ -1146,7 +1145,7 @@ ai:
 | `init`, `config --edit`, `doctor` | create the data folder, edit the config, check the setup |
 | `resume`, `applicant` | show what was read from your resume, and your details for forms and emails |
 | `fill <link>`, `workday <link>` | fill a Greenhouse, Lever, Ashby or Workday application in a browser window, for you to check and submit |
-| `applications prepare`, `applications fill`, `applications status` | prepare and fill Lever and hosted Greenhouse jobs with JSON results |
+| `applications prepare`, `applications fill`, `applications status` | prepare and fill hosted Lever, Greenhouse and Ashby jobs with JSON results |
 | `tailor <id>`, `tailor --init` | write a resume and cover note for one job from your own bullets |
 | `sources`, `fetch`, `companies` | list sources, download jobs, manage company career pages |
 | `run`, `today`, `top` | pick today's jobs, show them again, rank without recording |

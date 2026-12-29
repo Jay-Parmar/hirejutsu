@@ -14,7 +14,7 @@ ATTENTION_LIMIT = 10
 
 
 def register(sub) -> None:
-    parser = sub.add_parser("applications", help="prepare and fill Lever or hosted Greenhouse forms, with JSON results")
+    parser = sub.add_parser("applications", help="prepare and fill Lever, Greenhouse and Ashby forms with JSON results")
     commands = parser.add_subparsers(dest="operation", required=True)
     prepare = commands.add_parser("prepare", help="prepare the documents for a saved job")
     selection = prepare.add_mutually_exclusive_group(required=True)

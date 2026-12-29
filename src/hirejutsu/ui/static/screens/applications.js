@@ -7,7 +7,7 @@ import { follow, start } from "../tasks.js";
 import { progress } from "./run.js";
 
 const PATH = "/api/applications";
-const PORTALS = { lever: "Lever", greenhouse: "Greenhouse" };
+const PORTALS = { lever: "Lever", greenhouse: "Greenhouse", ashby: "Ashby" };
 const STATES = {
   unsupported: "Unsupported",
   unprepared: "Not prepared",

@@ -183,3 +183,33 @@ def test_hosted_greenhouse_uses_the_same_plan_and_review_flow(home, capsys, monk
     assert run(home, capsys, "prepare", "4")[1]["portal"] == "greenhouse"
     assert run(home, capsys, "fill", "4")[1]["status"] == "ready_for_review"
     assert run(home, capsys, "status", "4")[1]["status"] == "ready_for_review"
+
+
+def test_ashby_prepares_a_full_name_and_returns_only_the_unanswered_fields(home, capsys, monkeypatch):
+    (home / "applicant.yaml").write_text("first_name: Asha\nemail: asha@example.com\n", encoding="utf-8")
+    posting = "14e40315-7f38-4723-b87b-54b104ccb147"
+    url = f"https://jobs.ashbyhq.com/acme/{posting}"
+    with Store(home / "hirejutsu.db") as store:
+        store.upsert_jobs([
+            Job("ashby", posting, "Accountant", "Acme", url + "?source=board"),
+            Job("greenhouse", "456", "Accountant", "Other", "https://boards.greenhouse.io/other/jobs/456"),
+        ], datetime.now(timezone.utc))
+
+    questions = [{"id": "reason", "kind": "textarea", "label": "Why Acme?"}]
+
+    def fill(settings, destination, details, resume, letter, handoff):
+        assert destination == url + "/application"
+        assert details.name == "Asha"
+        assert resume.name == "resume.pdf"
+        handoff({"status": "needs_input", "reason": "required_fields", "filled": 3, "questions": questions})
+
+    monkeypatch.setattr(applications.ashby_application, "run", fill)
+    assert run(home, capsys, "prepare", "4")[1]["portal"] == "ashby"
+    assert run(home, capsys, "prepare", "5")[1]["reason"] == "applicant_needs_name_and_email"
+    code, result = run(home, capsys, "fill", "4")
+    assert code == 0
+    assert result == {"job_id": 4, "status": "needs_input", "reason": "required_fields",
+                      "filled": 3, "questions": questions}
+    assert run(home, capsys, "status", "4")[1]["questions"] == questions
+    with Store(home / "hirejutsu.db") as store:
+        assert store.get_job(4).status == "new"

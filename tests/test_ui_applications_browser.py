@@ -2,11 +2,11 @@
 
 import json
 import re
-from datetime import date
+from datetime import date, datetime, timezone
 from threading import Event
 
 from hirejutsu import lever_application
-from hirejutsu.models import Match
+from hirejutsu.models import Job, Match
 from hirejutsu.store import Store
 from test_applications_command import home
 from test_ui_browser import browser, client, expect, page, problems
@@ -106,3 +106,18 @@ def test_inbox_search_and_stage_follow_the_queue_and_survive_back(page, home):
     page.get_by_role("button", name="Clear filters").click()
     expect(cards).to_have_count(3)
     expect(search).to_have_value("")
+
+
+def test_only_hosted_ashby_postings_with_a_job_id_can_be_prepared(page, home):
+    posting = "14e40315-7f38-4723-b87b-54b104ccb147"
+    job = Job("ashby", posting, "Security Engineer", "Acme", f"https://jobs.ashbyhq.com/acme/{posting}")
+    with Store(home / "hirejutsu.db") as store:
+        store.upsert_jobs([job], datetime.now(timezone.utc))
+        store.record_picks(date.today(), [Match(store.get_job(number), 0.8) for number in (3, 4)])
+    page.get_by_role("link", name="Applications", exact=True).click()
+    page.get_by_role("searchbox", name="Search applications").fill("ashby")
+    cards = page.locator(".applications .card")
+    expect(cards).to_have_count(1)
+    expect(cards).to_contain_text("Security Engineer")
+    cards.get_by_role("button", name="Prepare", exact=True).click()
+    expect(cards.get_by_role("button", name="Fill application")).to_be_enabled()
