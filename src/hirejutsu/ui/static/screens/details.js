@@ -1,45 +1,31 @@
 // Your details: applicant.yaml, which application forms and the emails hirejutsu drafts use.
 import { get, post } from "../api.js";
-import { button, card, changes, empty, field, fill, h, head, mistakes, toast } from "../parts.js";
+import { button, card, changes, editForm, empty, field, fill, h, head, toast } from "../parts.js";
 
-export async function show(root) {
-  // The boxes that show, to tell whether you changed any.
-  let shown = null;
-  // Shows your details as applicant.yaml has them now: at first, after each save, and when you come back to the
-  // window with nothing changed here, as you may have changed applicant.yaml in your editor.
-  const load = async () => {
-    let data;
-    try {
-      data = await get("/api/details", { quiet: true });
-    } catch (error) {
-      // An applicant.yaml hirejutsu can't use is mended in an editor.
-      shown = null;
+export function show(root, { protect }) {
+  return editForm({
+    protect,
+    read: () => get("/api/details", { quiet: true }),
+    save: (body) => post("/api/details", body),
+    invalid: "Nothing was saved. Fix the details marked below.",
+    failed(error) {
       fill(root, head("Your details"), empty("Your details did not load", error.message, h("p", {}, openButton())));
-      return;
-    }
-    const groups = h("div", {}, data.groups.map(group));
-    const lists = data.lists.map(list);
-    const form = h(
-      "form",
-      { novalidate: true },
-      data.new && start(data.found, groups),
-      groups,
-      lists.map(({ element }) => element),
-      bar(openButton()),
-    );
-    form.addEventListener("submit", (event) => {
-      event.preventDefault();
-      save(form, groups, lists, load);
-    });
-    shown = { groups, lists };
-    fill(root, head("Your details", data.file), form);
-  };
-  await load();
-  const refresh = () => {
-    if (!shown || !unsaved(shown.groups, shown.lists)) load();
-  };
-  window.addEventListener("focus", refresh);
-  return () => window.removeEventListener("focus", refresh);
+    },
+    render(data) {
+      const groups = h("div", {}, data.groups.map(group));
+      const lists = data.lists.map(list);
+      const form = h(
+        "form",
+        { novalidate: true },
+        data.new && start(data.found, groups),
+        groups,
+        lists.map(({ element }) => element),
+        bar(openButton()),
+      );
+      fill(root, head("Your details", data.file), form);
+      return { form, pending: () => unsaved(groups, lists) };
+    },
+  });
 }
 
 // A card for a group of details.
@@ -106,28 +92,12 @@ function openButton() {
   });
 }
 
-// True when you changed a detail, a job or a school since they were shown.
+// Send only changed details and lists.
 function unsaved(groups, lists) {
-  return Object.keys(changes(groups)).length > 0 || lists.some(({ read, before }) => JSON.stringify(read()) !== before);
-}
-
-// Save the details you changed, and the jobs or schools when you changed any. What is wrong shows next to each box,
-// and then nothing is saved.
-async function save(form, groups, lists, load) {
-  if (!unsaved(groups, lists)) {
-    toast("Nothing to save");
-    return;
-  }
   const body = { values: changes(groups) };
   for (const { key, read, before } of lists) {
     const entries = read();
     if (JSON.stringify(entries) !== before) body[key] = entries;
   }
-  const answer = await post("/api/details", body);
-  if (mistakes(form, answer.errors || {})) {
-    toast("Nothing was saved. Fix the details marked below.", { error: true });
-    return;
-  }
-  await load();
-  toast("Saved");
+  return Object.keys(body.values).length || Object.keys(body).length > 1 ? body : null;
 }

@@ -205,6 +205,31 @@ def test_a_job_you_removed_stays_removed_when_you_come_back(page):
     expect(jobs.locator(".entry")).to_have_count(0)
 
 
+def test_removed_jobs_are_protected_when_navigating_with_the_palette(page, home):
+    jobs = card(page, "Jobs")
+    jobs.get_by_role("button", name="Remove").click()
+    page.keyboard.press("Control+k")
+    page.get_by_role("textbox", name="Go to").fill("settings")
+    page.keyboard.press("Enter")
+    page.get_by_role("dialog", name="Discard unsaved changes?").get_by_role("button", name="Cancel").click()
+    page.wait_for_url("**/#/details")
+    expect(jobs.locator(".entry")).to_have_count(0)
+    page.get_by_role("button", name="Save").click()
+    expect(page.locator(".toast span")).to_have_text("Saved")
+    page.get_by_role("link", name="Settings").click()
+    expect(page.locator("h1")).to_have_text("Settings")
+    assert not yaml.safe_load(saved(home)).get("work")
+
+
+def test_reversing_a_list_edit_does_not_show_a_dialog(page):
+    schools = card(page, "Schools")
+    schools.get_by_role("button", name="Add a school").click()
+    schools.locator(".entry").last.get_by_role("button", name="Remove").click()
+    page.get_by_role("link", name="Settings").click()
+    expect(page.locator("h1")).to_have_text("Settings")
+    expect(page.get_by_role("dialog")).to_have_count(0)
+
+
 def test_details_hirejutsu_can_not_use_can_be_opened_to_mend_them(page, home, monkeypatch, problems):
     opened = queue.Queue()
     monkeypatch.setattr(details, "edit_file", opened.put)

@@ -1,6 +1,6 @@
 // Settings: the settings people change most, saved in config.yaml without losing anything else in it.
 import { get, post } from "../api.js";
-import { button, card, changes, empty, field, fill, h, head, mistakes, toast } from "../parts.js";
+import { button, card, changes, editForm, empty, field, fill, h, head, toast } from "../parts.js";
 
 // What the box of a secret's variable says under it. The app only knows whether the secret is set.
 const SECRETS = {
@@ -9,33 +9,25 @@ const SECRETS = {
   config: "Written in config.yaml. Keep it in this variable instead.",
 };
 
-export async function show(root) {
-  let form = null;
-  // Shows the settings as config.yaml has them now: at first, after each save, and when you come back to the
-  // window with nothing changed here, as you may have changed config.yaml in your editor.
-  const load = async () => {
-    let data;
-    try {
-      data = await get("/api/settings", { quiet: true });
-    } catch (error) {
-      // A config.yaml that can't be read is mended in an editor.
-      form = null;
+export function show(root, { protect }) {
+  return editForm({
+    protect,
+    read: () => get("/api/settings", { quiet: true }),
+    save: (body) => post("/api/settings", body),
+    invalid: "Nothing was saved. Fix the settings marked below.",
+    failed(error) {
       fill(root, head("Settings"), empty("The settings did not load", error.message, h("p", {}, openButton())));
-      return;
-    }
-    form = h("form", { novalidate: true }, data.groups.map(group), bar(openButton()));
-    form.addEventListener("submit", (event) => {
-      event.preventDefault();
-      save(form, load);
-    });
-    fill(root, head("Settings", data.file), form);
-  };
-  await load();
-  const refresh = () => {
-    if (!form || !Object.keys(changes(form)).length) load();
-  };
-  window.addEventListener("focus", refresh);
-  return () => window.removeEventListener("focus", refresh);
+    },
+    render(data) {
+      const form = h("form", { novalidate: true }, data.groups.map(group), bar(openButton()));
+      fill(root, head("Settings", data.file), form);
+      const pending = () => {
+        const values = changes(form);
+        return Object.keys(values).length ? { values } : null;
+      };
+      return { form, pending };
+    },
+  });
 }
 
 // A card for a group of settings, with a heading over the settings of each part, like Email in Notifications.
@@ -72,20 +64,4 @@ function openButton() {
     await post("/api/settings/open");
     toast("Opened config.yaml in your editor");
   });
-}
-
-// Save the settings you changed. What is wrong shows next to each setting, and then nothing is saved.
-async function save(form, load) {
-  const values = changes(form);
-  if (!Object.keys(values).length) {
-    toast("Nothing to save");
-    return;
-  }
-  const answer = await post("/api/settings", { values });
-  if (mistakes(form, answer.errors || {})) {
-    toast("Nothing was saved. Fix the settings marked below.", { error: true });
-    return;
-  }
-  await load();
-  toast("Saved");
 }
