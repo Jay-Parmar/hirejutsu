@@ -3,7 +3,7 @@
 from datetime import date
 from urllib.parse import urlsplit
 
-from . import tailor
+from . import agent_coverage, tailor
 from .agent_common import AgentError, job_id, positive, short
 from .app import App
 from .applications import target_for
@@ -20,6 +20,10 @@ CHUNK = 800
 
 
 def register(sub) -> None:
+    parser = sub.add_parser("coverage", help="measure playbook coverage of recent picks")
+    parser.add_argument("--days", type=positive, default=30, help="local days to include (1 to 365)")
+    parser.set_defaults(action=agent_coverage.coverage)
+
     parser = sub.add_parser("search", help="find postings by title, company, place or #ID")
     parser.add_argument("text", nargs="?", default="")
     parser.add_argument("--status", choices=STATUSES, default="")
