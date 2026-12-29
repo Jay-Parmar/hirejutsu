@@ -1,17 +1,20 @@
 """workday command."""
 
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from rich.markup import escape
 
-from .. import browser
+from .. import applications, browser
 from ..applicant import Applicant, applicant_path, load_applicant
+from ..config import Config
 from ..errors import HirejutsuError
 from ..fit import fits, resume_texts
 from ..models import Job, Profile
 from ..resume import load_profile, resume_path
 from ..forms import PAUSE, UPLOADS, Report, WindowClosed
-from ..workday import STEPS, fill_step, job_page, load_settings, save_fields, steps
+from ..store import APPLIED
+from ..workday import STEPS, fill_step, hosted_job_link, job_identity, job_page, load_settings, save_fields, steps
 
 # Longest value shown when telling what was filled.
 SHOWN = 60
@@ -27,6 +30,41 @@ def register(sub) -> None:
     parser.set_defaults(func=workday)
 
 
+def saved_workday_job(app, link: str) -> Job | None:
+    """Find this requisition across hosted URLs, even if an earlier receipt used a different link."""
+    key = job_identity(link)
+    if not key:
+        raise HirejutsuError("Use a full HTTPS job link from a Workday career site.")
+    ids = {job_id for job_id, url in app.store.workday_links() if job_identity(url) == key}
+    if not ids:
+        return None
+    matches = [app.store.get_job(job_id) for job_id in sorted(ids)]
+    for job in matches:
+        if job.status in APPLIED or any(status in APPLIED for status, _, _ in app.store.history(job.id)):
+            raise HirejutsuError(f"Already applied to this Workday posting. Check job {job.id}.")
+    if len(matches) != 1:
+        raise HirejutsuError("Several saved jobs match this Workday posting. Review the duplicates first.")
+    return matches[0]
+
+
+def checked_link(link: str) -> str:
+    """Normalize hosted links and reject malformed addresses before logging or opening them."""
+    try:
+        url = urlsplit(link)
+        host = url.hostname
+    except ValueError:
+        host = None
+    if (not host or url.scheme != "https" or url.netloc.lower() != host
+            or not link.isprintable() or any(ch.isspace() or ch == "\\" for ch in link)):
+        raise HirejutsuError("Use an HTTPS job link without credentials or a custom port.")
+    if {"myworkdayjobs", "myworkdaysite"}.intersection(host.split(".")):
+        clean = hosted_job_link(link)
+        if not clean:
+            raise HirejutsuError("Use the Workday job posting link instead of the company or login page.")
+        return clean
+    return link
+
+
 def workday(app, args) -> int:
     path = applicant_path(app.config)
     if not path.exists():
@@ -34,21 +72,29 @@ def workday(app, args) -> int:
         return 1
     details = load_applicant(app.config)
     settings = load_settings(app.config)
-    link = args.link if "://" in args.link else f"https://{args.link}"
+    link = checked_link(args.link if "://" in args.link else f"https://{args.link}")
+    hosted = hosted_job_link(link)
+    if hosted:
+        if job := saved_workday_job(app, link):
+            try:
+                applications.eligible_job(app, job.id)
+            except applications.ApplicationBlocked as exc:
+                raise HirejutsuError(f"Cannot fill this application: {exc.reason.replace('_', ' ')}.") from exc
     chosen = app.config.path(args.resume) if args.resume else None
     skills, resume = from_resume(app, settings["max_skills"], link, chosen)
     app.console.print(f"Opening {escape(link)} in {browser.NAMES[settings['browser']]}.")
     with browser.open_window(settings) as page:
         page.goto(link)
-        return fill_steps(app, page, details, skills, resume, args.dump)
+        return fill_steps(app, page, details, skills, resume, args.dump, expected_link=hosted or None)
 
 
-def fill_steps(app, page, details: Applicant, skills: list[str], resume: Path | None, dump: bool) -> int:
+def fill_steps(app, page, details: Applicant, skills: list[str], resume: Path | None, dump: bool,
+               *, expected_link: str | None = None) -> int:
     """Fill each step of a Workday application as it shows, until the Review step or until the window closes."""
     app.console.print("Click Apply and sign in yourself. hirejutsu fills each step when it shows.")
     reports: list[Report] = []
     try:
-        for step in steps(page):
+        for step in steps(page, expected_link=expected_link):
             if step in STEPS:
                 reports.append(fill_step(page, step, details, skills, resume))
                 show(app, reports[-1])
@@ -70,17 +116,34 @@ def from_resume(app, max_skills: int, link: str, chosen: Path | None) -> tuple[l
 
     Without a resume both are left for you.
     """
-    if chosen and not chosen.exists():
+    if chosen and not chosen.is_file():
         raise HirejutsuError(f"Resume not found at {chosen}")
-    try:
-        profile = load_profile(app.config)
-    except HirejutsuError as exc:
-        app.console.print(f"{escape(str(exc))} Skills and the resume upload are left for you.")
-        return [], None
-    resume = chosen or best_resume(app, profile, link)
+    if chosen:
+        resume = chosen
+        skills = resume_skills(app, max_skills, resume)
+    else:
+        try:
+            profile = load_profile(app.config)
+        except HirejutsuError as exc:
+            app.console.print(f"{escape(str(exc))} Skills and the resume upload are left for you.")
+            return [], None
+        resume = best_resume(app, profile, link)
+        skills = (profile.skills[:max_skills] if resume == resume_path(app.config)
+                  else resume_skills(app, max_skills, resume))
     if resume.suffix.lower() not in UPLOADS:
-        app.console.print(f"Workday takes a PDF or DOCX resume, so {resume.name} is left for you to upload.")
-    return profile.skills[:max_skills], resume
+        app.console.print(f"Workday takes a PDF or DOCX resume, so {escape(resume.name)} is left for you to upload.")
+    return skills, resume
+
+
+def resume_skills(app, most: int, resume: Path | None) -> list[str]:
+    """Use the selected attachment for skills without changing the configured default."""
+    if not resume:
+        return []
+    config = Config({**app.config.data, "resume": str(resume)}, app.config.home)
+    try:
+        return load_profile(config).skills[:most]
+    except (HirejutsuError, OSError):
+        return []
 
 
 def best_resume(app, profile: Profile, link: str) -> Path:
@@ -102,6 +165,8 @@ def best_resume(app, profile: Profile, link: str) -> Path:
 
 def saved_job(app, link: str) -> Job | None:
     """The saved job at link, if there is one."""
+    if hosted_job_link(link):
+        return saved_workday_job(app, link)
     page = job_page(link)
     return next((job for job in app.store.find_jobs() if job_page(job.url) == page), None)
 

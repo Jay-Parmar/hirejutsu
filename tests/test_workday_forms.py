@@ -1,18 +1,24 @@
 import json
 from dataclasses import replace
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
 from fakes import FakePage
+from hirejutsu.answers import employer_board
 from hirejutsu.applicant import Applicant, Position, School
+from hirejutsu.browser import WorkdayPage
 from hirejutsu.config import Config
-from hirejutsu.errors import ConfigError
+from hirejutsu.errors import ConfigError, HirejutsuError
 from hirejutsu.forms import WindowClosed, best_option
 from hirejutsu.workday import (
     Field,
     Want,
     fill_step,
     find,
+    hosted_job_link,
+    job_identity,
     load_settings,
     save_fields,
     step_name,
@@ -43,6 +49,46 @@ FIELDS = [
     Field(5, ("jobTitle",), "Job Title", section="Work Experience", entry=2),
 ]
 FIRST_NAME = ("legalName--firstName", "legalNameSection_firstName")
+POSTING = "https://acme.wd5.myworkdayjobs.com/External/job/Pune/Developer_JR123-1"
+RECRUITING = "https://wd5.myworkdaysite.com/en-US/recruiting/acme/External/job/Delhi/Engineer_JR123-1"
+
+
+@pytest.mark.parametrize("link", [
+    POSTING, POSTING + "/apply", POSTING + "/apply/applyManually", RECRUITING,
+    RECRUITING + "/apply/autofillWithResume", "https://acme.myworkdayjobs.com/en-US/External/job/123",
+])
+def test_hosted_job_links_keep_the_posting_and_drop_tracking(link):
+    assert hosted_job_link(link + "/?source=private#application") == link
+    assert hosted_job_link(link.removeprefix("https://")) == link
+
+
+@pytest.mark.parametrize("link", [
+    "http://acme.wd5.myworkdayjobs.com/External/job/123",
+    "https://acme.wd5.myworkdayjobs.com/External",
+    "https://acme.wd5.myworkdayjobs.com/External/job/apply",
+    "https://acme.wd5.myworkdayjobs.com/External/job/123/apply/redirect",
+    "https://acme.wd5.myworkdayjobs.com/External/job/%2e%2e",
+    "https://acme.wd5.myworkdayjobs.com/External/job/123%2F%2e%2e",
+    "https://acme.wd5.myworkdayjobs.com/External/job/123\\other",
+    "https://acme.wd5.myworkdayjobs.com:443/External/job/123",
+    "https://acme.wd5.myworkdayjobs.com.example/External/job/123",
+    "https://user@acme.wd5.myworkdayjobs.com/External/job/123",
+    "https://wd5.myworkdaysite.com/en-US/External/job/123",
+    "https://[bad/External/job/123",
+    "https://example.org/External/job/123",
+    "https://acme.wd5.myworkdayjobs.com/External/job/bad\ninput",
+])
+def test_only_supported_workday_postings_can_identify_a_job(link):
+    assert hosted_job_link(link) == job_identity(link) == ""
+
+
+def test_workday_identity_keeps_tenant_site_and_full_requisition():
+    assert job_identity(POSTING) == job_identity(RECRUITING + "/apply/applyManually?source=private")
+    assert job_identity(POSTING) == job_identity(RECRUITING.replace("en-US/recruiting/acme", "recruiting/acme/en-US"))
+    for before, after in (("acme", "other"), ("wd5", "wd1"), ("External", "University"), ("JR123-1", "JR123")):
+        assert job_identity(POSTING) != job_identity(RECRUITING.replace(before, after))
+    assert employer_board(RECRUITING) == "wd5.myworkdaysite.com/recruiting/acme"
+    assert employer_board(RECRUITING) != employer_board(RECRUITING.replace("acme", "other"))
 
 
 def test_find_looks_for_the_automation_id_first():
@@ -75,7 +121,13 @@ def test_step_name_knows_the_step_containers_of_older_pages():
 
 
 def test_other_steps_keep_their_label():
+    assert step_name("current step 1 of 6 Custom step") == "Custom step"
+
+
+def test_autofill_is_a_resume_step_and_review_always_stops_filling():
     assert step_name("current step 1 of 6 Autofill with Resume") == "Autofill with Resume"
+    assert step_name("applyFlowAutofillWithResumePage") == "Autofill with Resume"
+    assert step_name("Review My Experience") == "Review"
 
 
 def test_best_option_prefers_the_exact_option():
@@ -139,6 +191,16 @@ def test_fields_that_have_a_value_are_kept():
     fill_step(page, "My Information", DETAILS)
     assert page.value(4) == "Priya"
     assert "Given Name(s)" not in [label for label, _ in page.filled]
+
+
+@pytest.mark.parametrize("ids", [("addressLine2",), ("addressSection_addressLine2",), ()])
+def test_second_address_line_requires_an_explicit_value_and_preserves_existing_text(ids):
+    page = FakePage([Field(1, ids, "Address Line 2", required=True)])
+    fill_step(page, "My Information", DETAILS)
+    assert page.value(1) == ""
+    fill_step(page, "My Information", replace(DETAILS, address={"line2": "Unit 5"}))
+    fill_step(page, "My Information", replace(DETAILS, address={"line2": "Unit 9"}))
+    assert page.value(1) == "Unit 5"
 
 
 def test_older_pages_are_filled_by_their_ids():
@@ -278,6 +340,35 @@ def test_only_the_resume_box_gets_the_resume(tmp_path):
     assert page.value(1) == ""
 
 
+def test_user_selected_autofill_uploads_only_the_resume(tmp_path):
+    page = FakePage([resume_box(section=""), Field(2, ("legalName--firstName",), "First Name")])
+    report = fill_step(page, "Autofill with Resume", DETAILS, resume=tmp_path / "resume.pdf")
+    assert page.value(1) == str(tmp_path / "resume.pdf") and page.value(2) == ""
+    assert report.filled == [("Upload a file (5MB max)", "resume.pdf")]
+
+
+def test_file_types_label_is_an_upload_only_on_the_dedicated_autofill_step(tmp_path):
+    label = "Upload either DOC, DOCX, HTML, PDF, or TXT file types (5MB max)"
+    page = FakePage([replace(resume_box(section=""), label=label)])
+    fill_step(page, "My Experience", DETAILS, resume=tmp_path / "resume.pdf")
+    assert page.filled == []
+    fill_step(page, "Autofill with Resume", DETAILS, resume=tmp_path / "resume.pdf")
+    assert page.filled == [(label, str(tmp_path / "resume.pdf"))]
+
+
+@pytest.mark.parametrize("fields", [
+    [resume_box("uploaded")],
+    [resume_box(section="Cover Letter")],
+    [replace(resume_box(), kind="text")],
+    [resume_box(), replace(resume_box(), ref=2)],
+])
+def test_autofill_leaves_existing_ambiguous_or_wrong_uploads_untouched(tmp_path, fields):
+    page = FakePage(fields)
+    for step in ("Autofill with Resume", "My Experience"):
+        fill_step(page, step, DETAILS, resume=tmp_path / "resume.pdf")
+    assert page.filled == []
+
+
 def website_entry():
     return [Field(0, ("url",), "URL", required=True)]
 
@@ -379,6 +470,94 @@ def test_each_step_shows_once_per_visit_until_review():
         "current step 4 of 4 Review", "current step 3 of 4 My Experience",
     ])
     assert list(steps(page)) == ["Autofill with Resume", "My Information", "My Experience"]
+
+
+def test_hosted_steps_allow_manual_sign_in_then_the_same_workday_posting():
+    page = FakePage(my_information(), steps=["", "My Information", "Review"])
+    page.goto(RECRUITING + "/apply/applyManually")
+    assert list(steps(page, expected_link=POSTING)) == ["My Information"]
+
+
+@pytest.mark.parametrize("label", [
+    "current step 1 of 7 Create Account/Sign In", "Sign In", "Create an Account",
+    "Verify Your Email", "applyFlowLoginPage",
+])
+def test_sign_in_does_not_read_any_fields_and_resumes_on_the_selected_job(label):
+    class WithLogin(FakePage):
+        def step(self):
+            text = super().step()
+            self.goto("https://identity.example.org/" if text == label else POSTING)
+            return text
+
+        def fields(self):
+            assert self.url == POSTING
+            return super().fields()
+
+    page = WithLogin(my_information(), steps=[label, "My Information", label, "My Information", "Review"])
+    assert list(steps(page, expected_link=POSTING)) == ["My Information", "My Information"]
+
+
+@pytest.mark.parametrize("unexpected", [
+    POSTING.replace("acme", "other"), POSTING.replace("JR123", "JR124"), POSTING.replace("https:", "http:"),
+    "https://example.org/External/job/Pune/Developer_JR123-1",
+])
+def test_steps_stop_when_the_next_form_belongs_to_another_job_or_site(unexpected):
+    page = FakePage(my_information(), steps=["My Information", "My Experience", "Review"])
+    page.goto(POSTING)
+    showing = steps(page, expected_link=POSTING)
+    assert next(showing) == "My Information"
+    page.goto(unexpected)
+    with pytest.raises(HirejutsuError, match="selected Workday job"):
+        next(showing)
+
+
+def test_steps_recheck_destination_when_a_form_redirects_during_loading():
+    class RedirectingPage(FakePage):
+        def fields(self):
+            self.goto(POSTING.replace("JR123", "JR124"))
+            return super().fields()
+
+    page = RedirectingPage(my_information(), steps=["My Information", "Review"])
+    page.goto(POSTING)
+    with pytest.raises(HirejutsuError, match="selected Workday job"):
+        next(steps(page, expected_link=POSTING))
+
+
+def test_another_tab_can_handle_manual_sign_in_but_cannot_receive_the_next_field():
+    posting = Mock(url=POSTING)
+    other = Mock(url="https://login.example.org/")
+    posting.is_closed.return_value = other.is_closed.return_value = False
+    context = SimpleNamespace(pages=[posting])
+    page = WorkdayPage(context, RuntimeError)
+    page.goto(POSTING)
+    context.pages.append(other)
+    other.evaluate.return_value = ""
+    assert page.step() == ""
+    with pytest.raises(HirejutsuError, match="selected Workday job"):
+        page.fill(resume_box(), "resume.pdf")
+    other.locator.assert_not_called()
+    other.url = RECRUITING + "/apply/applyManually"
+    assert page.fill(resume_box(), "resume.pdf")
+    other.locator.return_value.locator.return_value.first.set_input_files.assert_called_once_with("resume.pdf")
+    other.url = RECRUITING.replace("JR123", "JR124")
+    with pytest.raises(HirejutsuError, match="selected Workday job"):
+        page.fill(Field(1, FIRST_NAME, "First name"), "Asha")
+
+
+def test_a_dropdown_must_still_belong_to_the_selected_posting_when_its_options_arrive():
+    tab = Mock(url=POSTING)
+    tab.is_closed.return_value = False
+    page = WorkdayPage(SimpleNamespace(pages=[tab]), RuntimeError)
+    page.goto(POSTING)
+
+    def options(*args):
+        tab.url = POSTING.replace("acme", "other")
+        return ["India"]
+
+    tab.evaluate.side_effect = options
+    with pytest.raises(HirejutsuError, match="selected Workday job"):
+        page.fill(Field(1, ("country",), "Country", "select"), "India")
+    assert tab.locator.call_count == 1
 
 
 def test_closing_the_window_ends_the_steps():

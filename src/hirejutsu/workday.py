@@ -7,12 +7,13 @@ Everything here works on a small page object, so it runs the same against the br
 import re
 from dataclasses import replace
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse, urlsplit
 
 from .answers import fill_questions
 from .applicant import Applicant, Position, School
+from .companies import LOCALE
 from .config import Config
-from .errors import ConfigError
+from .errors import ConfigError, HirejutsuError
 from .forms import (
     ANSWERABLE, PAUSE, UPLOADS, Field, Report, Want, dump_fields, fill_values, fillable, find, mentioning,
     settle, words,
@@ -20,21 +21,30 @@ from .forms import (
 
 WORKDAY_DEFAULTS = {"browser": "msedge", "profile_folder": "browser", "max_skills": 10}
 BROWSERS = ("msedge", "chrome", "chromium")
+JOBS_HOST = re.compile(r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.wd[0-9]+)?\.myworkdayjobs\.com")
+SITE_HOST = re.compile(r"wd[0-9]+\.myworkdaysite\.com")
+APPLY_PAGES = {"applymanually", "autofillwithresume", "usemylastapplication", "applywithlinkedin"}
 # The steps hirejutsu knows, found in the progress bar label or, on older pages, the step's data-automation-id.
 STEPS = {
+    "Review": r"review",
+    "Autofill with Resume": r"auto[ -]?fill(?: ?with)? ?r[eé]sum[eé]",
     "My Information": r"my ?information|contact ?information|myinfo",
     "My Experience": r"my ?experience|myexp",
     "Application Questions": r"question",
     "Voluntary Disclosures": r"voluntary ?disclosure",
     "Self Identify": r"self.?identif",
-    "Review": r"review",
 }
 STEP_NUMBER = re.compile(r"(current )?step \d+ of \d+", re.IGNORECASE)
+ACCOUNT_STEP = re.compile(
+    r"(?:\b|applyFlow)(?:sign[ -]?in|log[ -]?in|create[ -]?(?:an? )?account|verify (?:your )?email)(?:Page)?\b",
+    re.I,
+)
 # Headings of the repeating sections on My Experience. Some companies say Professional Experience.
 WORK = r"experience|employment"
 EDUCATION = r"education"
 WEBSITES = r"website|portfolio"
-RESUME = r"resume|cv"
+RESUME = r"\b(?:r[eé]sum[eé]|cv)\b"
+AUTOFILL_UPLOAD = re.compile(r"upload (?:a file|either DOC, DOCX, HTML, PDF, or TXT file types)(?: \(\d+\s*MB max\))?", re.I)
 # Voluntary disclosures: the ids of each question, and what its label or its choices mention.
 DISCLOSURES = {
     "gender": (("gender",), r"gender"),
@@ -57,6 +67,65 @@ def load_settings(config: Config) -> dict:
     return settings
 
 
+def _hosted_job(value: str) -> tuple[str, str]:
+    """The safe URL to open and the same job's identity across hosted Workday URL variants."""
+    if not isinstance(value, str) or re.search(r"[\s\x00-\x1f\x7f\\]", value):
+        return "", ""
+    try:
+        url = urlsplit(value if "://" in value else f"https://{value}")
+        parts = [unquote(part, errors="strict").lower() for part in url.path.rstrip("/").split("/")[1:]]
+    except ValueError:
+        return "", ""
+    if url.scheme != "https" or any(not part.strip() or part in (".", "..") or
+                                    re.search(r"[/\\%?#\x00-\x1f\x7f]", part) for part in parts):
+        return "", ""
+    # Match the entire authority so credentials, port overrides and lookalike domains are rejected.
+    host = url.netloc.lower()
+    board = host
+    if parts and LOCALE.fullmatch(parts[0]):
+        parts = parts[1:]
+    if SITE_HOST.fullmatch(host):
+        if len(parts) < 5 or parts[0] != "recruiting" or not re.fullmatch(r"[a-z0-9-]+", parts[1]):
+            return "", ""
+        board = f"{parts[1]}.{host.split('.')[0]}.myworkdayjobs.com"
+        parts = parts[2:]
+        if LOCALE.fullmatch(parts[0]):
+            parts = parts[1:]
+    elif not JOBS_HOST.fullmatch(host):
+        return "", ""
+    if len(parts) < 3 or parts[1] != "job":
+        return "", ""
+    site, posting = parts[0], parts[2:]
+    if "apply" in posting:
+        index = posting.index("apply")
+        tail = posting[index + 1:]
+        if tail and (len(tail) != 1 or tail[0] not in APPLY_PAGES):
+            return "", ""
+        posting = posting[:index]
+    if len(posting) not in (1, 2):
+        return "", ""
+    # Workday can change a title or location while retaining the same requisition suffix.
+    suffix = posting[-1].rsplit("_", 1)[-1]
+    key = suffix if re.fullmatch(r"[a-z]*-?[0-9]+(?:-[a-z0-9]+)*", suffix) else "/".join(posting)
+    return f"https://{host}{url.path.rstrip('/')}", f"{board}/{site}/job/{key}"
+
+
+def hosted_job_link(value: str) -> str:
+    """A hosted Workday job or application link without query parameters or fragments, else empty."""
+    return _hosted_job(value)[0]
+
+
+def job_identity(link: str) -> str:
+    """The tenant, career site and posting of a supported job link, else empty."""
+    return _hosted_job(link)[1]
+
+
+def require_job(link: str, expected: str) -> None:
+    """Stop if a form step or a field now belongs to a different posting."""
+    if not expected or job_identity(link) != expected:
+        raise HirejutsuError("The page does not match the selected Workday job. Filling stopped.")
+
+
 def job_page(link: str) -> str:
     """A job link in lower case without its scheme, query, language part like /en-US and the apply form after it."""
     url = urlparse(link if "://" in link else f"https://{link}")
@@ -64,20 +133,31 @@ def job_page(link: str) -> str:
     return url.netloc.lower() + path
 
 
-def steps(page):
+def steps(page, expected_link: str | None = None):
     """Each step of the application by name as it shows, once per visit, until the Review step.
 
     Raises WindowClosed when the window is closed.
     """
+    expected = job_identity(expected_link) if expected_link is not None else None
     seen = ""
     while True:
         text = page.step()
+        # Some tenants include account creation in the progress bar. Wait without
+        # reading or dumping any form fields, even if sign-in opens on another site.
+        if ACCOUNT_STEP.search(text):
+            seen = ""
+            page.wait(PAUSE)
+            continue
         if text and text != seen:
+            if expected is not None:
+                require_job(page.url, expected)
             seen = text
             name = step_name(text)
             if name == "Review":
                 return
             settle(page)
+            if expected is not None:
+                require_job(page.url, expected)
             yield name
         page.wait(PAUSE)
 
@@ -98,7 +178,9 @@ def step_name(text: str) -> str:
 def fill_step(page, step: str, details: Applicant, skills: list[str] = (), resume: Path | None = None) -> Report:
     """Fill the empty fields hirejutsu knows on one step of the application."""
     report = Report(step)
-    if step == "My Information":
+    if step == "Autofill with Resume":
+        fill_resume(page, resume, report)
+    elif step == "My Information":
         fill_values(page, information(details), report)
         fill_questions(page, details, report)
     elif step == "My Experience":
@@ -117,9 +199,28 @@ def fill_experience(page, details: Applicant, skills: list[str], resume: Path | 
     fill_entries(page, WORK, [job(position) for position in details.work], report)
     fill_entries(page, EDUCATION, [education(school) for school in details.education], report)
     fill_skills(page, skills, report)
-    upload = str(resume) if resume and resume.suffix.lower() in UPLOADS else ""
-    fill_values(page, [Want(upload, ("file-upload-input-ref",), r"upload|resume|cv", RESUME)], report)
+    fill_resume(page, resume, report)
     fill_links(page, details.links, report)
+
+
+def fill_resume(page, resume: Path | None, report: Report) -> None:
+    """Upload only to one unambiguous resume control on the step the applicant opened."""
+    if not resume or resume.suffix.lower() not in UPLOADS:
+        return
+    candidates = []
+    for item in page.fields():
+        if item.kind != "file" or item.entry:
+            continue
+        title = f"{item.section} {item.label}"
+        if re.search(r"cover letter|additional|supporting|certificate|transcript", title, re.I):
+            continue
+        # The dedicated Autofill step can show the upload without a separate section heading.
+        generic = (report.step == "Autofill with Resume" and not item.section
+                   and "file-upload-input-ref" in item.ids and AUTOFILL_UPLOAD.fullmatch(item.label))
+        if generic or re.search(RESUME, title, re.I):
+            candidates.append(item)
+    if len(candidates) == 1 and fillable(candidates[0]) and page.fill(candidates[0], str(resume)):
+        report.filled.append((candidates[0].label, resume.name))
 
 
 def fill_skills(page, skills: list[str], report: Report) -> None:
@@ -170,6 +271,7 @@ def information(details: Applicant) -> list[Want]:
         Want(details.first_name, ("legalName--firstName", "legalNameSection_firstName"), r"(first|given) name"),
         Want(details.last_name, ("legalName--lastName", "legalNameSection_lastName"), r"(last|family) name"),
         Want(address.get("line1", ""), ("addressLine1", "addressSection_addressLine1"), r"address line 1"),
+        Want(address.get("line2", ""), ("addressLine2", "addressSection_addressLine2"), r"address line 2\b"),
         Want(address.get("city", ""), ("city", "addressSection_city"), r"city"),
         Want(address.get("state", ""), ("countryRegion", "addressSection_countryRegion"), r"state|province|region"),
         Want(address.get("postal_code", ""), ("postalCode", "addressSection_postalCode"), r"postal code|zip|pin ?code"),

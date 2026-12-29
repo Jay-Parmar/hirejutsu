@@ -49,7 +49,9 @@ def posting(link: str) -> tuple[str, str] | None:
     host = (url.hostname or "").lower()
     path = [part for part in url.path.split("/") if part]
     query = parse_qs(url.query)
-    if host in GREENHOUSE_HOSTS:
+    if host.endswith(WORKDAY_HOSTS):
+        found = "workday", job_page(link)
+    elif host in GREENHOUSE_HOSTS:
         # Job pages are /{board}/jobs/{id}, and embedded forms /embed/job_app?token={id}.
         found = "greenhouse", query.get("token", [""])[0] if path[:1] == ["embed"] else segment_after(path, "jobs")
     elif "gh_jid" in query:
@@ -59,8 +61,6 @@ def posting(link: str) -> tuple[str, str] | None:
         found = "lever", path[1] if len(path) > 1 else ""
     elif host == ASHBY_HOST:
         found = "ashby", path[1] if len(path) > 1 else ""
-    elif host.endswith(WORKDAY_HOSTS):
-        found = "workday", job_page(link)
     else:
         return None
     return found if found[1] else None

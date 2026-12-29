@@ -10,6 +10,7 @@ from importlib import resources
 
 from .errors import HirejutsuError
 from .forms import Field, WindowClosed, best_option, place_option
+from .workday import job_identity, require_job
 
 CHANNELS = {"msedge": "msedge", "chrome": "chrome", "chromium": None}
 NAMES = {"msedge": "Microsoft Edge", "chrome": "Google Chrome", "chromium": "Chromium"}
@@ -135,6 +136,19 @@ class WorkdayPage(Tab):
     """The open Workday tab, as the page object workday.py fills."""
 
     reader = "workday.js"
+    expected_job = ""
+
+    def goto(self, url: str) -> None:
+        self.expected_job = job_identity(url)
+        super().goto(url)
+
+    @property
+    def input_tab(self):
+        """Sign-in can open another tab. Only write to the selected hosted job."""
+        tab = self.tab
+        if self.expected_job:
+            require_job(tab.url, self.expected_job)
+        return tab
 
     def step(self) -> str:
         return self.run("step") or ""
@@ -145,7 +159,7 @@ class WorkdayPage(Tab):
 
     def fill(self, field: Field, value: str) -> bool:
         """Put value in a field the way a person would. False when the page did not take it."""
-        box = self.tab.locator(f'[data-hirejutsu-field="{field.ref}"]')
+        box = self.input_tab.locator(f'[data-hirejutsu-field="{field.ref}"]')
         if field.kind in ("radio", "checkbox", "checkboxes"):
             return bool(self.call(lambda tab: self.click_choice(field, value)))
         fillers = {
@@ -164,10 +178,10 @@ class WorkdayPage(Tab):
         before = self.run("add", section)
         if before is None or before < 0:
             return False
-        return bool(self.call(lambda tab: self.click_add(tab, section, before)))
+        return bool(self.call(lambda tab: self.click_add(section, before)))
 
-    def click_add(self, tab, section: str, before: int) -> bool:
-        tab.locator("[data-hirejutsu-add]").click()
+    def click_add(self, section: str, before: int) -> bool:
+        self.input_tab.locator("[data-hirejutsu-add]").click()
         return bool(self.until(lambda: (self.run("entries", section) or 0) > before, 5))
 
     def type_text(self, box, value: str) -> bool:
@@ -183,12 +197,12 @@ class WorkdayPage(Tab):
         index = self.option(value, "select")
         if index is None:
             # Long lists only draw the options near the top, and typing jumps to the others.
-            self.tab.keyboard.type(value)
+            self.input_tab.keyboard.type(value)
             index = self.option(value, "select")
         if index is None:
-            self.tab.keyboard.press("Escape")
+            self.input_tab.keyboard.press("Escape")
             return False
-        self.tab.locator(f'[data-hirejutsu-option="{index}"]').click()
+        self.input_tab.locator(f'[data-hirejutsu-option="{index}"]').click()
         return True
 
     def search(self, box, value: str) -> bool:
@@ -202,7 +216,7 @@ class WorkdayPage(Tab):
         index = self.option(value, "prompt")
         # On some pages Enter alone picks the only result.
         if index is not None and picked.count() == before:
-            self.tab.locator(f'[data-hirejutsu-option="{index}"]').click()
+            self.input_tab.locator(f'[data-hirejutsu-option="{index}"]').click()
         query.press("Escape")
         return picked.count() > before
 
@@ -214,7 +228,7 @@ class WorkdayPage(Tab):
             control = box.locator(f'[data-automation-id="dateSection{part}-input"]')
             if digits and control.count():
                 control.first.focus()
-                self.tab.keyboard.type(digits)
+                self.input_tab.keyboard.type(digits)
                 control.first.blur()
                 typed = True
         return typed
@@ -233,7 +247,7 @@ class WorkdayPage(Tab):
         index = 0 if field.kind == "checkbox" else best_option(value, labels)
         if not labels or index is None:
             return False
-        self.tab.locator(f'[data-hirejutsu-choice="{index}"]').click()
+        self.input_tab.locator(f'[data-hirejutsu-choice="{index}"]').click()
         return True
 
 

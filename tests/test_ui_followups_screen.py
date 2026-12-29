@@ -79,7 +79,7 @@ def page(browser, client, problems):
     page.on("pageerror", lambda error: problems.append(str(error)))
     page.on("console", lambda message: problems.append(message.text) if message.type == "error" else None)
     page.goto(client.server.start_url)
-    page.get_by_role("link", name="Follow-ups", exact=True).click()
+    page.locator("#nav").get_by_role("link", name="Follow-ups", exact=True).click()
     expect(page.locator("h1")).to_have_text("Follow-ups")
     yield page
     context.close()

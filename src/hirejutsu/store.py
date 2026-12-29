@@ -526,6 +526,16 @@ class Store:
             jobs.append(Job(**values))
         return jobs, total
 
+    def workday_links(self) -> Iterable[tuple[int, str]]:
+        """Look up possible Workday aliases without loading every saved description into memory."""
+        for row in self.conn.execute("""
+            SELECT id, url FROM jobs WHERE url LIKE '%.myworkday%.com/%'
+            UNION ALL
+            SELECT e.job_id, r.url FROM application_receipts r JOIN events e ON e.id = r.event_id
+            WHERE r.url LIKE '%.myworkday%.com/%'
+        """):
+            yield row[0], row[1]
+
     def _application_matches(self, url: str) -> list[Job]:
         """Match known hosted aliases, otherwise require the exact URL, including any job ID in the query."""
         query = """

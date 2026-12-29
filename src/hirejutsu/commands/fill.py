@@ -18,7 +18,7 @@ from ..models import Job
 from ..resume import load_profile, read_text, resume_path
 from ..workday import load_settings
 from .track import find_job, todays_picks
-from .workday import fill_steps, show, wait_closed
+from .workday import checked_link, fill_steps, resume_skills, saved_workday_job, show, wait_closed
 
 
 def register(sub) -> None:
@@ -47,8 +47,15 @@ def fill(app, args) -> int:
     details = load_applicant(app.config)
     settings = load_settings(app.config)
     link, job = named(app, args)
+    link = checked_link(link)
     found = posting(link)
-    job = job or saved_job(app, link, found)
+    if found and found[0] == "workday":
+        saved = saved_workday_job(app, link)
+        if job and saved and job.id != saved.id:
+            raise HirejutsuError("This Workday link belongs to another saved job.")
+        job = job or saved
+    else:
+        job = job or saved_job(app, link, found)
     target = applications.target_for(link)
     try:
         if job:
@@ -76,7 +83,8 @@ def fill(app, args) -> int:
     with browser.open_window(settings, form=system != "workday") as page:
         page.goto(link)
         if system == "workday":
-            return fill_steps(app, page, details, resume_skills(app, settings["max_skills"]), resume, args.dump)
+            skills = resume_skills(app, settings["max_skills"], resume)
+            return fill_steps(app, page, details, skills, resume, args.dump, expected_link=link)
         return fill_page(app, page, system, details, resume, letter, args.dump)
 
 
@@ -227,14 +235,6 @@ def best_resume(app, job: Job | None) -> tuple[Path | None, str]:
     if job and len(resumes) > 1:
         return fits(job, resumes, profile.skills)[0].path, f", the version that fits {job.title} at {job.company} best"
     return resume_path(app.config), ""
-
-
-def resume_skills(app, most: int) -> list[str]:
-    """The first skills of your resume, to add to a Workday form. None when the resume cannot be read."""
-    try:
-        return load_profile(app.config).skills[:most]
-    except HirejutsuError:
-        return []
 
 
 def letter_text(letter: Path | None) -> str:
