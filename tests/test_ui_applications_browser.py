@@ -1,5 +1,7 @@
 """Applications in the desktop app, with a local stand-in for the job board."""
 
+import json
+import re
 from datetime import date
 from threading import Event
 
@@ -68,3 +70,39 @@ def test_questions_are_text_and_an_interrupted_fill_can_retry(page, home, client
     expect(backend.get_by_role("button", name="Fill again")).to_be_enabled()
     expect(backend.get_by_role("button", name="Mark applied")).to_have_count(0)
     assert page.locator("main").evaluate("main => main.scrollWidth <= main.clientWidth")
+    page.evaluate("navigator.clipboard.writeText = async text => { window.copied = text; }")
+    backend.get_by_role("button", name="Copy questions").click()
+    expect(page.locator(".toast").last).to_have_text("Copied")
+    assert json.loads(page.evaluate("window.copied")) == {
+        "job_id": 1, "title": "Backend Engineer", "company": "Acme",
+        "questions": [{"id": "work", "kind": "text", "label": label}],
+    }
+
+
+def test_inbox_search_and_stage_follow_the_queue_and_survive_back(page, home):
+    cards = open_inbox(page, home)
+    stages = page.get_by_role("group", name="Application stage")
+    prepare = stages.get_by_role("button", name=re.compile("^To prepare"))
+    prepare.click()
+    expect(cards).to_have_count(2)
+    page.keyboard.press("/")
+    search = page.get_by_role("searchbox", name="Search applications")
+    expect(search).to_be_focused()
+    search.fill("BACKend")
+    expect(cards).to_have_count(1)
+    expect(page.get_by_role("button", name="Prepare today's picks")).to_have_count(0)
+    cards.get_by_role("button", name="Prepare", exact=True).click()
+    expect(cards).to_have_count(0)
+    expect(prepare.locator("span")).to_have_text("0")
+    stages.get_by_role("button", name=re.compile("^To fill")).click()
+    expect(cards).to_contain_text("resume.pdf")
+    cards.get_by_role("link", name="Backend Engineer").click()
+    page.get_by_role("link", name="Back", exact=True).click()
+    expect(search).to_have_value("BACKend")
+    expect(cards).to_have_count(1)
+    search.fill("Lever")
+    expect(cards).to_have_count(1)
+    stages.get_by_role("button", name=re.compile("^Manual")).click()
+    page.get_by_role("button", name="Clear filters").click()
+    expect(cards).to_have_count(3)
+    expect(search).to_have_value("")
