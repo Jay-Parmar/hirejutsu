@@ -30,6 +30,13 @@ class FetchResult:
         return len(self.jobs)
 
 
+def fetch_problem(results: list[FetchResult]) -> str:
+    """A fresh run needs at least one working source, even if it has no jobs."""
+    if not results:
+        return "no_sources"
+    return "fetch_failed" if all(result.error for result in results) else ""
+
+
 def fetch_all(sources: list, store: Store, workers: int = 8, now: datetime | None = None) -> list[FetchResult]:
     """Fetch every source in parallel and save what they return."""
     now = now or datetime.now(timezone.utc)

@@ -17,7 +17,7 @@ from ...errors import HirejutsuError
 from ...followups import count
 from ...models import Job
 from ...notify import SENDERS, alert_message, channel_settings, picks_message, send_all
-from ...pipeline import FetchResult, fetch_all
+from ...pipeline import FetchResult, fetch_all, fetch_problem
 from ...report import report_settings, save_reports, source_label, write_reports
 from ...resume import load_profile
 from ...sources import load_sources
@@ -59,7 +59,15 @@ def run(app: App, task: Task, fetching: bool, notify: bool) -> dict:
     profile = load_profile(app.config)
     # Like run, a mistake in the report formats stops it before anything is fetched.
     report_settings(app.config)
-    found = fetched(app, fetch(app, task, load_sources(app.config, app.client))) if fetching else {}
+    found = {}
+    if fetching:
+        results = fetch(app, task, load_sources(app.config, app.client))
+        found = fetched(app, results)
+        problem = fetch_problem(results)
+        if problem == "no_sources":
+            return outcome("No matching jobs today. Add sources or skills and try again.", **found)
+        if problem:
+            raise HirejutsuError("No source could be fetched. Check Health or pick again without fetching.")
     task.say("Picking today's best")
     added = pick_today(app.store, app.config, profile, now)
     matches = app.store.picks(now.date())
