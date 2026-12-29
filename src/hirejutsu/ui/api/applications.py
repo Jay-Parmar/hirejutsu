@@ -20,6 +20,7 @@ MESSAGES = {
     "form_filled": "Review the filled form in the application browser.",
     "form_changed": "The form changed while it was being filled. Check it before trying again.",
     "form_unavailable": "Open the application form or sign in in the browser.",
+    "identity_mismatch": "The name or email on the form differs from Your details. Check the signed-in account.",
     "interrupted": "The earlier run was interrupted. Fill the form again to resume.",
     "invalid_applicant_profile": "Check the answers in Your details.",
     "invalid_fields": "Correct the fields the form flagged.",

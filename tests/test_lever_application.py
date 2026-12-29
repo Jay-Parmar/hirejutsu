@@ -130,8 +130,86 @@ def test_runner_fills_and_reports_review_ready_in_the_open_window(window):
     assert all(method == "GET" for _, method in requests)
 
 
+@pytest.mark.parametrize("change, reason", [
+    ("document.querySelector('#resume').value = ''", "resume_needs_review"),
+    ("""const data = new DataTransfer();
+        data.items.add(new File(['other contents'], 'resume.pdf'));
+        document.querySelector('#resume').files = data.files;""", "resume_needs_review"),
+    ("document.querySelector('#full').value = 'Someone else'", "form_changed"),
+    ("document.querySelector('#full').closest('div').remove()", "form_changed"),
+    ("document.querySelector('#comments').value = 'Replaced'", "cover_letter_needs_review"),
+])
+def test_final_review_detects_edits_to_earlier_fields(window, change, reason, tmp_path):
+    letter = tmp_path / "cover.txt"
+    letter.write_text("My note for Acme.", encoding="utf-8")
+    form = FORM.replace('<button type="submit">', """
+        <div class="application-additional"><textarea id="comments" name="comments"></textarea></div>
+        <button type="submit">""")
+    form += f"""<script>
+        document.querySelector('#email').addEventListener('blur', () => {{ {change} }});
+        document.querySelector('form').onsubmit = () => {{ window.submitted = true; return false; }};
+    </script>"""
+    window.context.route("**/*", lambda route: route.fulfill(body=form, content_type="text/html")
+                         if route.request.url == URL else route.abort())
+    results = []
+
+    def review(outcome):
+        results.append(outcome)
+        assert not window.tab.evaluate("window.submitted")
+        window.tab.close()
+
+    lever_application.run({}, URL, DETAILS, RESUME, letter, review)
+    outcome, = results
+    assert (outcome["status"], outcome["reason"], outcome["filled"]) == ("needs_input", reason, 3)
+    assert "Someone else" not in str(outcome)
+    assert "Replaced" not in str(outcome)
+
+
+@pytest.mark.parametrize("change, reason", [
+    ("this.form.replaceWith(this.form.cloneNode(true))", "form_changed"),
+    ("document.querySelector('#email').setAttribute('form', 'other')", "unexpected_form_action"),
+])
+def test_changing_the_form_after_upload_stops_contact_writes(window, change, reason):
+    form = FORM + f"""<form id="other"></form><script>
+        document.querySelector('#resume').onchange = function () {{ {change} }};
+    </script>"""
+    window.context.route("**/*", lambda route: route.fulfill(body=form, content_type="text/html")
+                         if route.request.url == URL else route.abort())
+    results = []
+
+    def review(outcome):
+        results.append(outcome)
+        assert window.tab.locator("#full").input_value() == ""
+        assert window.tab.locator("#email").input_value() == ""
+        window.tab.close()
+
+    lever_application.run({}, URL, DETAILS, RESUME, None, review)
+    assert results == [{"status": "blocked", "reason": reason, "filled": 0, "questions": []}]
+
+
+@pytest.mark.parametrize("name, email", [
+    ("Asha Rao", "asha+other@example.com"),
+    ("Asha Roy", "asha@example.com"),
+])
+def test_another_applicants_identity_stops_the_runner_before_upload(window, name, email):
+    form = FORM.replace('id="full"', f'id="full" value="{name}"').replace('id="email"', f'id="email" value="{email}"')
+    window.context.route("**/*", lambda route: route.fulfill(body=form, content_type="text/html")
+                         if route.request.url == URL else route.abort())
+    results = []
+
+    def review(outcome):
+        results.append(outcome)
+        assert window.tab.locator("#resume").input_value() == ""
+        assert window.tab.locator("#full").input_value() == name
+        assert window.tab.locator("#email").input_value() == email
+        window.tab.close()
+
+    lever_application.run({}, URL, DETAILS, RESUME, None, review)
+    assert results == [{"status": "needs_user", "reason": "identity_mismatch", "filled": 0, "questions": []}]
+
+
 def test_required_custom_field_is_a_question_and_an_existing_value_is_preserved(window):
-    form = FORM.replace('id="full" required', 'id="full" value="Already Typed" required').replace(
+    form = FORM.replace('id="full" required', 'id="full" value="ASHA   Rao" required').replace(
         '<button type="submit">',
         '<div class="application-question"><label for="writing">Why this role?</label>'
         '<textarea id="writing" name="writing" required></textarea></div><button type="submit">',
@@ -142,7 +220,7 @@ def test_required_custom_field_is_a_question_and_an_existing_value_is_preserved(
 
     def review(outcome):
         results.append(outcome)
-        assert window.tab.locator("#full").input_value() == "Already Typed"
+        assert window.tab.locator("#full").input_value() == "ASHA   Rao"
         assert window.tab.locator("#writing").input_value() == ""
         window.tab.close()
 
