@@ -43,10 +43,14 @@ def fetch_all(sources: list, store: Store, workers: int = 8, now: datetime | Non
     with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
         results = list(pool.map(_fetch_one, sources))
     for result in results:
-        result.added = store.upsert_jobs(result.jobs, now)
-        if result.listings is not None:
-            result.closed = store.record_listings(result.source, result.listings, now)
-        store.log_fetch(result.source, now, result.seconds, result.found, result.added, result.error or result.warning)
+        with store.refresh(result.source, now) as current:
+            if not current:
+                result.error = "Skipped because a newer refresh already finished."
+                continue
+            result.added = store.upsert_jobs(result.jobs, now)
+            if result.listings is not None:
+                result.closed = store.record_listings(result.source, result.listings, now)
+            store.log_fetch(result.source, now, result.seconds, result.found, result.added, result.error or result.warning)
     return results
 
 

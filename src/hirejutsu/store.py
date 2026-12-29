@@ -3,6 +3,7 @@
 import json
 import re
 import sqlite3
+from contextlib import contextmanager
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Iterable
@@ -139,6 +140,9 @@ MIGRATIONS = [
         PRIMARY KEY (day, portal, status, reason)
     );
     """,
+    """
+    CREATE INDEX fetches_source_started ON fetches (source, started_at);
+    """,
 ]
 
 
@@ -226,11 +230,30 @@ class Store:
                     self.conn.execute(statement)
                 self.conn.execute(f"PRAGMA user_version = {number}")
 
+    @contextmanager
+    def _write(self):
+        """Join an open transaction or reserve the next write before reading."""
+        if self.conn.in_transaction:
+            yield
+            return
+        with self.conn:
+            self.conn.execute("BEGIN IMMEDIATE")
+            yield
+
+    @contextmanager
+    def refresh(self, source: str, started_at: datetime):
+        """Save one source snapshot only if no newer refresh has finished."""
+        with self._write():
+            newer = self.conn.execute(
+                "SELECT 1 FROM fetches WHERE source = ? AND started_at > ? LIMIT 1", (source, _to_text(started_at))
+            ).fetchone()
+            yield newer is None
+
     def upsert_jobs(self, jobs: Iterable[Job], seen_at: datetime) -> int:
         """Insert new jobs and refresh known ones. Returns how many were new."""
         seen = _to_text(seen_at)
         added = 0
-        with self.conn:
+        with self._write():
             for job in jobs:
                 values = self._job_values(job)
                 cursor = self.conn.execute(
@@ -249,6 +272,10 @@ class Store:
 
     def record_listings(self, source: str, listings: dict[str, set[str]], seen_at: datetime) -> list[Job]:
         """Refresh the jobs a source still lists and close the ones taken down. Returns the jobs closed now."""
+        with self._write():
+            return self._update_listings(source, listings, seen_at)
+
+    def _update_listings(self, source: str, listings: dict[str, set[str]], seen_at: datetime) -> list[Job]:
         # listings has the keys of every job on the boards that loaded, by company name. Jobs of other
         # companies are left alone, as their board may have failed.
         seen = _to_text(seen_at)
@@ -262,15 +289,14 @@ class Store:
         ]
         back = [row for row in rows if row["closed_at"] and row["key"] in listed]
         notes = [(row, "Posting closed") for row in gone] + [(row, "Posting reopened") for row in back]
-        with self.conn:
-            self.conn.executemany(
-                "UPDATE jobs SET last_seen = ?, closed_at = NULL WHERE key = ?", [(seen, key) for key in listed]
-            )
-            self.conn.executemany("UPDATE jobs SET closed_at = ? WHERE id = ?", [(seen, row["id"]) for row in gone])
-            self.conn.executemany(
-                "INSERT INTO events (job_id, at, note) VALUES (?, ?, ?)",
-                [(row["id"], seen, note) for row, note in notes if row["status"] in ACTIVE],
-            )
+        self.conn.executemany(
+            "UPDATE jobs SET last_seen = ?, closed_at = NULL WHERE key = ?", [(seen, key) for key in listed]
+        )
+        self.conn.executemany("UPDATE jobs SET closed_at = ? WHERE id = ?", [(seen, row["id"]) for row in gone])
+        self.conn.executemany(
+            "INSERT INTO events (job_id, at, note) VALUES (?, ?, ?)",
+            [(row["id"], seen, note) for row, note in notes if row["status"] in ACTIVE],
+        )
         return [self.get_job(row["id"]) for row in gone]
 
     @staticmethod
@@ -620,7 +646,7 @@ class Store:
         return self.conn.execute("SELECT COUNT(*) FROM picks").fetchone()[0]
 
     def log_fetch(self, source: str, started_at: datetime, seconds: float, found: int, added: int, error: str = "") -> None:
-        with self.conn:
+        with self._write():
             self.conn.execute(
                 "INSERT INTO fetches (source, started_at, seconds, found, added, error) VALUES (?, ?, ?, ?, ?, ?)",
                 (source, _to_text(started_at), seconds, found, added, error),
