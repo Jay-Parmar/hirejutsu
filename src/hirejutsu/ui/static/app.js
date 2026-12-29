@@ -38,17 +38,16 @@ const SCREENS = [
   ["/health", health, "Health", "health"],
   ["/setup", setup],
 ];
-// The screens that start a group in the navigation: the day's work, then finding jobs, then you and the app.
-const GROUPS = ["/run", "/settings"];
+const GROUPS = { "/today": "Workspace", "/run": "Discovery", "/settings": "Preferences" };
 
 const nav = document.getElementById("nav");
 const links = [];
 for (const [path, , name, mark] of SCREENS.filter(([, , name]) => name)) {
-  if (GROUPS.includes(path)) nav.append(h("span", { class: "gap", role: "separator" }));
+  if (GROUPS[path]) nav.append(h("span", { class: "group" }, GROUPS[path]));
   links.push(h("a", { href: `#${path}` }, icon(mark), name));
   nav.append(links.at(-1));
 }
-document.getElementById("seal").append(enso(0.92, { size: 30 }));
+document.getElementById("seal").append(enso(0.92, { size: 36 }));
 document.getElementById("quit").prepend(icon("quit"));
 palette([...SCREENS.filter(([, , name]) => name).map(([path, , name, mark]) => [path, name, mark]),
   ["/setup", "Setup", "setup"]]);
@@ -88,8 +87,10 @@ async function setupNewUser() {
 function markCurrent(path) {
   for (const link of links) {
     const screen = link.getAttribute("href").slice(1);
-    if (path === screen || path.startsWith(`${screen}/`)) link.setAttribute("aria-current", "page");
-    else link.removeAttribute("aria-current");
+    if (path === screen || path.startsWith(`${screen}/`)) {
+      link.setAttribute("aria-current", "page");
+      link.scrollIntoView({ block: "nearest", inline: "nearest" });
+    } else link.removeAttribute("aria-current");
   }
 }
 

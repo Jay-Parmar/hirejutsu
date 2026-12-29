@@ -3,6 +3,9 @@
 
 // What each icon is drawn with.
 const ICONS = {
+  arrow: '<path d="M4 12h16m-7-7 7 7-7 7"/>',
+  pin: '<path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.6"/>',
+  pay: '<rect x="2" y="5" width="20" height="14" rx="2"/><circle cx="12" cy="12" r="3"/><path d="M6 12h.1m11.8 0h.1"/>',
   today: '<circle cx="12" cy="12" r="4"/>'
     + '<path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5"/>'
     + '<path d="M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/>',

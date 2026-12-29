@@ -57,6 +57,12 @@ export function badge(status) {
   return h("span", { class: `badge ${status}` }, status);
 }
 
+export function monogram(company) {
+  const initials = company.trim().split(/\s+/).slice(0, 2).map((word) => Array.from(word)[0]).join("");
+  const tone = (company.codePointAt(0) || 0) % 5;
+  return h("span", { class: `monogram tone-${tone}`, "aria-hidden": "true" }, initials.toUpperCase());
+}
+
 // A link to another site. A click opens it in your own browser, not in the app window, as app.js arranges.
 export function outside(address, label) {
   return h("a", { href: address, "data-outside": true }, label);

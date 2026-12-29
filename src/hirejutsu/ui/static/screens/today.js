@@ -1,8 +1,8 @@
 // Today: the day's picks and what you do with each, by button or by key.
 import { get, post } from "../api.js";
-import { enso } from "../icons.js";
+import { enso, icon } from "../icons.js";
 import { setStatus } from "../mark.js";
-import { badge, button, card, empty, fill, h, head, keys, linkify, toast } from "../parts.js";
+import { badge, button, card, empty, fill, h, head, keys, linkify, monogram, toast } from "../parts.js";
 
 // The status each button gives a pick, the name and icon of the button and what the toast then says about the pick.
 const MARKS = [
@@ -23,14 +23,13 @@ const KEYS = [
 // The place of the pick the keys acted on last, kept for when you come back from another screen.
 let place = 0;
 
-export async function show(root) {
-  // The picks, the list item of each, the place of the one the keys act on and the last thing asked for.
-  const screen = { root, picks: [], items: [], selected: place, last: Promise.resolve() };
-  await load(screen);
+export async function show(root, { query }) {
+  const screen = { root, picks: [], items: [], selected: place, newOnly: query.has("new"), last: Promise.resolve() };
+  await load(screen, place > 0);
   const on = (does) => () => queue(screen, () => does(screen.selected));
   const stop = keys({
-    j: on((index) => select(screen, index + 1)),
-    k: on((index) => select(screen, index - 1)),
+    j: on((index) => move(screen, index + 1)),
+    k: on((index) => move(screen, index - 1)),
     a: on((index) => mark(screen, index, "applied")),
     s: on((index) => mark(screen, index, "skipped")),
     l: on((index) => mark(screen, index, "saved")),
@@ -52,21 +51,58 @@ function queue(screen, action) {
   screen.last = screen.last.then(action, action);
 }
 
-// Get the day's picks and show them under what to do today.
-async function load(screen) {
+async function load(screen, reveal = false) {
   const data = await get("/api/today");
-  screen.picks = data.picks;
-  screen.items = data.picks.map((pick, index) => pickItem(screen, pick, index));
-  const count = data.picks.length === 1 ? "1 pick" : `${data.picks.length} picks`;
-  const full = h("p", { class: "more" }, h("a", { href: "#/followups" }, "See the full list on Follow-ups"));
-  fill(
-    screen.root,
-    head("Today", data.date, count),
-    data.todo.length > 0 && card("To do", h("ul", {}, data.todo.map((line) => h("li", {}, line))), full),
-    data.picks.length ? h("ol", { class: "picks" }, screen.items) : noPicks(),
-    data.picks.length > 0 && keysLine(),
+  draw(screen, data, reveal);
+}
+
+function draw(screen, data, reveal = false) {
+  const { picks, todo } = data;
+  screen.picks = screen.newOnly ? picks.filter((pick) => pick.status === "new") : picks;
+  screen.items = screen.picks.map((pick, index) => pickItem(screen, pick, index));
+  const count = picks.length === 1 ? "1 pick" : `${picks.length} picks`;
+  const intro = head("Today", data.date, count);
+  const all = h("a", { href: "#/followups" }, "See the full list on Follow-ups");
+  const tasks = todo.length > 0 && card("To do", h("ul", {}, todo.map((line) => h("li", {}, line))),
+    h("p", { class: "more" }, all));
+  if (!picks.length) {
+    fill(screen.root, intro, tasks, noPicks());
+    return;
+  }
+  const toggle = button("New only", () => queue(screen, () => {
+    if (!toggle.isConnected) return;
+    screen.newOnly = !screen.newOnly;
+    screen.selected = 0;
+    history.replaceState(null, "", screen.newOnly ? "#/today?new" : "#/today");
+    draw(screen, data);
+    screen.root.querySelector(".new-only")?.focus();
+  }), { kind: "new-only", pressed: screen.newOnly });
+  const inbox = h("a", { class: "primary-link", href: "#/applications" }, "Review applications", icon("arrow"));
+  const list = screen.items.length ? h("ol", { class: "picks" }, screen.items)
+    : empty("All picks reviewed", "Turn off New only to see your earlier picks.");
+  fill(screen.root,
+    h("div", { class: "today-head" }, intro, h("div", { class: "today-tools" }, toggle, inbox)),
+    h("div", { class: "today-grid" },
+      h("aside", { class: "daily" }, progress(picks), tasks, keysLine()),
+      list,
+    ),
   );
-  select(screen, screen.selected);
+  select(screen, screen.selected, reveal);
+}
+
+function progress(picks) {
+  const count = (status) => picks.filter((pick) => pick.status === status).length;
+  const reviewed = picks.length - count("new");
+  const totals = [["applied", "Applied"], ["saved", "Saved"], ["skipped", "Skipped"]];
+  return h("section", { class: "daily-progress" },
+    h("img", { src: "/ridge.svg", alt: "", width: 420, height: 156 }),
+    h("div", { class: "daily-body" },
+      h("h2", {}, "Daily progress"),
+      h("p", {}, h("strong", {}, reviewed), ` of ${picks.length} reviewed`),
+      h("progress", { value: reviewed, max: picks.length, "aria-label": "Picks reviewed" }),
+      h("dl", {}, totals.map(([key, label]) => h("div", {}, h("dt", {}, label), h("dd", {}, count(key))))),
+    ),
+  );
 }
 
 function keysLine() {
@@ -86,11 +122,11 @@ function pickItem(screen, pick, index) {
   const marked = pick.status !== "new";
   return h(
     "li",
-    { class: marked ? "pick marked" : "pick", onClick: () => select(screen, index) },
-    h("span", { class: "number" }, pick.number),
-    score(pick.score),
-    h("div", {}, title(pick), facts(pick), reasons(pick), actions(screen, pick, index)),
-    h("div", { class: "aside" }, marked && badge(pick.status)),
+    { class: marked ? "pick marked" : "pick", onClick: () => select(screen, index, false) },
+    monogram(pick.company),
+    h("div", { class: "pick-title" }, title(pick), h("span", { class: "number" }, pick.number),
+      marked && badge(pick.status)),
+    score(pick.score), facts(pick), reasons(pick), actions(screen, pick),
   );
 }
 
@@ -105,10 +141,10 @@ function facts(pick) {
     "p",
     { class: "facts" },
     h("span", { class: "company" }, pick.company),
-    pick.place && h("span", {}, pick.place),
-    pick.remote && pick.place !== "Remote" && h("span", {}, "Remote"),
-    pick.salary && h("span", {}, pick.salary),
-    pick.posted && h("span", {}, `posted ${pick.posted}`),
+    pick.place && h("span", {}, icon("pin"), pick.place),
+    pick.remote && pick.place !== "Remote" && h("span", { class: "remote" }, "Remote"),
+    pick.salary && h("span", {}, icon("pay"), pick.salary),
+    pick.posted && h("span", {}, icon("later"), `posted ${pick.posted}`),
     h("span", {}, `via ${pick.source}`),
   );
 }
@@ -119,7 +155,7 @@ function reasons(pick) {
   return h("ul", { class: "reasons" }, pick.reasons.map((reason) => h("li", {}, linkify(reason))));
 }
 
-function actions(screen, pick, index) {
+function actions(screen, pick) {
   return h(
     "div",
     { class: "actions" },
@@ -128,17 +164,23 @@ function actions(screen, pick, index) {
       { kind: "primary", disabled: pick.url === "#", icon: "open" }),
     MARKS.map(([status, name, , drawing]) => {
       const pressed = pick.status === status;
-      return button(name, () => queue(screen, () => mark(screen, index, status)), { pressed, icon: drawing });
+      const markPick = () => mark(screen, screen.picks.findIndex((job) => job.id === pick.id), status);
+      return button(name, () => queue(screen, markPick), { pressed, icon: drawing });
     }),
   );
 }
 
 // Make the pick at a place in the list the one the keys act on, staying inside the list, and bring it in view.
-function select(screen, index) {
+function select(screen, index, reveal) {
   screen.selected = Math.max(0, Math.min(index, screen.picks.length - 1));
   place = screen.selected;
   screen.items.forEach((item, place) => item.classList.toggle("selected", place === screen.selected));
-  if (screen.items.length) screen.items[screen.selected].scrollIntoView({ block: "nearest" });
+  if (reveal && screen.items.length) screen.items[screen.selected].scrollIntoView({ block: "nearest" });
+}
+
+function move(screen, index) {
+  select(screen, index, true);
+  screen.items[screen.selected]?.querySelector("h2 a").focus({ preventScroll: true });
 }
 
 // Go to the Job screen of a pick.
@@ -158,8 +200,8 @@ async function mark(screen, index, status) {
   const pick = screen.picks[index];
   if (!pick || pick.status === status) return;
   if (!(await setStatus(pick, status, `#${pick.number}`))) return;
-  screen.selected = index + 1;
-  await load(screen);
+  screen.selected = screen.newOnly ? index : index + 1;
+  await load(screen, true);
   const [, , said] = MARKS.find(([name]) => name === status);
   toast(`#${pick.number} ${said}`, { undo: () => queue(screen, () => restore(screen, pick)) });
 }
@@ -173,5 +215,6 @@ async function restore(screen, pick) {
 
 // The score as a number inside a ring that goes as far round as the score, full at 1.
 function score(value) {
-  return h("div", { class: "score" }, enso(value, { size: 52 }), h("strong", {}, value.toFixed(2)));
+  return h("div", { class: "score", title: "Match score", role: "img", "aria-label": `Match score ${value.toFixed(2)}` },
+    enso(value, { size: 52 }), h("strong", {}, value.toFixed(2)));
 }
