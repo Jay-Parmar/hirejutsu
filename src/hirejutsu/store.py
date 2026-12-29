@@ -586,16 +586,21 @@ class Store:
             "SELECT * FROM fetches WHERE id IN (SELECT MAX(id) FROM fetches GROUP BY source) ORDER BY source"
         ).fetchall()
 
-    def prune(self, not_seen_since: datetime) -> int:
-        """Delete old untouched jobs without picks or application plans."""
+    def prune(self, not_seen_since: datetime, *, preview: bool = False) -> int:
+        """Count or remove untouched jobs without picks, notes, alerts or plans."""
+        eligible = """
+            FROM jobs WHERE status = 'new' AND note = '' AND last_seen < ?
+            AND id NOT IN (SELECT job_id FROM picks)
+            AND id NOT IN (SELECT job_id FROM application_plans)
+            AND id NOT IN (SELECT job_id FROM alerts)
+            AND id NOT IN (SELECT job_id FROM events)
+        """
+        cutoff = (_to_text(not_seen_since),)
+        if preview:
+            return self.conn.execute("SELECT COUNT(*) " + eligible, cutoff).fetchone()[0]
         with self.conn:
             self._expire_ai_replies()
-            cursor = self.conn.execute(
-                "DELETE FROM jobs WHERE status = 'new' AND last_seen < ? AND id NOT IN (SELECT job_id FROM picks) "
-                "AND id NOT IN (SELECT job_id FROM application_plans)",
-                (_to_text(not_seen_since),),
-            )
-        return cursor.rowcount
+            return self.conn.execute("DELETE " + eligible, cutoff).rowcount
 
     def ai_reply(self, job_id: int, task: str, key: str) -> str | None:
         row = self.conn.execute(
