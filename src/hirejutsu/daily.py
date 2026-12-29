@@ -19,7 +19,7 @@ def candidates(store: Store, now: datetime) -> list[Job]:
     """New jobs that are still listed and were not picked on an earlier day."""
     shown = store.picked_job_ids(before=now.date())
     recent = store.find_jobs(statuses=["new"], seen_since=now - timedelta(days=STALE_AFTER_DAYS))
-    return [job for job in recent if job.id not in shown and not job.closed_at]
+    return direct.prefer_hosted([job for job in recent if job.id not in shown and not job.closed_at])
 
 
 def ranking_settings(config: Config) -> dict:
@@ -70,15 +70,16 @@ def pick_more(matches: list[Match], earlier: list[Match], top: int, per_company:
     """Like ranking's pick for a day with earlier picks: no job picked twice and per_company over the whole day."""
     chosen: list[Match] = []
     ids = {match.job.id for match in earlier}
-    seen = {match.job.fingerprint for match in earlier}
+    seen = {match.job.posting_key for match in earlier}
     per = Counter(match.job.company.strip().lower() for match in earlier)
     for match in matches:
         if match.score <= 0 or len(chosen) >= top:
             break
         company = match.job.company.strip().lower()
-        if match.job.id in ids or match.job.fingerprint in seen or per[company] >= per_company:
+        key = match.job.posting_key
+        if match.job.id in ids or key in seen or per[company] >= per_company:
             continue
-        seen.add(match.job.fingerprint)
+        seen.add(key)
         per[company] += 1
         chosen.append(match)
     return chosen
