@@ -131,6 +131,13 @@ MIGRATIONS = [
         PRIMARY KEY (day, task)
     );
     """,
+    """
+    CREATE TABLE form_usage (
+        day TEXT NOT NULL, portal TEXT NOT NULL, status TEXT NOT NULL, reason TEXT NOT NULL,
+        attempts INTEGER NOT NULL, seconds REAL NOT NULL,
+        PRIMARY KEY (day, portal, status, reason)
+    );
+    """,
 ]
 
 

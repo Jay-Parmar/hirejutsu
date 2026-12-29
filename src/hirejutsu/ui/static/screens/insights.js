@@ -7,6 +7,7 @@ import { badge, button, card, fill, h, head, table, toast } from "../parts.js";
 const TABS = [
   ["", "What works"],
   ["resume", "Your resume"],
+  ["automation", "Automation"],
 ];
 const ANSWERS = [
   ["Applied", (group) => group.label],
@@ -26,7 +27,39 @@ const SKIPS = [
 
 export async function show(root, { query }) {
   if (query.get("part") === "resume") await showResume(root);
+  else if (query.get("part") === "automation") await showAutomation(root);
   else await showWorks(root);
+}
+
+async function showAutomation(root) {
+  const { days, tasks, portals } = await get("/api/automation");
+  const count = (key) => tasks.reduce((total, row) => total + row[key], 0);
+  const ready = portals.reduce((total, row) => total + row.ready, 0);
+  const runs = portals.reduce((total, row) => total + row.runs, 0);
+  fill(root, head("Insights", `Last ${days} days`), tabs("automation"),
+    card("Form handoffs",
+      h("p", { class: "total" }, `${ready} of ${runs}`, h("span", {}, " ready for review")),
+      portals.length > 0 && table([
+        ["Portal", (row) => row.portal],
+        ["Ready", (row) => row.ready, "number"],
+        ["Needs attention", (row) => row.runs - row.ready, "number"],
+        ["Average wait", (row) => `${row.seconds}s`, "number"],
+        ["Top issue", (row) => row.issue.replaceAll("_", " ") || "None"],
+      ], portals),
+      h("p", { class: "more" }, "Counts each fill attempt up to handoff. Review time and submissions are separate.")),
+    card("Model usage",
+      h("p", { class: "total" }, count("calls"), h("span", {}, " requests")),
+      tasks.length > 0 && table([
+        ["Task", (row) => row.task],
+        ["Calls", (row) => row.calls, "number"],
+        ["Failed", (row) => row.failed, "number"],
+        ["Reused results", (row) => row.reused, "number"],
+        ["Input characters", (row) => row.input_chars.toLocaleString(), "number"],
+        ["Input tokens", (row) => row.metered ? row.input_tokens.toLocaleString() : "Unknown", "number"],
+        ["Output tokens", (row) => row.metered ? row.output_tokens.toLocaleString() : "Unknown", "number"],
+      ], tasks),
+      h("p", { class: "more" }, `Providers reported tokens for ${count("metered")} of ${count("calls")} requests. ` +
+        "External agent sessions are excluded.")));
 }
 
 // The tabs, with the one that shows marked.

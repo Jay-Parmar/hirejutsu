@@ -3,13 +3,14 @@
 import hashlib
 import json
 import os
+import time
 from contextlib import ExitStack, contextmanager
 from dataclasses import asdict
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Callable
 
-from . import ashby_application, greenhouse_application, lever_application
+from . import ashby_application, greenhouse_application, lever_application, usage
 from .app import App
 from .applicant import Applicant, load_applicant
 from .errors import HirejutsuError
@@ -148,8 +149,11 @@ def execute(app: App, job_id: int, handoff: Callable[[dict], None]) -> None:
         if not app.store.claim_application(job_id, plan):
             raise ApplicationBlocked("plan_changed_or_unavailable")
 
+        started = time.monotonic()
+
         def publish(result: dict) -> None:
             app.store.finish_application(job_id, result)
+            usage.handoff(app.store, plan["portal"], result, time.monotonic() - started)
             handoff(result)
 
         try:

@@ -1,4 +1,4 @@
-"""Local model counters, grouped by day and task."""
+"""Local counters for model calls and application handoffs."""
 
 import logging
 import sqlite3
@@ -61,3 +61,37 @@ def summary(store: Store) -> dict:
         FROM model_usage WHERE day >= ? GROUP BY task ORDER BY task
     """, (since.isoformat(),))
     return {"days": 30, "tasks": [dict(row) for row in rows]}
+
+
+def handoff(store: Store, portal: str, result: dict, seconds: float) -> None:
+    """Count one browser attempt up to the first handoff, before human review."""
+    try:
+        with store.conn:
+            store.conn.execute("""
+                INSERT INTO form_usage VALUES (?, ?, ?, ?, 1, ?)
+                ON CONFLICT(day, portal, status, reason) DO UPDATE SET
+                    attempts = attempts + 1, seconds = seconds + excluded.seconds
+            """, (date.today().isoformat(), portal, result["status"], result.get("reason", ""), seconds))
+    except sqlite3.Error:
+        logging.getLogger(__name__).warning("Could not save application totals")
+
+
+def forms(store: Store) -> list[dict]:
+    since = date.today() - timedelta(days=29)
+    rows = store.conn.execute("""
+        SELECT portal, status, reason, SUM(attempts) AS attempts, SUM(seconds) AS seconds
+        FROM form_usage WHERE day >= ? GROUP BY portal, status, reason
+        ORDER BY portal, attempts DESC, reason
+    """, (since.isoformat(),))
+    totals = {}
+    for portal, status, reason, attempts, seconds in rows:
+        item = totals.setdefault(portal, {"portal": portal, "runs": 0, "ready": 0, "seconds": 0, "issue": ""})
+        item["runs"] += attempts
+        item["seconds"] += seconds
+        if status == "ready_for_review":
+            item["ready"] += attempts
+        elif not item["issue"]:
+            item["issue"] = reason or status
+    for item in totals.values():
+        item["seconds"] = round(item["seconds"] / item["runs"], 1)
+    return list(totals.values())
