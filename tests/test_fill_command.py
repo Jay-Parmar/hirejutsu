@@ -328,7 +328,7 @@ def test_a_saved_greenhouse_job_uses_the_verified_company_board(tmp_path, monkey
 def test_pasted_url_still_matches_earlier_plans_and_receipts(tmp_path, monkeypatch, capsys, applied):
     home = make_home(tmp_path)
     original = "https://jobs.lever.co/acme/engineer"
-    job = Job("lever", "engineer", "Engineer", "Acme", original)
+    job = Job("linkedin", "engineer", "Engineer", "Acme", original)
     with Store(tmp_path / "hirejutsu.db") as store:
         store.upsert_jobs([job], datetime.now(timezone.utc))
         if applied:
