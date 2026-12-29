@@ -164,14 +164,16 @@ def test_an_ashby_form_is_filled_in_the_browser(window):
     report = fill_form(page, "ashby", DETAILS)
     assert {field.label: field.value for field in page.fields()} == {
         "Name": "Asha Rao", "Email": "asha@example.com", "Phone Number": "+91 9876543210", "Resume": "",
-        "Current Company": "Acme", BASED: "", "Are you authorized to work in the United States?": "Yes",
-        SPONSORSHIP: "No", "Are you open to relocating to Pune for this hybrid role?": "Yes, I am open to relocation",
+        "Current Company": "Acme", BASED: "", "Are you authorized to work in the United States?": "",
+        SPONSORSHIP: "", "Are you open to relocating to Pune for this hybrid role?": "Yes, I am open to relocation",
         "Linkedin Profile": "https://www.linkedin.com/in/asha", "Portfolio or other website": "https://asha.dev",
         "Additional Information": "", "Gender": "Female", "Race": "Asian (Not Hispanic or Latino)",
         "Veteran Status": "",
     }
-    assert [field.label for field in report.left] == ["Resume", BASED, "Additional Information", "Veteran Status"]
-    assert ("Are you authorized to work in the United States?", "Yes") in report.filled
+    assert [field.label for field in report.left] == [
+        "Resume", BASED, "Are you authorized to work in the United States?", SPONSORSHIP,
+        "Additional Information", "Veteran Status",
+    ]
 
 
 def test_a_greenhouse_form_is_filled_in_the_browser(window):
@@ -181,13 +183,14 @@ def test_a_greenhouse_form_is_filled_in_the_browser(window):
         "First Name": "Asha", "Last Name": "Rao", "Preferred First Name": "", "Email": "asha@example.com",
         "Country": "India +91", "Phone": "9876543210", "Location (City)": "Pune, Maharashtra, India",
         "Resume/CV": "", "Cover Letter": "", "LinkedIn Profile": "https://www.linkedin.com/in/asha",
-        "Website": "https://asha.dev", "Will you now or in the future require visa sponsorship?": "No",
+        "Website": "https://asha.dev", "Will you now or in the future require visa sponsorship?": "",
         "Are you open to relocation for this role?": "Yes", ADDRESS: "", "Why Acme?": "", "Agreement to Arbitrate": "",
         "Gender": "Female", "Are you Hispanic/Latino?": "", "Veteran Status": "",
         "Disability Status": "No, I do not have a disability and have not had one in the past",
     }
     assert [field.label for field in report.left] == [
-        "Preferred First Name", "Resume/CV", "Cover Letter", ADDRESS, "Why Acme?", "Agreement to Arbitrate",
+        "Preferred First Name", "Resume/CV", "Cover Letter", "Will you now or in the future require visa sponsorship?",
+        ADDRESS, "Why Acme?", "Agreement to Arbitrate",
         "Are you Hispanic/Latino?", "Veteran Status",
     ]
     assert window.tab.evaluate("document.body.dataset.submitted") is None
@@ -198,7 +201,7 @@ def test_an_option_is_picked_in_the_list_of_its_own_box(window):
     # Another list on the page that shows the same answer.
     other = "<ul role=listbox><li role=option>No</li></ul>"
     window.tab.evaluate(f"document.body.insertAdjacentHTML('afterbegin', '{other}')")
-    fill_form(page, "greenhouse", Applicant(answers={"needs_sponsorship": "No"}))
+    assert page.fill(by_label(page)["Will you now or in the future require visa sponsorship?"], "No")
     assert by_label(page)["Will you now or in the future require visa sponsorship?"].value == "No"
 
 
@@ -214,7 +217,7 @@ def test_dropdowns_and_radio_buttons_are_answered_on_lever(window):
     page = open_page(window, "lever.html")
     fill_form(page, "lever", DETAILS)
     fields = by_label(page)
-    assert fields["Are you legally authorized to work in India?"].value == "yes"
+    assert fields["Are you legally authorized to work in India?"].value == ""
     assert fields["What is your notice period?"].value == "30 days"
     assert (fields["Gender"].value, fields["Race"].value) == ("Female", "Asian (Not Hispanic or Latino)")
     assert (fields["Veteran status"].value, fields["Pronouns"].value) == ("", "")
@@ -253,7 +256,7 @@ def test_a_lever_form_is_filled_once_lever_has_read_the_resume(window, tmp_path)
         "LinkedIn URL": "https://www.linkedin.com/in/asha", "Twitter URL": "", "GitHub URL": "https://github.com/asha",
         "Portfolio URL": "https://asha.dev", "Other website": "", "Please Upload a Cover Letter": letter.name,
         "Please tell us what interested you to apply to Acme": "",
-        "Are you legally authorized to work in India?": "yes", "What is your notice period?": "30 days",
+        "Are you legally authorized to work in India?": "", "What is your notice period?": "30 days",
         "If you answered no above, which country are you a citizen of?": "",
         "Add a cover letter or anything else you want to share.": "", "Gender": "Female",
         "Race": "Asian (Not Hispanic or Latino)", "Veteran status": "",
@@ -264,7 +267,7 @@ def test_a_lever_form_is_filled_once_lever_has_read_the_resume(window, tmp_path)
     assert "Full name" not in [label for label, _ in report.filled]
     assert [field.label for field in report.left] == [
         "Pronouns", "Twitter URL", "Other website", "Please tell us what interested you to apply to Acme",
-        "If you answered no above, which country are you a citizen of?",
+        "Are you legally authorized to work in India?", "If you answered no above, which country are you a citizen of?",
         "Add a cover letter or anything else you want to share.", "Veteran status",
         "I agree that Acme may keep my data for future job openings",
     ]

@@ -10,12 +10,13 @@ import re
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+from .answers import fill_questions
 from .applicant import Applicant
 from .companies import GREENHOUSE_HOSTS, companies_for, segment_after
 from .config import Config
 from .destinations import ASHBY_HOST, LEVER_HOSTS
 from .errors import HirejutsuError
-from .forms import ANSWERABLE, PAUSE, UPLOADS, Field, Report, Want, answer_key, fill_values, find, settle, words
+from .forms import PAUSE, UPLOADS, Field, Report, Want, fill_values, find, settle
 from .models import Job
 from .tailor import FOLDER, binding_path, document_revision, file_digest
 from .workday import job_page
@@ -31,8 +32,6 @@ PHONE_COUNTRY = ("country",)
 # A box that asks for a cover letter. Forms without one take it in the box for anything else to add.
 COVER_LETTER = r".*cover letter"
 ANYTHING_ELSE = r"additional information$"
-# How a question that wants a yes or a no starts.
-YES_OR_NO = r"(are|do|does|did|have|has|is|will|would|can|could)\b"
 # Voluntary self-identification: the ids Greenhouse, Lever and Ashby give each question, and how its label starts.
 SELF_ID = {
     "gender": (("gender", "eeo[gender]", "_systemfield_eeoc_gender"), r"gender$"),
@@ -145,7 +144,7 @@ def fill_form(
     fill_values(page, phone_and_place(details, page.fields()), report)
     fill_values(page, current_job(details), report)
     fill_values(page, links(details.links), report)
-    fill_questions(page, details.answers, report)
+    fill_questions(page, details, report)
     fill_values(page, self_id(details.answers), report)
     # A check box left empty is an answer too, unless the form needs it ticked.
     report.left = [item for item in page.fields() if not item.value and (item.required or item.kind != "checkbox")]
@@ -214,22 +213,6 @@ def links(urls: dict) -> list[Want]:
     ]
 
 
-def fill_questions(page, answers: dict, report: Report) -> None:
-    """Answer each question whose text asks for one of your answers."""
-    for question in page.fields():
-        key = answer_key(question.label)
-        answer = answers.get(key, "") if key else ""
-        if answer and question.kind in ANSWERABLE and suits(answer, question):
-            fill_values(page, [Want(answer, question.ids, re.escape(question.label) + "$")], report)
-
-
 def self_id(answers: dict) -> list[Want]:
     """Where your answers to the voluntary self-identification go. Questions you left empty are left for you."""
     return [Want(answers.get(key, ""), ids, label, kinds=CHOICES) for key, (ids, label) in SELF_ID.items()]
-
-
-def suits(answer: str, question: Field) -> bool:
-    """False for a yes or a no in a box for text whose question asks for more, like an address."""
-    if question.kind in ("text", "textarea") and words(answer) in ("yes", "no"):
-        return re.match(YES_OR_NO, question.label, re.IGNORECASE) is not None
-    return True

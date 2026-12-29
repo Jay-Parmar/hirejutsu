@@ -47,10 +47,15 @@ answers:
   authorized_to_work:
   needs_sponsorship:
   willing_to_relocate:
-  # Have you worked for the company before? Workday forms answer No when this is empty.
+  # Prior employment, work authorization, sponsorship and pay need a confirmed answer below.
   worked_here_before:
   # Voluntary disclosures. Leave them empty to answer them yourself.
   gender:
   ethnicity:
   veteran_status:
   disability:
+
+# Paste the employer board or posting URL and the exact question. Confirmation date uses YYYY-MM-DD.
+# For work rights and sponsorship include the country as written in the question.
+# Salary questions need a currency code and pay period. Enter only the amount as the answer.
+confirmed_answers: []

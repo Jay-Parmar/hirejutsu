@@ -360,3 +360,34 @@ def test_runner_hands_off_when_the_form_is_not_for_the_verified_posting(window, 
     lever_application.run({}, URL, DETAILS, RESUME, None, review)
     status = "needs_user" if reason == "form_unavailable" else "blocked"
     assert results == [{"status": status, "reason": reason, "filled": 0, "questions": []}]
+
+
+def test_sensitive_questions_without_confirmed_answers_keep_the_form_in_review(window):
+    questions = [
+        "Are you authorized to work in India?", "Are you authorized to work in the United States?",
+        "Are you able to work without sponsorship?", "Do you require visa sponsorship?",
+        "What is your expected annual salary (USD)?", "What is your expected monthly salary (INR)?",
+        "What is your earliest start date?",
+    ]
+    select = '<select required><option value=""></option><option>Yes</option><option>No</option></select>'
+    form = FORM.replace("<button", "".join(
+        f'<div class="application-question"><label>{label}</label>'
+        f'{select if i < 4 else "<input required>"}</div>' for i, label in enumerate(questions)
+    ) + "<button")
+    window.context.route("**/*", lambda route: route.fulfill(body=form, content_type="text/html")
+                         if route.request.url == URL else route.abort())
+    details = replace(DETAILS, answers={"authorized_to_work": "Yes", "needs_sponsorship": "No",
+                                        "expected_salary": "50000", "notice_period": "30 days"})
+    results = []
+
+    def review(outcome):
+        results.append(outcome)
+        assert window.tab.locator("select, input:not([name])").evaluate_all(
+            "items => items.map(item => item.value)") == [""] * 7
+        window.tab.close()
+
+    lever_application.run({}, URL, details, RESUME, None, review)
+    outcome, = results
+    assert (outcome["status"], outcome["filled"]) == ("needs_input", 3)
+    assert [item["label"] for item in outcome["questions"]] == questions
+    assert outcome["questions"][0]["options"] == ["Yes", "No"]

@@ -267,9 +267,9 @@ def test_questions_get_the_answer_their_text_asks_for():
     ])
     report = fill_form(page, "greenhouse", replace(DETAILS, answers=ANSWERS))
     assert [item.value for item in page.fields()] == [
-        "No", "yes", "Yes, I am open to relocation", "30 days", "18 LPA", "LinkedIn", "",
+        "", "", "Yes, I am open to relocation", "30 days", "", "LinkedIn", "",
     ]
-    assert [item.label for item in report.left] == ["Why Acme?"]
+    assert [item.ref for item in report.left] == [1, 2, 5, 7]
 
 
 def test_a_question_that_fits_two_answers_is_left():

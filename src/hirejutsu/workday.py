@@ -9,11 +9,12 @@ from dataclasses import replace
 from pathlib import Path
 from urllib.parse import urlparse
 
+from .answers import fill_questions
 from .applicant import Applicant, Position, School
 from .config import Config
 from .errors import ConfigError
 from .forms import (
-    ANSWERABLE, PAUSE, UPLOADS, Field, Report, Want, answer_key, dump_fields, fill_values, fillable, find, mentioning,
+    ANSWERABLE, PAUSE, UPLOADS, Field, Report, Want, dump_fields, fill_values, fillable, find, mentioning,
     settle, words,
 )
 
@@ -99,10 +100,11 @@ def fill_step(page, step: str, details: Applicant, skills: list[str] = (), resum
     report = Report(step)
     if step == "My Information":
         fill_values(page, information(details), report)
+        fill_questions(page, details, report)
     elif step == "My Experience":
         fill_experience(page, details, skills, resume, report)
     elif step == "Application Questions":
-        fill_questions(page, details.answers, report)
+        fill_questions(page, details, report)
     elif step in ("Voluntary Disclosures", "Self Identify"):
         fill_disclosures(page, details.answers, report)
     # A check box left empty is an answer too, unless the form needs it ticked.
@@ -145,16 +147,6 @@ def fill_links(page, links: dict, report: Report) -> None:
     fill_entries(page, WEBSITES, [[Want(url, ("url", "website"), r"url|website|link")] for url in urls], report)
 
 
-def fill_questions(page, answers: dict, report: Report) -> None:
-    """Answer each question whose text asks for one of your answers."""
-    for question in page.fields():
-        key = answer_key(question.label)
-        if key and question.kind in ANSWERABLE:
-            # Only the box's own id, as the ids inside it, like multiSelectContainer, repeat in other boxes.
-            want = Want(answers.get(key, ""), question.ids[:1], re.escape(question.label) + "$")
-            fill_values(page, [want], report)
-
-
 def fill_disclosures(page, answers: dict, report: Report) -> None:
     """Answer the voluntary disclosures you gave answers for. The others are left for you."""
     for key, (ids, pattern) in DISCLOSURES.items():
@@ -174,12 +166,6 @@ def information(details: Applicant) -> list[Want]:
     phone_code = f"{country} ({details.phone_code})" if country and details.phone_code else ""
     return [
         Want(answers.get("how_did_you_hear", ""), ("source", "sourcePrompt"), r"how did you hear"),
-        # Most people apply to companies they never worked for, so this one is answered unless told otherwise.
-        Want(
-            answers.get("worked_here_before", "No"),
-            ("candidateIsPreviousWorker", "previousWorker"),
-            r"have you (previously|ever) (worked|been employed)",
-        ),
         Want(country, ("country",), r"country( ?/ ?region)?$"),
         Want(details.first_name, ("legalName--firstName", "legalNameSection_firstName"), r"(first|given) name"),
         Want(details.last_name, ("legalName--lastName", "legalNameSection_lastName"), r"(last|family) name"),

@@ -101,12 +101,13 @@ def test_my_information_is_filled_in_the_browser(window):
     report = fill_step(open_page(window, "my-information.html"), "My Information", DETAILS)
     fields = by_id(window)
     assert {key: field.value for key, field in fields.items()} == {
-        "source": "LinkedIn", "candidateIsPreviousWorker": "No", "country": "India", "legalName--firstName": "Asha",
+        "source": "LinkedIn", "candidateIsPreviousWorker": "", "country": "India", "legalName--firstName": "Asha",
         "legalName--lastName": "Rao", "legalName--firstNameLocal": "", "preferredCheck": "", "addressLine1": "12 MG Road",
         "city": "Pune", "countryRegion": "Maharashtra", "postalCode": "411001", "phoneType": "Mobile",
         "countryPhoneCode": "India (+91)", "phoneNumber": "9876543210", "extension": "",
     }
-    assert [field.label for field in report.left] == ["Local Given Name(s)", "Phone Extension"]
+    assert report.left[0].ids[0] == "candidateIsPreviousWorker"
+    assert [field.label for field in report.left[1:]] == ["Local Given Name(s)", "Phone Extension"]
 
 
 def test_save_and_continue_is_never_clicked(window):
@@ -161,8 +162,9 @@ def test_questions_are_answered_in_the_browser(window):
     answers = {"needs_sponsorship": "No", "notice_period": "30 days", "willing_to_relocate": "Yes"}
     page = open_page(window, "questions.html")
     report = fill_step(page, "Application Questions", replace(DETAILS, answers=answers))
-    assert [field.value for field in page.fields()] == ["No", "30 days", "Yes", "", ""]
-    assert [field.label for field in report.left] == ["Why do you want to work for Acme?"]
+    assert [field.value for field in page.fields()] == ["", "30 days", "Yes", "", ""]
+    assert "sponsorship" in report.left[0].label
+    assert [field.label for field in report.left[1:]] == ["Why do you want to work for Acme?"]
 
 
 def test_disclosures_are_answered_and_the_terms_left_in_the_browser(window):

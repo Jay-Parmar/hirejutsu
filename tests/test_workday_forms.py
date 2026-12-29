@@ -125,11 +125,11 @@ def test_my_information_is_filled_from_the_details():
     report = fill_step(page, "My Information", DETAILS)
     values = {item.ref: item.value for item in page.fields()}
     assert values == {
-        1: "LinkedIn", 2: "No", 3: "India", 4: "Asha", 5: "Rao", 6: "12 MG Road", 7: "Pune", 8: "Maharashtra",
+        1: "LinkedIn", 2: "", 3: "India", 4: "Asha", 5: "Rao", 6: "12 MG Road", 7: "Pune", 8: "Maharashtra",
         9: "411001", 10: "Mobile", 11: "India (+91)", 12: "9876543210", 13: "",
     }
     assert ("Given Name(s)", "Asha") in report.filled
-    assert [item.label for item in report.left] == ["Phone Extension"]
+    assert [item.label for item in report.left] == ["Have you previously worked for Acme?", "Phone Extension"]
 
 
 def test_fields_that_have_a_value_are_kept():
@@ -150,7 +150,7 @@ def test_older_pages_are_filled_by_their_ids():
         Field(5, ("previousWorker",), "Have you worked here before?", "radio", options=("Yes", "No")),
     ])
     fill_step(page, "My Information", DETAILS)
-    assert [item.value for item in page.fields()] == ["Asha", "Pune", "Mobile", "9876543210", "No"]
+    assert [item.value for item in page.fields()] == ["Asha", "Pune", "Mobile", "9876543210", ""]
 
 
 def test_fields_without_known_ids_are_found_by_label():
@@ -159,10 +159,10 @@ def test_fields_without_known_ids_are_found_by_label():
     assert [item.value for item in page.fields()] == ["Asha", "Rao", "asha@example.com"]
 
 
-def test_worked_here_before_follows_the_answer():
+def test_prior_employment_is_never_a_global_answer():
     page = FakePage(my_information())
     fill_step(page, "My Information", replace(DETAILS, answers={"worked_here_before": "Yes"}))
-    assert page.value(2) == "Yes"
+    assert page.value(2) == ""
     assert page.value(1) == ""
 
 
@@ -322,8 +322,8 @@ def test_questions_get_the_answer_their_text_asks_for():
         Field(7, ("g7",), "Why do you want to work here?", "textarea"),
     ])
     report = fill_step(page, "Application Questions", replace(DETAILS, answers=ANSWERS))
-    assert [item.value for item in page.fields()] == ["30 days", "No", "Yes", "18 LPA", "12 LPA", "Yes", ""]
-    assert [item.label for item in report.left] == ["Why do you want to work here?"]
+    assert [item.value for item in page.fields()] == ["30 days", "", "", "", "", "Yes", ""]
+    assert [item.ref for item in report.left] == [2, 3, 4, 5, 7]
 
 
 def test_a_question_that_fits_two_answers_is_left():
