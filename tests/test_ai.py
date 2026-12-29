@@ -7,7 +7,7 @@ import requests
 import yaml
 from fakes import CLAUDE_URL, FakeClient, claude_reply, claude_scorer
 
-from hirejutsu import ai
+from hirejutsu import ai, usage
 from hirejutsu.config import Config, template
 from hirejutsu.errors import HirejutsuError
 from hirejutsu.models import Job, Match, Profile
@@ -241,6 +241,29 @@ def test_rerank_reuses_cached_scores(store):
     offline = FakeClient()
     assert ai.rerank(matches, PROFILE, settings(), store, offline)[0].reasons[0] == "AI: Fit 8"
     assert offline.calls == []
+
+
+def test_model_usage_distinguishes_batches_from_reused_jobs(store):
+    matches = saved_matches(store, 0.8, 0.7)
+    client = FakeClient({CLAUDE_URL: claude_scorer({match.job.id: 8 for match in matches})})
+    for _ in range(2):
+        ai.rerank(matches, PROFILE, settings(), store, client)
+    [row] = usage.summary(store)["tasks"]
+    assert row["task"] == "score"
+    assert (row["calls"], row["reused"], row["metered"]) == (1, 2, 0)
+    assert row["input_chars"] > 0
+
+
+def test_model_usage_tracks_only_reported_tokens(store):
+    reply = {"choices": [{"message": {"content": "OK"}}], "usage": {"prompt_tokens": 24, "completion_tokens": 1}}
+    config = settings(provider="openai")
+    ai.ask("s", "p", config, FakeClient({OPENAI_URL: reply}), store=store)
+    with pytest.raises(HirejutsuError):
+        ai.ask("s", "p", config, FakeClient({OPENAI_URL: requests.Timeout()}), store=store)
+    assert usage.summary(store)["tasks"] == [
+        {"task": "test", "calls": 2, "failed": 1, "reused": 0, "input_chars": 4, "metered": 1,
+         "input_tokens": 24, "output_tokens": 1}
+    ]
 
 
 def test_rerank_asks_again_for_a_new_resume_or_model(store):

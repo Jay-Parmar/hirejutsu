@@ -1,9 +1,11 @@
 """ai test and ai explain commands."""
 
+import json
+
 from rich.markup import escape
 from rich.text import Text
 
-from .. import ai
+from .. import ai, usage
 from ..errors import HirejutsuError
 from ..resume import load_profile
 
@@ -15,17 +17,25 @@ def register(sub) -> None:
     parser = actions.add_parser("test", help="check the ai config with one tiny request")
     parser.set_defaults(func=check)
 
+    parser = actions.add_parser("usage", help="local model counters for the last 30 days")
+    parser.set_defaults(func=show_usage)
+
     parser = actions.add_parser("explain", help="ask how well one saved job fits your resume")
     parser.add_argument("job_id", type=int, help="the job's ID, as shown in the picks table")
     parser.add_argument("--refresh", action="store_true", help="ask again even if a recent reply is saved")
     parser.set_defaults(func=explain)
 
 
+def show_usage(app, args) -> int:
+    print(json.dumps(usage.summary(app.store), separators=(",", ":")))
+    return 0
+
+
 def check(app, args) -> int:
     settings = ai.load_settings(app.config)
     app.console.print(Text(f"Testing {settings['model']} from {settings['provider']}"))
     try:
-        reply = ai.ask("Answer with one word.", "Say OK.", settings, ai.make_client(settings))
+        reply = ai.ask("Answer with one word.", "Say OK.", settings, ai.make_client(settings), store=app.store)
     except HirejutsuError as exc:
         app.console.print(f"[red]Failed:[/red] {escape(str(exc))}")
         return 1
