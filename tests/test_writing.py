@@ -1,0 +1,92 @@
+"""Only reviewed custom writing goes back into the live application."""
+
+import io
+import json
+import sys
+
+import pytest
+
+from hirejutsu import applications, writing
+from hirejutsu.agent_common import AgentError
+from hirejutsu.app import App
+from hirejutsu.cli import main
+from hirejutsu.verified_application import Handoff
+from test_applications_command import home
+from uiclient import AppClient
+
+
+@pytest.fixture
+def app(home):
+    instance = App(home)
+    with instance.store as db:
+        plan = applications.prepare(instance, 1)["plan"]
+        assert db.claim_application(1, plan)
+        questions = [
+            {"id": "why", "kind": "textarea", "label": "Why this role?", "max_length": 40},
+            {"id": "visa", "kind": "text", "label": "Describe your visa status"},
+        ]
+        db.finish_application(1, {"status": "needs_input", "reason": "required_fields", "questions": questions})
+        yield instance
+
+
+@pytest.mark.parametrize("label", [
+    "Describe your annual salary", "Why do you need sponsorship?", "Describe your disability",
+    "Tell us your gender", "Why are you authorized to work in India?", "I agree to the terms",
+    "Describe your notice period", "What is your age?", "Tell us your email", "Tell us about your religion",
+])
+def test_personal_decisions_stay_manual(label):
+    assert not writing.writing_field({"label": label, "kind": "textarea", "id": "q"})
+
+
+def draft(app):
+    [field] = writing.review(app, 1)["fields"]
+    return {"job": 1, "rev": field["rev"], "text": "I enjoy building reliable systems."}
+
+
+def test_agent_can_only_suggest_and_cannot_replay_an_approval(app, monkeypatch, capsys):
+    args = ["--home", str(app.home), "agent"]
+    assert main([*args, "writing"]) == 0
+    [job] = json.loads(capsys.readouterr().out)["jobs"]
+    assert "context" not in job
+    assert len(job["fields"]) == 1
+    assert job["fields"][0]["limit"] == 40
+    item = draft(app)
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps([{**item, "approved": True}])))
+    assert main([*args, "draft"]) == 1
+    assert json.loads(capsys.readouterr().out) == {"error": "invalid_draft"}
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps([item])))
+    assert main([*args, "draft"]) == 0
+    assert json.loads(capsys.readouterr().out) == {"drafted": 1}
+    assert main([*args, "writing", "1"]) == 0
+    assert json.loads(capsys.readouterr().out) == {"jobs": []}
+    assert writing.apply_one(app, 1, None) is None
+    with AppClient(app.home) as client:
+        path = "/api/applications/1/writing"
+        [field] = client.get(path)["fields"]
+        assert field["text"] == item["text"] and not field["approved"]
+        assert client.post(path, {"rev": item["rev"], "text": "Reviewed by me."}) == {"approved": True}
+    app.store.release_application(1)
+    assert app.store.claim_application(1, app.store.application(1)["plan"])
+    assert writing.apply_one(app, 1, None) is None
+
+
+def test_reject_stale_or_oversized_drafts_atomically(app):
+    item = draft(app)
+    with pytest.raises(AgentError, match="stale_question"):
+        writing.save(app, [item, {**item, "rev": "stale"}])
+    assert "text" not in writing.review(app, 1)["fields"][0]
+    with pytest.raises(AgentError, match="answer_too_long"):
+        writing.save(app, [{**item, "text": "\U0001f600" * 21}])
+    with pytest.raises(AgentError, match="invalid_evidence"):
+        writing.save(app, [{**item, "evidence": [4]}])
+    app.store.release_application(1)
+    with pytest.raises(AgentError, match="browser_closed"):
+        writing.save(app, [item], approve=True)
+
+
+def test_profile_change_blocks_an_approved_answer_before_browser_access(app):
+    writing.save(app, [draft(app)], approve=True)
+    (app.home / "applicant.yaml").write_text("first_name: Asha\nemail: changed@example.org\n")
+    with pytest.raises(Handoff, match="plan_changed"):
+        writing.apply_one(app, 1, None)
+    assert writing.apply_one(app, 1, None) is None

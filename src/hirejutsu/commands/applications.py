@@ -113,6 +113,8 @@ def fill_job(app, args, *, brief: bool = False) -> int:
 
     def handoff(result: dict) -> None:
         nonlocal exit_code
+        if exit_code is not None:
+            return
         exit_code = int(result["status"] == "blocked")
         if brief:
             count = len(result.get("questions", []))

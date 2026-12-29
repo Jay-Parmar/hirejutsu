@@ -4,6 +4,7 @@ import { icon } from "../icons.js";
 import { button, copy, empty, fill, h, head, keys, monogram, outside, toast } from "../parts.js";
 import { follow, start } from "../tasks.js";
 import { progress } from "./run.js";
+import { reviewAnswers } from "./writing.js";
 
 const PATH = "/api/applications";
 const PORTALS = { lever: "Lever", greenhouse: "Greenhouse", ashby: "Ashby" };
@@ -191,7 +192,10 @@ function application(screen, item) {
       note && h("p", { class: "review-note" }, note),
       item.destination && review(item),
       questions.length > 0 && h("div", { class: "questions" },
-        h("div", {}, h("h3", {}, "Questions for you"), button("Copy questions", brief)),
+        h("div", {}, h("h3", {}, "Questions for you"),
+          h("div", { class: "question-tools" },
+            button("Review answers", () => reviewAnswers(item), { icon: "tailor" }),
+            button("Copy questions", brief))),
         h("ul", {}, questions)),
     ),
     actions.length > 0 && h("div", { class: "actions" }, actions),

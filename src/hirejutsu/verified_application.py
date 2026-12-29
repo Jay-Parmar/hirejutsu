@@ -2,6 +2,7 @@
 
 import hashlib
 import re
+from dataclasses import dataclass
 from collections.abc import Callable
 from contextlib import ExitStack
 from pathlib import Path
@@ -320,6 +321,17 @@ def fill_for_review(page: VerifiedPage, details: Applicant, resume: Path, letter
     return result("ready_for_review", "form_filled", filled)
 
 
+@dataclass
+class Review:
+    """Publish a handoff and take approved answers from the same browser session."""
+
+    publish: Callable[[dict], None]
+    approved: Callable[[VerifiedPage], dict | None]
+
+    def __call__(self, outcome: dict) -> None:
+        self.publish(outcome)
+
+
 def run(settings: dict, expected: str | None, details: Applicant, resume: Path, letter: Path | None,
         handoff: Callable[[dict], None], page_type: type[VerifiedPage], form_wait: int) -> None:
     """Fill once and report the result before waiting for review."""
@@ -349,5 +361,15 @@ def run(settings: dict, expected: str | None, details: Applicant, resume: Path, 
             try:
                 while True:
                     window.wait(PAUSE)
+                    if isinstance(handoff, Review) and outcome["reason"] == "required_fields":
+                        try:
+                            update = handoff.approved(page)
+                        except Handoff as exc:
+                            update = result("needs_user", str(exc))
+                        except HirejutsuError:
+                            update = result("needs_user", "form_changed")
+                        if update:
+                            outcome = update
+                            handoff(update)
             except WindowClosed:
                 pass

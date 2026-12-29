@@ -21,6 +21,7 @@ from .forms import UPLOADS
 from .models import Job
 from .resume import load_profile
 from .store import DuplicateApplication
+from .verified_application import Review
 from .workday import load_settings
 
 PORTALS = {"lever": lever_application, "greenhouse": greenhouse_application, "ashby": ashby_application}
@@ -158,10 +159,14 @@ def execute(app: App, job_id: int, handoff: Callable[[dict], None], *, dump_fold
             raise ApplicationBlocked("plan_changed_or_unavailable")
 
         started = time.monotonic()
+        first = True
 
         def publish(result: dict) -> None:
+            nonlocal first
             app.store.finish_application(job_id, result)
-            usage.handoff(app.store, plan["portal"], result, time.monotonic() - started)
+            if first:
+                usage.handoff(app.store, plan["portal"], result, time.monotonic() - started)
+                first = False
             handoff(result)
 
         try:
@@ -188,6 +193,9 @@ def execute(app: App, job_id: int, handoff: Callable[[dict], None], *, dump_fold
                 except OSError:
                     publish({"status": "blocked", "reason": "attachment_unavailable"})
                     return
-                PORTALS[plan["portal"]].run(settings, plan["url"], details, resume, letter, publish)
+                from .writing import apply_one
+
+                session = Review(publish, lambda page: apply_one(app, job_id, page))
+                PORTALS[plan["portal"]].run(settings, plan["url"], details, resume, letter, session)
         finally:
             app.store.release_application(job_id)

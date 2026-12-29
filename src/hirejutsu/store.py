@@ -169,6 +169,31 @@ MIGRATIONS = [
         confirmed INTEGER NOT NULL CHECK (confirmed IN (0, 1))
     );
     """,
+    """
+    ALTER TABLE application_plans ADD COLUMN session INTEGER NOT NULL DEFAULT 0;
+    CREATE TABLE writing_drafts (
+        job_id INTEGER NOT NULL REFERENCES application_plans (job_id) ON DELETE CASCADE,
+        field TEXT NOT NULL,
+        revision TEXT NOT NULL,
+        body TEXT NOT NULL,
+        evidence TEXT NOT NULL,
+        approved INTEGER NOT NULL CHECK (approved IN (0, 1)),
+        PRIMARY KEY (job_id, field)
+    );
+    CREATE TRIGGER clear_approvals AFTER UPDATE OF running ON application_plans
+    BEGIN
+        UPDATE writing_drafts SET approved = 0 WHERE job_id = NEW.job_id AND approved = 1;
+    END;
+    CREATE TRIGGER reset_writing AFTER UPDATE OF plan ON application_plans
+    BEGIN
+        DELETE FROM writing_drafts WHERE job_id = NEW.job_id;
+    END;
+    CREATE TRIGGER finish_writing AFTER UPDATE OF status ON jobs
+    WHEN NEW.status NOT IN ('new', 'saved')
+    BEGIN
+        DELETE FROM writing_drafts WHERE job_id = NEW.id;
+    END;
+    """,
 ]
 
 
@@ -731,7 +756,7 @@ class Store:
         with self.conn:
             cursor = self.conn.execute(
                 """
-                UPDATE application_plans SET running = 1, result = ?
+                UPDATE application_plans SET running = 1, result = ?, session = session + 1
                 WHERE job_id = ? AND plan = ?
                   AND NOT EXISTS (SELECT 1 FROM application_plans WHERE running = 1)
                   AND EXISTS (SELECT 1 FROM jobs WHERE id = ? AND closed_at IS NULL AND status IN ('new', 'saved'))
