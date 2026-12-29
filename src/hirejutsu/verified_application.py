@@ -244,6 +244,22 @@ def result(status: str, reason: str, filled: int = 0, questions: list | None = N
     return {"status": status, "reason": reason, "filled": filled, "questions": questions or []}
 
 
+def question(field: Field) -> dict:
+    """Describe an unanswered field without copying its current value."""
+    key = field.ids[0] if field.ids else f"field-{field.ref}"
+    item = {"id": key[:100], "label": field.label[:250], "kind": field.kind}
+    if len(key) > 100 or len(field.label) > 250:
+        item["truncated"] = True
+    if field.options:
+        if len(field.options) > 32 or any(len(option) > 120 for option in field.options):
+            item["truncated"] = True
+        else:
+            item["options"] = list(field.options)
+    if field.max_length is not None:
+        item["max_length"] = field.max_length
+    return item
+
+
 def fill_for_review(page: VerifiedPage, details: Applicant, resume: Path, letter: Path | None,
                     form_wait: int) -> dict:
     if not page.until(page.fields, form_wait):
@@ -280,11 +296,7 @@ def fill_for_review(page: VerifiedPage, details: Applicant, resume: Path, letter
     kept = page.retained(fields)
     missing = {field.ref: field for field in fields if field.required and not field.value}
     invalid = [field for field in page.invalid_fields(fields) if field.ref not in missing]
-    questions = [
-        {"id": (field.ids[0] if field.ids else f"field-{field.ref}")[:100],
-         "label": field.label[:250], "kind": field.kind}
-        for field in [*missing.values(), *invalid]
-    ]
+    questions = [question(field) for field in [*missing.values(), *invalid]]
     filled = len(kept)
     uploads = resume_fields(fields)
     if len(uploads) != 1 or uploads[0] not in kept or resolve(files[0], uploads) is None:

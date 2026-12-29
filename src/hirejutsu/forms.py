@@ -53,6 +53,7 @@ class Field:
     entry: int = 0
     # The labels of its radio buttons or check boxes.
     options: tuple = ()
+    max_length: int | None = None
 
 
 @dataclass

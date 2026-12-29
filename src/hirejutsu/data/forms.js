@@ -145,6 +145,7 @@
         section: sectionOf(box),
         entry: 0,
         options: optionsOf(box, kind, control),
+        max_length: control?.maxLength >= 0 ? control.maxLength : null,
       });
     }
     return found;

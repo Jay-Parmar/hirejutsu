@@ -11,6 +11,8 @@ from docx import Document
 from hirejutsu import browser, lever_application
 from hirejutsu.applicant import Applicant, Position
 from hirejutsu.errors import HirejutsuError
+from hirejutsu.forms import Field
+from hirejutsu.verified_application import question
 
 
 URL = "https://jobs.lever.co/acme/posting/apply"
@@ -236,7 +238,7 @@ def test_required_custom_field_is_a_question_and_an_existing_value_is_preserved(
     form = FORM.replace('id="full" required', 'id="full" value="ASHA   Rao" required').replace(
         '<button type="submit">',
         '<div class="application-question"><label for="writing">Why this role?</label>'
-        '<textarea id="writing" name="writing" required></textarea></div><button type="submit">',
+        '<textarea id="writing" name="writing" maxlength="140" required></textarea></div><button type="submit">',
     )
     window.context.route("**/*", lambda route: route.fulfill(body=form, content_type="text/html")
                          if route.request.url == URL else route.abort())
@@ -250,7 +252,17 @@ def test_required_custom_field_is_a_question_and_an_existing_value_is_preserved(
 
     lever_application.run({}, URL, DETAILS, RESUME, None, review)
     assert results == [{"status": "needs_input", "reason": "required_fields", "filled": 2,
-                        "questions": [{"id": "writing", "label": "Why this role?", "kind": "textarea"}]}]
+                        "questions": [{"id": "writing", "label": "Why this role?",
+                                       "kind": "textarea", "max_length": 140}]}]
+
+
+def test_question_options_are_bounded_and_never_include_the_current_value():
+    field = Field(1, ("choices",), "Experience?", "select", value="private", options=("A", "B"))
+    assert question(field) == {"id": "choices", "label": "Experience?", "kind": "select", "options": ["A", "B"]}
+    for options in (("x" * 121,), ("x",) * 33):
+        item = question(replace(field, options=options))
+        assert item["truncated"] and "options" not in item
+    assert question(replace(field, label="?" * 251))["truncated"]
 
 
 @pytest.mark.parametrize("reason", ["invalid_fields", "cover_letter_needs_review"])
