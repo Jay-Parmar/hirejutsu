@@ -797,6 +797,41 @@ dialog .buttons {
   margin-top: 24px;
 }
 
+dialog.pick-preview {
+  width: min(34rem, calc(100vw - 32px));
+  overflow-wrap: anywhere;
+}
+
+.preview-totals {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.preview-totals div {
+  padding: 12px;
+  border-radius: var(--radius);
+  background: var(--bg);
+  font-size: var(--text-sm);
+}
+
+.preview-totals strong {
+  display: block;
+  margin-top: 4px;
+  color: var(--accent);
+  font: 600 var(--text-xl) / 1.3 var(--font-display);
+}
+
+.pick-preview h3 {
+  margin: 18px 0 8px;
+  font-size: var(--text-lg);
+}
+
+.pick-preview p strong {
+  color: var(--ink);
+}
+
 /* An empty screen or list: the bare ring of the seal, what is missing and what to do about it. */
 .empty {
   padding: 48px 24px 44px;
@@ -2790,6 +2825,54 @@ dialog.palette {
 
 .applications .review-note {
   margin: 12px 0 0;
+}
+
+.plan-facts {
+  margin-top: 10px;
+  font-size: var(--text-sm);
+}
+
+.plan-facts summary {
+  width: fit-content;
+  cursor: pointer;
+  color: var(--accent-strong);
+  font-weight: 600;
+}
+
+.plan-facts .details {
+  margin: 8px 0 0;
+}
+
+.plan-facts .details dd {
+  min-width: 0;
+}
+
+.applications .plan-change {
+  padding: 8px 12px;
+  margin: 12px 0 0;
+  border-radius: var(--radius);
+  background: var(--gold-soft);
+  color: var(--gold);
+}
+
+.record-submission {
+  overflow-wrap: anywhere;
+}
+
+.record-submission label {
+  grid-template-columns: auto 1fr;
+  align-items: start;
+  padding: 12px;
+  background: var(--soft);
+  border-radius: var(--radius);
+}
+
+.record-submission label strong {
+  display: block;
+}
+
+.record-submission .buttons {
+  flex-wrap: wrap;
 }
 
 .questions {

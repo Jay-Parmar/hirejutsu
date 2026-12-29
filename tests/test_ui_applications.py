@@ -1,9 +1,13 @@
 """Application inbox API against saved picks."""
 
+import json
 from datetime import date, datetime, timezone
 
+from hirejutsu.app import App
 from hirejutsu.models import Job, Match
 from hirejutsu.store import Store
+from hirejutsu.ui.api.applications import PAGE_SIZE, inbox
+from hirejutsu.ui.routes import Request
 from test_applications_command import home
 from uiclient import AppClient
 
@@ -53,3 +57,49 @@ def test_inbox_prepares_hosted_greenhouse_and_leaves_embedded_forms_to_manual_fi
         assert [(item["portal"], item["status"]) for item in client.get("/api/applications")["items"]] == [
             ("greenhouse", "prepared"), ("", "unsupported"),
         ]
+
+
+def test_inbox_search_and_paging_keep_reads_bounded(home):
+    app = App(home)
+    with app.store as store:
+        jobs = [Job("lever", str(i), f"Engineer {i}", "Old", f"https://jobs.lever.co/old/{i}",
+                    location="Pune", description="x" * 2000) for i in range(500)]
+        store.upsert_jobs(jobs, datetime.now(timezone.utc))
+        store.record_picks(date.today(), [Match(store.get_job(n), 0.8) for n in (1, 3)])
+        with store.conn:
+            store.conn.executemany("INSERT INTO application_plans(job_id,plan,result) VALUES (?,?,?)",
+                                   [(n, '{"portal":"lever"}', '{"status":"prepared"}') for n in range(4, 504)])
+        queries = []
+        store.conn.set_trace_callback(queries.append)
+        first = inbox(Request(app, {}, {}, {}))
+        store.conn.set_trace_callback(None)
+        assert len(queries) <= 5
+        assert first["counts"] == {"all": 502, "prepare": 1, "manual": 1, "fill": 500, "attention": 0, "review": 0}
+        assert len(first["items"]) == PAGE_SIZE
+        assert [item["id"] for item in first["items"][:3]] == [1, 3, 4]
+        assert first["items"][0]["score"] == 0.8
+        assert "xxxx" not in json.dumps(first)
+        page = inbox(Request(app, {}, {"q": "PUNE lever", "stage": "fill", "page": "2"}, {}))
+        assert page["counts"]["all"] == 500
+        assert page["items"][0]["id"] == 4 + PAGE_SIZE
+        exact = inbox(Request(app, {}, {"q": "#5", "page": "99"}, {}))
+        assert exact["page"] == exact["pages"] == 1
+        assert [item["id"] for item in exact["items"]] == [5]
+
+
+def test_inbox_flags_changed_plans_without_returning_applicant_data(home):
+    with AppClient(home) as client:
+        client.post("/api/applications/1/prepare")
+        card = client.get("/api/applications")["items"][0]
+        assert card["changed"] == []
+        assert card["destination"] == "https://jobs.lever.co/acme/backend/apply"
+        (home / "applicant.yaml").write_text("first_name: Changed\n", encoding="utf-8")
+        with Store(home / "hirejutsu.db") as store:
+            store.upsert_jobs([Job("lever", "backend", "New role", "Acme", "https://jobs.lever.co/acme/other")],
+                              datetime.now(timezone.utc))
+        updated = client.get("/api/applications")["items"][0]
+        assert updated["changed"] == ["destination", "posting", "applicant"]
+        assert updated["plan_revision"] == card["plan_revision"]
+        assert "Changed" not in str(updated)
+        for bad in ("stage=missing", "page=0", "page=-1", "page=1000000", "q=" + "a" * 257):
+            assert client.send("GET", f"/api/applications?{bad}").status == 400

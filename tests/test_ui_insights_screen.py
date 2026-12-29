@@ -191,7 +191,7 @@ def show_resume(page):
 
 def test_the_tabs_lead_to_your_resume_and_back(page):
     show_insights(page)
-    assert texts(page, ".tabs a") == ["What works", "Your resume"]
+    assert texts(page, ".tabs a") == ["What works", "Your resume", "Automation"]
     assert page.locator('.tabs a[aria-current="page"]').inner_text() == "What works"
     page.get_by_role("link", name="Your resume").click()
     expect(page.locator('.tabs a[aria-current="page"]')).to_have_text("Your resume")
@@ -199,6 +199,10 @@ def test_the_tabs_lead_to_your_resume_and_back(page):
     assert page.locator('#nav a[aria-current="page"]').inner_text() == "Insights"
     page.go_back()
     expect(card(page, "Applications")).to_have_count(1)
+    page.get_by_role("link", name="Automation", exact=True).click()
+    expect(card(page, "Model usage")).to_have_count(1)
+    expect(card(page, "Form handoffs")).to_contain_text("0 of 0")
+    expect(card(page, "Recent picks")).to_contain_text("0 supported")
 
 
 def test_your_resume_shows_what_hirejutsu_read_from_it(page, home):

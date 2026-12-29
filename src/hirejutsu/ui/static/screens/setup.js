@@ -16,10 +16,10 @@ const STEPS = [
 const KINDS = /\.(pdf|docx|txt|md)$/i;
 const LARGEST = 5_000_000;
 
-export async function show(root, { query }) {
+export async function show(root, { query, protect }) {
   root.classList.add("setup");
   const index = Math.max(0, STEPS.findIndex(([name]) => name === query.get("step")));
-  const content = await STEPS[index][2]();
+  const content = await STEPS[index][2](protect);
   fill(root, head("Set up hirejutsu", `Step ${index + 1} of ${STEPS.length}`), progress(index), content);
 }
 
@@ -75,6 +75,7 @@ async function resumeStep() {
       next.disabled = !canContinue && !resume;
     }
     if (!resume) return;
+    if (data.needed || data.step) progressSaved({ step: "search" });
     fill(read, readOut(resume));
     choose.textContent = "Choose another file";
     choose.classList.remove("primary");
@@ -124,6 +125,8 @@ function readOut(resume) {
   const none = "none found";
   return [
     h("p", {}, h("strong", {}, `Read ${resume.name}`)),
+    /\.(txt|md)$/i.test(resume.name) && h("p", { class: "hint" },
+      "This file works for job matching. Add a PDF or DOCX resume to upload it to application forms."),
     h(
       "dl",
       { class: "details" },
@@ -173,24 +176,20 @@ function base64(file) {
 }
 
 // What you are looking for: the first group of Settings. Next saves it, which starts config.yaml when there is none.
-async function searchStep() {
+async function searchStep(protect) {
   const [settings, setup] = await Promise.all([get("/api/settings"), get("/api/setup")]);
   const form = h("form", { novalidate: true }, settingsGroup(settings.groups[0]), steps("resume"));
   // What the resume gives when the boxes are left empty.
   const { titles, years } = setup.resume;
   if (titles && titles.length) form.querySelector('[name="profile.titles"]').placeholder = titles.join(", ");
   if (years) form.querySelector('[name="profile.years"]').placeholder = String(years);
-  form.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const answer = await post("/api/settings", { values: changes(form) });
-    if (!mistakes(form, answer.errors || {})) go("details");
-  });
+  saveStep(form, protect, "/api/settings", "details");
   return form;
 }
 
 // Your details for forms and emails, the ones every form asks for. New ones start from what your resume says, as
 // hirejutsu applicant --edit does.
-async function detailsStep() {
+async function detailsStep(protect) {
   const data = await get("/api/details");
   const [you, , links] = data.groups;
   const form = h(
@@ -206,12 +205,35 @@ async function detailsStep() {
     const box = form.querySelector(`[name="${key}"]`);
     if (box) box.value = value;
   }
+  saveStep(form, protect, "/api/details", "done");
+  return form;
+}
+
+function progressSaved(detail) {
+  window.dispatchEvent(new CustomEvent("setup-progress", { detail }));
+}
+
+function saveStep(form, protect, endpoint, next) {
+  const initial = JSON.stringify(changes(form));
+  let saved = false;
+  protect(() => !saved && JSON.stringify(changes(form)) !== initial);
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
-    const answer = await post("/api/details", { values: changes(form) });
-    if (!mistakes(form, answer.errors || {})) go("done");
+    if (form.inert) return;
+    form.inert = true;
+    try {
+      const answer = await post(endpoint, { values: changes(form) });
+      if (!form.isConnected) return;
+      form.inert = false;
+      if (mistakes(form, answer.errors || {})) return;
+      form.inert = true;
+      progressSaved(await post("/api/setup/progress", { step: next }));
+      saved = true;
+      if (form.isConnected) go(next);
+    } finally {
+      form.inert = false;
+    }
   });
-  return form;
 }
 
 // How to get your first picks: a run, from the Run screen.

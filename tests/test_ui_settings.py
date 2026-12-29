@@ -3,10 +3,13 @@
 import json
 import os
 import queue
+from datetime import datetime, timezone
 
 import pytest
 
 from hirejutsu.config import template
+from hirejutsu.models import Job
+from hirejutsu.store import Store
 from hirejutsu.ui.api import settings
 from hirejutsu.yamlfile import comments
 from uiclient import AppClient
@@ -208,3 +211,44 @@ def test_open_config_yaml_starts_it_when_there_is_none(tmp_path, monkeypatch):
         client.post("/api/settings/open")
     assert opened.get(timeout=10) == tmp_path / "config.yaml"
     assert saved(tmp_path) == template()
+
+
+def test_preview_compares_filters_without_saving_or_touching_picks(client, tmp_path):
+    (tmp_path / "cv.txt").write_text("Python developer", encoding="utf8")
+    now = datetime.now(timezone.utc)
+    with Store(tmp_path / "hirejutsu.db") as store:
+        store.upsert_jobs([
+            Job("demo", "1", "Backend Engineer", "Acme", "https://example.org/1", "Pune"),
+            Job("demo", "2", "Backend Engineer", "Beta", "https://example.org/2", "Delhi"),
+        ], now)
+    result = client.post("/api/settings/preview", {"values": {"profile.locations": "Delhi"}})
+    assert result == {
+        "available": 2, "before": 1, "after": 1,
+        "added": {"count": 1, "examples": [{"id": 2, "title": "Backend Engineer", "company": "Beta",
+                                            "reason": "Delhi is not one of your locations"}]},
+        "removed": {"count": 1, "examples": [{"id": 1, "title": "Backend Engineer", "company": "Acme",
+                                              "reason": "Pune is not one of your locations"}]},
+    }
+    assert saved(tmp_path) == CONFIG
+    with Store(tmp_path / "hirejutsu.db") as store:
+        assert store.picks(now.date()) == []
+        assert store.histories() == {}
+
+
+def test_preview_shows_only_a_few_examples_and_keeps_totals(client, tmp_path):
+    (tmp_path / "cv.txt").write_text("Python developer", encoding="utf8")
+    with Store(tmp_path / "hirejutsu.db") as store:
+        store.upsert_jobs([Job("demo", str(i), "Backend Engineer", f"Acme {i}", f"https://example.org/{i}")
+                           for i in range(9)], datetime.now(timezone.utc))
+    result = client.post("/api/settings/preview", {"values": {"ranking.top": "1"}})
+    assert result["after"] == 1
+    assert result["removed"]["count"] == 8
+    assert len(result["removed"]["examples"]) == 3
+    assert result["removed"]["examples"][0]["reason"] == "below the daily cutoff"
+
+
+def test_preview_validates_settings_and_handles_no_jobs(client, tmp_path):
+    assert client.post("/api/settings/preview", {"values": {}}) == {"available": 0}
+    result = client.post("/api/settings/preview", {"values": {"ranking.top": "1000"}})
+    assert "ranking.top" in result["errors"]
+    assert saved(tmp_path) == CONFIG

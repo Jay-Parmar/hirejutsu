@@ -14,6 +14,7 @@ from ..routes import ApiError, Request, route
 # The kinds of resume hirejutsu reads, and the largest the setup takes, in bytes.
 KINDS = (".pdf", ".docx", ".txt", ".md")
 MAX_RESUME = 5_000_000
+PROGRESS = ".setup-step"
 # Names Windows keeps for devices. No file can have one, whatever its extension.
 DEVICES = {"CON", "PRN", "AUX", "NUL", *(f"COM{number}" for number in range(1, 10)),
            *(f"LPT{number}" for number in range(1, 10))}
@@ -24,8 +25,31 @@ def setup(request: Request) -> dict:
     """Whether a new user needs the setup, where the data folder is and what was read from the resume."""
     app = request.app
     resume = read_resume(app.config)
-    return {"needed": not (app.home / CONFIG_NAME).exists() or not resume["read"], "folder": str(app.home),
-            "resume": resume}
+    needed = not (app.home / CONFIG_NAME).exists() or not resume["read"]
+    result = {"needed": needed, "folder": str(app.home), "resume": resume}
+    if not needed:
+        try:
+            step = (app.home / PROGRESS).read_text(encoding="utf-8").strip()
+        except FileNotFoundError:
+            return result
+        if step in ("search", "details"):
+            result["step"] = step
+    return result
+
+
+@route("POST", "/api/setup/progress")
+def progress(request: Request) -> dict:
+    """Remember the next unfinished step for a new profile."""
+    step = request.text("step")
+    path = request.app.home / PROGRESS
+    if step not in ("details", "done"):
+        raise ApiError("Unknown setup step")
+    if step == "done":
+        path.unlink(missing_ok=True)
+    elif path.exists():
+        path.write_text(step, encoding="utf-8")
+        return {"step": step}
+    return {}
 
 
 @route("POST", "/api/setup/resume")
@@ -41,9 +65,12 @@ def choose_resume(request: Request) -> dict:
     if (home / name).exists() and (home / name).read_bytes() != data and request.body.get("replace") is not True:
         return {"exists": name}
     check_text(name, data)
+    onboarding = not (home / CONFIG_NAME).exists() or not read_resume(request.app.config)["read"]
     init_home(home)
     (home / name).write_bytes(data)
     update_file(home / CONFIG_NAME, {("resume",): name})
+    if onboarding or (home / PROGRESS).exists():
+        (home / PROGRESS).write_text("search", encoding="utf-8")
     return read_resume(load_config(home))
 
 

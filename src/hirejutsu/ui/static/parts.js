@@ -181,7 +181,7 @@ export function keys(handlers) {
     // Enter on a link or a button is for that link or button.
     if (event.key === "Enter" && event.target.closest("a, button")) return;
     event.preventDefault();
-    handler();
+    if (!event.repeat || event.key === "j" || event.key === "k") handler();
   };
   document.addEventListener("keydown", listen);
   return () => document.removeEventListener("keydown", listen);

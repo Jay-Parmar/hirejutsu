@@ -77,6 +77,19 @@ def test_the_resume_chosen_is_kept_in_the_data_folder_and_used(tmp_path, client)
     config = (tmp_path / "config.yaml").read_text(encoding="utf-8")
     assert config == template().replace("resume: resume.pdf", "resume: cv.txt")
     assert client.get("/api/setup")["needed"] is False
+    assert client.get("/api/setup")["step"] == "search"
+    assert client.send("POST", "/api/setup/progress", {"step": "unknown"}).status == 400
+    assert client.post("/api/setup/progress", {"step": "details"}) == {"step": "details"}
+    assert client.get("/api/setup")["step"] == "details"
+    assert client.post("/api/setup/progress", {"step": "done"}) == {}
+    assert "step" not in client.get("/api/setup")
+
+
+def test_updating_a_working_resume_does_not_restart_setup(tmp_path, client):
+    (tmp_path / "config.yaml").write_text("resume: previous.txt\n", encoding="utf-8")
+    (tmp_path / "previous.txt").write_text(RESUME, encoding="utf-8")
+    client.post("/api/setup/resume", {"name": "cv.txt", "data": encoded(RESUME)})
+    assert "step" not in client.get("/api/setup")
 
 
 def test_choosing_a_resume_changes_only_its_line_in_the_config(tmp_path, client):

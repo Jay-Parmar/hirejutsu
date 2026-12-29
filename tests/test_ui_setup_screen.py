@@ -251,6 +251,34 @@ def test_back_goes_to_the_step_before(page):
     assert page.url.endswith("#/setup")
 
 
+def test_setup_keeps_edits_on_cancel_and_resumes_after_reopening(page, resume, client):
+    page.locator("input[type=file]").set_input_files(str(resume))
+    expect(page.locator(".read")).to_contain_text("PDF or DOCX")
+    page.goto(client.server.start_url)
+    expect(current(page)).to_have_text("What you are looking for")
+    titles = page.get_by_label("Target titles")
+    titles.fill("Data Engineer")
+    page.get_by_role("button", name="Back").click()
+    dialog = page.get_by_role("dialog", name="Discard unsaved changes?")
+    dialog.get_by_role("button", name="Cancel").click()
+    expect(titles).to_have_value("Data Engineer")
+    expect(page).to_have_url(re.compile("step=search$"))
+    page.get_by_role("button", name="Next").click()
+    expect(current(page)).to_have_text("Your details")
+    expect(page.get_by_label("Email")).to_have_value("asha@example.com")
+    page.get_by_role("link", name="Today").click()
+    expect(page.locator("h1")).to_have_text("Today")
+    page.get_by_role("link", name="Resume setup").click()
+    expect(current(page)).to_have_text("Your details")
+    page.goto(client.server.start_url)
+    expect(current(page)).to_have_text("Your details")
+    page.get_by_role("button", name="Next").click()
+    expect(current(page)).to_have_text("Your first picks")
+    expect(page.get_by_role("link", name="Resume setup")).to_have_count(0)
+    page.goto(client.server.start_url)
+    expect(page.locator("h1")).to_have_text("Today")
+
+
 def test_in_a_narrow_window_the_setup_fits_its_width(page):
     page.set_viewport_size({"width": 430, "height": 800})
     step(page, "search")

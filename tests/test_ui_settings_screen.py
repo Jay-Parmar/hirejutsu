@@ -2,9 +2,12 @@
 
 import queue
 import re
+from datetime import datetime, timezone
 
 import pytest
 
+from hirejutsu.models import Job
+from hirejutsu.store import Store
 from hirejutsu.ui.api import settings
 from uiclient import AppClient
 
@@ -269,3 +272,37 @@ def test_a_config_that_can_not_be_read_can_be_opened_to_mend_it(page, home, monk
     assert opened.get(timeout=10) == home / "config.yaml"
     # The browser notes the answer 400 itself.
     problems.clear()
+
+
+def test_preview_keeps_edits_and_shows_why_a_job_leaves_the_list(page, home):
+    with Store(home / "hirejutsu.db") as store:
+        store.upsert_jobs([Job("demo", "1", "Backend Engineer", "Acme", "https://example.org/1",
+                               description="Python")], datetime.now(timezone.utc))
+    page.set_viewport_size({"width": 430, "height": 800})
+    page.get_by_label("Skip companies").fill("Acme")
+    page.get_by_role("button", name="Preview picks").click()
+    dialog = page.get_by_role("dialog", name="Pick preview")
+    expect(dialog).to_contain_text("No longer picked (1)")
+    expect(dialog).to_contain_text("#1 Backend Engineer at Acme")
+    expect(dialog).to_contain_text("company matches Acme")
+    assert dialog.evaluate("node => node.scrollWidth === node.clientWidth")
+    dialog.get_by_role("button", name="Back to settings").click()
+    expect(page.get_by_label("Skip companies")).to_have_value("Acme")
+    assert saved(home) == CONFIG
+    page.get_by_role("link", name="Jobs", exact=True).click()
+    expect(page.get_by_role("dialog", name="Discard unsaved changes?")).to_be_visible()
+
+
+def test_preview_discards_a_late_result_after_an_edit(page, home):
+    def delayed(route):
+        response = route.fetch()
+        page.get_by_label("Picks a day").fill("10")
+        route.fulfill(response=response)
+
+    page.route("**/api/settings/preview", delayed, times=1)
+    page.get_by_label("Picks a day").fill("5")
+    page.get_by_role("button", name="Preview picks").click()
+    expect(page.locator(".toast span")).to_have_text("Settings changed. Preview again.")
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    expect(page.get_by_label("Picks a day")).to_have_value("10")
+    assert saved(home) == CONFIG

@@ -59,6 +59,7 @@ let seen = null;
 for (const [path, screen] of SCREENS) route(path, screen.show);
 start(document.getElementById("content"), SCREENS[0][0], markCurrent);
 setupNewUser();
+window.addEventListener("setup-progress", (event) => showSetupLink(event.detail.step));
 
 document.addEventListener("click", openOutside);
 // A click with the middle button, which would open a tab in the app window's own browser.
@@ -80,7 +81,15 @@ window.addEventListener("unhandledrejection", (event) => {
 // a resume that can't be read.
 async function setupNewUser() {
   const setup = await get("/api/setup", { quiet: true }).catch(() => ({}));
-  if (setup.needed && location.hash === `#${SCREENS[0][0]}`) location.replace("#/setup");
+  showSetupLink(setup.step);
+  if (location.hash !== `#${SCREENS[0][0]}`) return;
+  if (setup.needed) location.replace("#/setup");
+  else if (setup.step) location.replace(`#/setup?step=${setup.step}`);
+}
+
+function showSetupLink(step) {
+  nav.querySelector(".resume-setup")?.remove();
+  if (step) nav.append(h("a", { class: "resume-setup", href: `#/setup?step=${step}` }, icon("setup"), "Resume setup"));
 }
 
 // Mark the link of the screen that shows, or of the screen it belongs to: Jobs for one job.

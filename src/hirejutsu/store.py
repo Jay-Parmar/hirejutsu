@@ -576,6 +576,42 @@ class Store:
         row = self.conn.execute("SELECT * FROM application_plans WHERE job_id = ?", (job_id,)).fetchone()
         return self._row_to_application(row) if row else None
 
+    def application_index(self, day: date) -> Iterable[sqlite3.Row]:
+        """Today's open picks and earlier active plans, without documents or questions."""
+        return self.conn.execute(
+            """
+            WITH queued AS (
+                SELECT job_id FROM picks WHERE day = :day
+                UNION SELECT job_id FROM application_plans
+            )
+            SELECT j.id, j.source, j.external_id, j.title, j.company, j.location, j.remote, j.url,
+                   json_extract(a.plan, '$.portal') AS portal, json_extract(a.result, '$.status') AS stage
+            FROM queued q JOIN jobs j ON j.id = q.job_id
+            LEFT JOIN picks p ON p.job_id = j.id AND p.day = :day
+            LEFT JOIN application_plans a ON a.job_id = j.id
+            WHERE a.running = 1 OR (j.closed_at IS NULL AND j.status IN ('new', 'saved'))
+            ORDER BY p.rank IS NULL, p.rank, j.id
+            """,
+            {"day": day.isoformat()},
+        )
+
+    def application_cards(self, day: date, ids: list[int]) -> list[tuple[Job, dict | None, float | None]]:
+        """Load posting and review details only for the visible page."""
+        if not ids:
+            return []
+        rows = self.conn.execute(
+            f"""
+            SELECT j.*, NULL AS first_copy, a.job_id, a.plan, a.result, a.running, p.score
+            FROM jobs j LEFT JOIN application_plans a ON a.job_id = j.id
+            LEFT JOIN picks p ON p.job_id = j.id AND p.day = ?
+            WHERE j.id IN ({','.join('?' for _ in ids)})
+            ORDER BY p.rank IS NULL, p.rank, j.id
+            """,
+            (day.isoformat(), *ids),
+        )
+        return [(self._row_to_job(row), self._row_to_application(row) if row["plan"] else None, row["score"])
+                for row in rows if row["running"] or (not row["closed_at"] and row["status"] in ("new", "saved"))]
+
     def application_plans(self, *, active_only: bool = False) -> list[dict]:
         """Plans in job ID order. Active plans are running or still eligible to fill."""
         if active_only:

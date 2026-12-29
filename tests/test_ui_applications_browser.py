@@ -5,7 +5,7 @@ import re
 from datetime import date, datetime, timezone
 from threading import Event
 
-from hirejutsu import lever_application
+from hirejutsu import applications, lever_application
 from hirejutsu.models import Job, Match
 from hirejutsu.store import Store
 from test_applications_command import home
@@ -47,9 +47,16 @@ def test_prepare_one_or_all_and_mark_only_after_review(page, home, monkeypatch):
     with Store(home / "hirejutsu.db") as store:
         assert store.get_job(1).status == "new"
     backend.get_by_role("button", name="Mark applied").click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog).to_contain_text("resume.pdf")
+    dialog.get_by_role("checkbox").check()
+    with page.expect_request("**/api/jobs/1/status") as sent:
+        dialog.get_by_role("button", name="Record submission").click()
     expect(backend).to_have_count(0)
     with Store(home / "hirejutsu.db") as store:
         assert store.get_job(1).status == "applied"
+        revision = applications.revision(store.application(1)["plan"])
+        assert sent.value.post_data_json == {"status": "applied", "confirm_plan": revision}
 
 
 def test_questions_are_text_and_an_interrupted_fill_can_retry(page, home, client, monkeypatch):
@@ -77,6 +84,18 @@ def test_questions_are_text_and_an_interrupted_fill_can_retry(page, home, client
         "job_id": 1, "title": "Backend Engineer", "company": "Acme",
         "questions": [{"id": "work", "kind": "text", "label": label}],
     }
+    submitted = backend.get_by_role("button", name="I submitted this application")
+    submitted.click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog.get_by_role("checkbox")).not_to_be_checked()
+    dialog.get_by_role("button", name="Continue later").click()
+    with Store(home / "hirejutsu.db") as store:
+        assert store.get_job(1).status == "new"
+    submitted.click()
+    with page.expect_request("**/api/jobs/1/status") as sent:
+        dialog.get_by_role("button", name="Record submission").click()
+    assert sent.value.post_data_json == {"status": "applied"}
+    expect(backend).to_have_count(0)
 
 
 def test_inbox_search_and_stage_follow_the_queue_and_survive_back(page, home):
@@ -106,6 +125,29 @@ def test_inbox_search_and_stage_follow_the_queue_and_survive_back(page, home):
     page.get_by_role("button", name="Clear filters").click()
     expect(cards).to_have_count(3)
     expect(search).to_have_value("")
+
+
+def test_page_clamps_after_filter_and_open_details_survive_refresh(page, home, client):
+    with Store(home / "hirejutsu.db") as store:
+        jobs = [Job("lever", str(i), f"Designer {i}", "Studio", f"https://jobs.lever.co/studio/{i}")
+                for i in range(20)]
+        store.upsert_jobs(jobs, datetime.now(timezone.utc))
+        store.record_picks(date.today(), [Match(store.get_job(n), 0.8) for n in range(1, 24)])
+    page.get_by_role("link", name="Applications", exact=True).click()
+    page.get_by_role("button", name="Next").first.click()
+    expect(page.locator(".job-pager span")).to_have_text("Page 2 of 2")
+    cards = page.locator(".applications .card")
+    expect(cards).to_have_count(3)
+    cards.first.locator("summary").click()
+    expect(cards.first.locator("details a")).to_have_text("https://jobs.lever.co/studio/17/apply")
+    client.post("/api/applications/23/prepare")
+    page.evaluate("window.dispatchEvent(new Event('focus'))")
+    expect(cards.last).to_contain_text("resume.pdf")
+    expect(cards.first.locator("details a")).to_be_visible()
+    page.get_by_role("searchbox").fill("#23")
+    expect(cards).to_have_count(1)
+    expect(cards.first).to_contain_text("Designer 19")
+    expect(page.locator(".job-pager")).to_have_count(0)
 
 
 def test_only_hosted_ashby_postings_with_a_job_id_can_be_prepared(page, home):
