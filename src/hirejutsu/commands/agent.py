@@ -77,6 +77,8 @@ def dispatch(app, args) -> int:
                     result = {}
     finally:
         logging.disable(level)
+    if args.operation == "writing" and args.silent and result == {"jobs": []}:
+        return 0
     if args.operation != "worker" or (result and not args.silent):
         write(result)
     return int("error" in result or "fail" in result or "issues" in result or "error" in result.get("inbox", {}))

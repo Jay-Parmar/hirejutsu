@@ -29,6 +29,7 @@ MANUAL = re.compile(
     r"demographic\w*|relocat\w*|medical|health|identif\w*|diversity|equal opportunity)\b", re.I
 )
 PAGE = 5
+FIELDS_PER_JOB = 5
 
 
 def writing_field(item: dict) -> bool:
@@ -81,6 +82,7 @@ def register(sub) -> None:
     work = sub.add_parser("writing", help="unwritten custom questions, five applications at a time")
     work.add_argument("id", nargs="?", type=job_id)
     work.add_argument("--context", action="store_true", help="include supporting resume bullets")
+    work.add_argument("--silent", action="store_true", help="print nothing when no questions need writing")
     work.add_argument("--after", type=parse_cursor, default=0)
     work.set_defaults(action=pending)
     draft = sub.add_parser("draft", help="read a JSON array of drafts on stdin for applicant review")
@@ -90,7 +92,7 @@ def register(sub) -> None:
 def pending(app, args) -> dict:
     result = {"jobs": []}
     if args.id:
-        numbers = [args.id]
+        numbers = [args.id] if args.id > args.after else []
     else:
         numbers = (row["job_id"] for row in app.store.application_questions(args.after))
     for number in numbers:
@@ -99,9 +101,15 @@ def pending(app, args) -> dict:
         if not fields:
             continue
         if len(result["jobs"]) == PAGE:
-            result["next_after"] = result["jobs"][-1]["job"]
+            if not result.get("repeat_after_draft"):
+                result["next_after"] = result["jobs"][-1]["job"]
             break
-        item = {"job": number, "fields": fields}
+        if len(fields) > FIELDS_PER_JOB:
+            # Advancing the job cursor would lose the rest of this form.
+            result["repeat_after_draft"] = True
+        item = {"job": number, "fields": [
+            {key: field[key] for key in ("id", "label", "rev", "limit")} for field in fields[:FIELDS_PER_JOB]
+        ]}
         if args.context:
             item["context"] = data["context"]
         result["jobs"].append(item)
