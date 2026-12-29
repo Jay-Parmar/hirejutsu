@@ -357,14 +357,29 @@ class Store:
 
     def application_plans(self, *, active_only: bool = False) -> list[dict]:
         """Plans in job ID order. Active plans are running or still eligible to fill."""
-        query = "SELECT application_plans.* FROM application_plans"
         if active_only:
-            query += (
-                " JOIN jobs ON jobs.id = application_plans.job_id"
-                " WHERE running = 1 OR (closed_at IS NULL AND status IN ('new', 'saved'))"
-            )
-        rows = self.conn.execute(query + " ORDER BY job_id").fetchall()
+            rows = self._active_applications(0, include_plan=True)
+        else:
+            rows = self.conn.execute("SELECT * FROM application_plans ORDER BY job_id")
         return [self._row_to_application(row) for row in rows]
+
+    def _active_applications(self, after: int, *, include_plan: bool) -> sqlite3.Cursor:
+        columns = "application_plans.*" if include_plan else "job_id, running, result"
+        return self.conn.execute(
+            f"""
+            SELECT {columns} FROM application_plans JOIN jobs ON jobs.id = job_id
+            WHERE job_id > ? AND (running = 1 OR (closed_at IS NULL AND status IN ('new', 'saved')))
+            ORDER BY job_id
+            """,
+            (after,),
+        )
+
+    def application_statuses(self, after: int = 0) -> Iterable[dict]:
+        """Active queue entries without the application plans."""
+        for row in self._active_applications(after, include_plan=False):
+            result = json.loads(row["result"])
+            yield {"job_id": row["job_id"], "running": bool(row["running"]),
+                   "status": result["status"], "reason": result.get("reason", "")}
 
     def application_questions(self, after: int) -> Iterable[dict]:
         """Unanswered fields for open jobs in job ID order."""
@@ -431,18 +446,18 @@ class Store:
 
     def release_application(self, job_id: int) -> None:
         """Release the browser slot once the runner closes, preserving any result it reported."""
-        with self.conn:
-            self.conn.execute(
-                "UPDATE application_plans SET running = 0, result = CASE WHEN result = ? THEN ? ELSE result END "
-                "WHERE job_id = ? AND running = 1",
-                (_FILLING, _INTERRUPTED, job_id),
-            )
+        self._release_applications(job_id)
 
     def recover_applications(self) -> int:
         """Clear interrupted work after taking the exclusive runner lock for the data folder."""
+        return self._release_applications(None)
+
+    def _release_applications(self, job_id: int | None) -> int:
         with self.conn:
             cursor = self.conn.execute(
-                "UPDATE application_plans SET running = 0, result = ? WHERE running = 1", (_INTERRUPTED,)
+                "UPDATE application_plans SET running = 0, result = CASE WHEN result = ? THEN ? ELSE result END "
+                "WHERE running = 1 AND (? IS NULL OR job_id = ?)",
+                (_FILLING, _INTERRUPTED, job_id, job_id),
             )
             return cursor.rowcount
 

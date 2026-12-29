@@ -95,18 +95,23 @@ def test_only_one_runner_can_hold_either_job_even_after_reporting_review(databas
         assert store.claim_application(other, plans[other])
 
 
-def test_recovery_displays_interruption_and_allows_retry(database):
+@pytest.mark.parametrize("result", [
+    None, REVIEW, {"status": "needs_input", "questions": [{"label": "Why Acme?"}]},
+    {"status": "blocked", "reason": "plan_changed"},
+])
+def test_recovery_preserves_a_published_result_and_allows_retry(database, result):
     path, plans = database
     job_id, plan = next(iter(plans.items()))
     with Store(path) as store:
         store.prepare_application(job_id, plan)
         assert store.claim_application(job_id, plan)
-        store.finish_application(job_id, REVIEW)
+        if result:
+            store.finish_application(job_id, result)
 
     with Store(path) as store:
         assert store.recover_applications() == 1
         assert store.recover_applications() == 0
-        assert store.application(job_id)["result"] == INTERRUPTED
+        assert store.application(job_id)["result"] == (result or INTERRUPTED)
         assert not store.application(job_id)["running"]
         assert store.claim_application(job_id, plan)
 

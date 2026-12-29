@@ -8,7 +8,7 @@ from rich.markup import escape
 from .. import browser
 from ..applicant import Applicant, applicant_path, load_applicant
 from ..errors import HirejutsuError
-from ..fill import NAMES, fill_form, form_page, posting, saved_link, tailored_for, wait_for_form
+from ..fill import NAMES, OutdatedDocuments, fill_form, form_page, posting, saved_link, tailored_for, wait_for_form
 from ..fit import fits, resume_texts
 from ..forms import UPLOADS, WindowClosed, dump_fields
 from ..models import Job
@@ -51,7 +51,7 @@ def fill(app, args) -> int:
             "For a Workday site at a company's own address, use 'hirejutsu workday <link>'."
         )
     system = found[0]
-    resume, letter = choose_files(app, args, job or saved_job(app, link, found))
+    resume, letter = choose_files(app, args, job or saved_job(app, link, found), details)
     if system == "workday" and letter:
         app.console.print(f"hirejutsu uploads no cover letter on Workday, so {escape(letter.name)} is left for you.")
     link = form_page(link, system)
@@ -92,15 +92,20 @@ def saved_job(app, link: str, found: tuple[str, str]) -> Job | None:
     return matches[0] if len(matches) == 1 else None
 
 
-def choose_files(app, args, job: Job | None) -> tuple[Path | None, Path | None]:
+def choose_files(app, args, job: Job | None, details: Applicant) -> tuple[Path | None, Path | None]:
     """The resume and cover letter to upload, and says which ones.
 
     A file you chose comes first, then what hirejutsu tailor wrote for the saved job. Otherwise the resume
     is the version that fits the job best, or else your resume.
     """
-    written = tailored_for(app.config, job) if job else (None, None)
     resume, why = chosen(app, args.resume, "Resume"), ""
     letter, note = chosen(app, args.cover_letter, "Cover letter"), ""
+    try:
+        written = tailored_for(app.config, job, details) if job else (None, None)
+    except OutdatedDocuments:
+        if not resume:
+            raise
+        written = (None, None)
     if not resume and written[0]:
         resume, why = written[0], f", tailored for {job.company}"
     if not resume:
@@ -146,12 +151,11 @@ def resume_skills(app, most: int) -> list[str]:
 
 
 def letter_text(letter: Path | None) -> str:
-    """A cover letter as text, for a form that takes it in a box for text. The note tailor wrote has a copy as text."""
+    """Read the selected letter for forms that accept text."""
     if letter is None:
         return ""
-    copy = letter.with_suffix(".txt")
     try:
-        return read_text(copy if copy.exists() else letter).strip()
+        return read_text(letter).strip()
     except HirejutsuError:
         return ""
 

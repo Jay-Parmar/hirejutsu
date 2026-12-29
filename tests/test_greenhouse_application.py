@@ -69,7 +69,7 @@ def test_hosted_form_preserves_existing_values_and_leaves_questions_for_review(w
         requests.append((route.request.url, route.request.method))
         if route.request.url == EU:
             route.fulfill(content_type="text/html", body=FORM.replace(
-                'autocomplete="given-name" value=""', 'autocomplete="given-name" value="Already typed"'))
+                'autocomplete="given-name" value=""', 'autocomplete="given-name" value="ASHA"'))
         elif route.request.url == EU.rsplit("/", 1)[0] + "/widgets.js":
             route.fulfill(content_type="application/javascript", path=FIXTURES / "forms" / "widgets.js")
         else:
@@ -83,7 +83,7 @@ def test_hosted_form_preserves_existing_values_and_leaves_questions_for_review(w
     def review(outcome):
         results.append(outcome)
         tab = window.tab
-        assert tab.locator("#first_name").input_value() == "Already typed"
+        assert tab.locator("#first_name").input_value() == "ASHA"
         assert tab.locator("#last_name").input_value() == DETAILS.last_name
         assert tab.locator("#email").input_value() == DETAILS.email
         assert tab.locator("#resume").evaluate("input => input.files[0].name") == RESUME.name

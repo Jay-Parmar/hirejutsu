@@ -234,7 +234,8 @@ def test_questions_only_shows_open_jobs_and_excludes_saved_answers(home, capsys)
             "next_after": None,
         })
         assert store.application(2)["running"]
-        store.release_application(2)
+        assert store.recover_applications() == 1
+        assert run(home, capsys, "questions")[1]["items"][0]["questions"] == [question]
         store.record_listings("lever", {"Acme": set()}, datetime.now(timezone.utc))
     assert run(home, capsys, "questions") == (0, {"items": [], "next_after": None})
 
@@ -255,3 +256,63 @@ def test_questions_can_page_through_jobs_without_repeating_them(home, capsys):
     _, second = run(home, capsys, "questions", "--after", str(first["next_after"]))
     assert [item["job_id"] for item in second["items"]] == [14]
     assert second["next_after"] is None
+
+
+def test_status_pages_only_active_ids_in_the_requested_stage(home, capsys):
+    jobs = [Job("lever", str(n), "Developer", "Acme", f"https://jobs.lever.co/acme/{n}") for n in range(12)]
+    with Store(home / "hirejutsu.db") as store:
+        store.upsert_jobs(jobs, datetime.now(timezone.utc))
+        for job_id in range(1, 16):
+            plan = {"url": store.get_job(job_id).url}
+            store.prepare_application(job_id, plan)
+            if job_id != 5:
+                assert store.claim_application(job_id, plan)
+                store.finish_application(job_id, {"status": "ready_for_review"})
+                store.release_application(job_id)
+        store.set_status(1, "applied")
+        store.set_status(2, "saved")
+        store.set_status(3, "skipped")
+        store.record_listings("lever", {"Acme": {store.get_job(i).key for i in range(1, 15)}},
+                              datetime.now(timezone.utc))
+    args = ("status", "--stage", "ready_for_review")
+    assert run(home, capsys, *args) == (0, {"job_ids": [2, 4, *range(6, 14)], "next_after": 13})
+    assert run(home, capsys, *args, "--after", "13") == (0, {"job_ids": [14], "next_after": None})
+    assert run(home, capsys, *args, "--after", "14") == (0, {"job_ids": [], "next_after": None})
+    assert run(home, capsys, "status", "--stage", "prepared")[1]["job_ids"] == [5]
+
+
+def test_status_stage_includes_the_running_application_until_release(home, capsys):
+    run(home, capsys, "prepare", "1")
+    with Store(home / "hirejutsu.db") as store:
+        assert store.claim_application(1, store.application(1)["plan"])
+        assert run(home, capsys, "status", "--stage", "filling")[1]["job_ids"] == [1]
+        store.finish_application(1, {"status": "needs_user", "reason": "form_unavailable"})
+        store.set_status(1, "applied")
+        assert run(home, capsys, "status", "--stage", "needs_user")[1]["job_ids"] == [1]
+        store.release_application(1)
+    assert run(home, capsys, "status", "--stage", "needs_user")[1]["job_ids"] == []
+
+
+def test_status_requires_a_stage_to_continue_after_an_id(home, capsys):
+    assert run(home, capsys, "status", "--after", "4") == (
+        1, {"job_id": None, "status": "blocked", "reason": "stage_required"},
+    )
+
+
+@pytest.mark.parametrize("args", [
+    ("prepare", "0"), ("fill", str(2**63)), ("status", str(2**63)), ("status", "abc"),
+    ("status", "--stage", "prepared", "--after", str(2**63)),
+    ("questions", "--after", str(2**63)), ("questions", "--after", "-1"),
+])
+def test_invalid_application_ids_are_usage_errors(tmp_path, capsys, args):
+    with pytest.raises(SystemExit) as error:
+        main(["--home", str(tmp_path), "applications", *args])
+    assert error.value.code == 2
+    assert "job ID" in capsys.readouterr().err
+
+
+def test_application_cursor_bounds(home, capsys):
+    assert run(home, capsys, "prepare", "1")[0] == 0
+    args = ("status", "--stage", "prepared", "--after")
+    assert run(home, capsys, *args, "0")[1]["job_ids"] == [1]
+    assert run(home, capsys, *args, str(2**63 - 1))[1] == {"job_ids": [], "next_after": None}

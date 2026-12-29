@@ -195,6 +195,19 @@ def test_what_tailor_wrote_for_the_posting_is_uploaded(client, windows, home):
         "Asha_Rao_Resume_Acme_2026-11-12.docx", "Asha_Rao_Cover_Note_Acme_2026-11-12.docx")
 
 
+def test_updated_details_require_new_documents_before_a_browser_opens(client, windows, home):
+    tailor_files(home, 1)
+    client.post("/api/applications/1/prepare")
+    (home / "applicant.yaml").write_text(DETAILS.replace("asha@", "updated@"), encoding="utf-8")
+    response = client.send("POST", "/api/applications/1/prepare", {})
+    assert response.status == 400 and "tailor your resume again" in response.json["error"]
+    client.post("/api/jobs/1/fill")
+    assert "Tailor the documents" in finish(client)["error"]
+    assert windows.opened == []
+    tailor_files(home, 1)
+    assert client.post("/api/applications/1/prepare") == {}
+
+
 def test_the_version_of_your_resume_that_fits_the_job_best_is_uploaded(client, windows, home):
     write_docx(home / "resume.docx", "Asha Rao\nBackend Engineer\nPython, Django")
     write_docx(home / "platform.docx", "Asha Rao\nPlatform Engineer\nPython, Kubernetes, Terraform")

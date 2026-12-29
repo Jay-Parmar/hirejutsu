@@ -114,12 +114,12 @@ def test_runner_respects_prefilled_values_and_reports_unanswered_questions(windo
     letter = tmp_path / "cover.txt"
     letter.write_text("A note for Acme.", encoding="utf-8")
     form = FORM.replace('type="email" class="ashby-application-form-input-text" value=""',
-                        'type="email" value="existing@example.com"')
+                        'type="email" value="ASHA@example.com"')
 
     def inspect(tab):
         assert tab.locator("#_systemfield_resume").evaluate("input => input.files[0].name") == RESUME.name
         assert tab.locator("#_systemfield_name").input_value() == DETAILS.name
-        assert tab.locator("#_systemfield_email").input_value() == "existing@example.com"
+        assert tab.locator("#_systemfield_email").input_value() == "ASHA@example.com"
         assert tab.locator('button[aria-pressed="true"]').all_text_contents() == ["Yes", "No"]
         assert tab.locator("#entry_61842ff9-labeled-radio-0").is_checked()
         assert tab.locator("textarea").input_value() == "A note for Acme."

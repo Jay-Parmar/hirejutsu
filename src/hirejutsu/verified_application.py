@@ -1,5 +1,6 @@
 """Fill a verified hosted application and hand the live form back for review."""
 
+import hashlib
 import re
 from collections.abc import Callable
 from contextlib import ExitStack
@@ -8,7 +9,7 @@ from pathlib import Path
 from . import browser
 from .applicant import Applicant
 from .errors import HirejutsuError
-from .fill import RESUME, fill_form
+from .fill import ANYTHING_ELSE, COVER_LETTER, RESUME, contact, fill_form
 from .forms import PAUSE, Field, WindowClosed, best_option, fillable, place_option, settle, words
 from .resume import read_text
 
@@ -33,6 +34,8 @@ class VerifiedPage(browser.FormPage):
         super().__init__(window.context, window.error)
         self.application_tab = window.tab
         self.expected_url = url
+        self.form = None
+        self.written: list[tuple[Field, str]] = []
 
     @property
     def tab(self):
@@ -60,22 +63,36 @@ class VerifiedPage(browser.FormPage):
         return rows
 
     def verify_form(self, form) -> None:
-        if not self.matches(form.evaluate("form => form.action")):
+        action = form.evaluate("""form => {
+            for (const control of form.querySelectorAll('input[form], select[form], textarea[form]')) {
+                if (control.form !== form) return null;
+            }
+            return form.action;
+        }""")
+        if not action or not self.matches(action):
             raise Handoff("unexpected_form_action")
+
+    def pin_form(self) -> None:
+        self.form = self.call(lambda tab: tab.main_frame.locator(self.form_selector).element_handle())
+        if self.form is None:
+            raise Handoff("form_changed")
 
     def control(self, kind: str, index: int):
         """Resolve an element in this document so a later navigation cannot retarget the write."""
         self.verify_destination()
         element = super().control(kind, index).element_handle()
         self.verify_destination()
+        if not self.form.evaluate("(form, element) => form.isConnected && form.contains(element)", element):
+            raise Handoff("form_changed")
         self.verify_control(element, kind)
         return element
 
     def verify_control(self, element, kind: str) -> None:
         allowed = element.evaluate("""element => {
             const form = element.closest('form#application-form');
-            if (!form || (element.form && element.form !== form)) return null;
-            if (element.type === 'submit' || element.type === 'image') return null;
+            const control = element.matches('label') ? element.control : element;
+            if (!form || !control || !form.contains(control) || (control.form && control.form !== form)) return null;
+            if (control.type === 'submit' || control.type === 'image') return null;
             return form.action;
         }""")
         if not allowed or not self.matches(allowed):
@@ -89,21 +106,50 @@ class VerifiedPage(browser.FormPage):
 
     def fill(self, field: Field, value: str) -> bool:
         """Re-resolve the unambiguous empty field and check the page accepted the write."""
-        matches = [current for current in self.fields() if same_field(field, current)]
-        if len(matches) != 1:
+        current = resolve(field, self.fields())
+        if not current:
             return False
-        current = matches[0]
         if not fillable(current) or not unambiguous_choice(current, value) or not super().fill(current, value):
             return False
-        found = [current for current in self.fields() if same_field(field, current)]
-        return len(found) == 1 and accepted(found[0], value)
+        found = resolve(field, self.fields())
+        if not found or not accepted(found, value):
+            return False
+        self.written.append((found, value))
+        return True
 
-    def invalid_fields(self) -> list[Field]:
+    def retained(self, fields: list[Field]) -> list[Field]:
+        """Return writes still present after the page has processed the last answer."""
+        kept = []
+        for field, value in self.written:
+            current = resolve(field, fields)
+            if not current or current.value != field.value:
+                continue
+            if field.kind == "file" and not self.matches_upload(current, Path(value)):
+                continue
+            kept.append(current)
+        return kept
+
+    def matches_upload(self, field: Field, path: Path) -> bool:
+        """A displayed filename can outlive the actual file selection."""
+        digest = self.call(lambda tab: self.control("control", field.ref).evaluate("""async input => {
+            if (input.files?.length !== 1) return null;
+            const file = input.files[0];
+            const hash = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+            if (!input.isConnected || input.files[0] !== file) return null;
+            return Array.from(new Uint8Array(hash));
+        }"""))
+        try:
+            return digest is not None and digest == list(hashlib.sha256(path.read_bytes()).digest())
+        except OSError:
+            return False
+
+    def invalid_fields(self, snapshot: list[Field]) -> list[Field]:
         """Visible controls that fail native validation, without submitting the form."""
-        fields = {str(field.ref): field for field in self.fields()}
+        fields = {str(field.ref): field for field in snapshot}
         if not fields:
             raise Handoff("form_changed")
-        refs = self.call(lambda tab: tab.main_frame.locator(self.form_selector).evaluate("""form => {
+        refs = self.call(lambda tab: self.form.evaluate("""form => {
+            if (!form.isConnected) return null;
             const invalid = new Set();
             const controls = form.elements ?? form.querySelectorAll("input, select, textarea");
             for (const control of controls) {
@@ -122,11 +168,33 @@ class VerifiedPage(browser.FormPage):
         return [fields.get(ref, unknown) for ref in refs]
 
 
-def same_field(wanted: Field, current: Field) -> bool:
-    return wanted.kind == current.kind and (
-        bool(set(wanted.ids).intersection(current.ids))
-        or bool(wanted.label and wanted.label.casefold() == current.label.casefold())
-    )
+def resolve(wanted: Field, fields: list[Field]) -> Field | None:
+    """A label alone cannot identify a field that has changed IDs."""
+    matches = [field for field in fields if field.kind == wanted.kind and (
+        set(wanted.ids).intersection(field.ids)
+        or (wanted.label and wanted.label.casefold() == field.label.casefold())
+    )]
+    if len(matches) == 1 and matches[0].ids == wanted.ids:
+        return matches[0]
+    return None
+
+
+def identity(fields: list[Field], names: set[str]) -> dict[str, Field]:
+    found = {}
+    for field in fields:
+        keys = names.intersection(field.ids)
+        if not keys or field.kind != "text":
+            continue
+        if len(keys) > 1 or keys.intersection(found):
+            return {}
+        found[keys.pop()] = field
+    return found if found.keys() == names else {}
+
+
+def matches_identity(fields: dict[str, Field], expected: dict[str, str]) -> bool:
+    """Allow case and whitespace differences without ignoring punctuation."""
+    return all(not field.value or field.value.casefold().split() == expected[key].casefold().split()
+               for key, field in fields.items())
 
 
 def accepted(field: Field, value: str) -> bool:
@@ -162,10 +230,14 @@ def fill_for_review(page: VerifiedPage, details: Applicant, resume: Path, letter
     if not page.until(page.fields, form_wait):
         return result("needs_user", "form_unavailable")
     settle(page)
+    page.pin_form()
     fields = page.fields()
-    ids = {name for field in fields if field.kind == "text" for name in field.ids}
-    if not page.identity_fields <= ids:
+    original = identity(fields, page.identity_fields)
+    if not original:
         return result("needs_user", "unrecognized_form")
+    expected = {key: want.value for want in contact(details) for key in want.ids}
+    if not matches_identity(original, expected):
+        return result("needs_user", "identity_mismatch")
     files = resume_fields(fields)
     if len(files) != 1 or (page.resume_id and page.resume_id not in files[0].ids):
         return result("needs_user", "unrecognized_resume_field")
@@ -177,24 +249,37 @@ def fill_for_review(page: VerifiedPage, details: Applicant, resume: Path, letter
             cover_text = read_text(letter).strip()
         except HirejutsuError:
             pass
-    report = fill_form(page, page.system, details, resume, letter, cover_text)
-    missing = {field.ref: field for field in report.left if field.required}
-    invalid = [field for field in page.invalid_fields() if field.ref not in missing]
+    fill_form(page, page.system, details, resume, letter, cover_text)
+    settle(page)
+    fields = page.fields()
+    kept = page.retained(fields)
+    missing = {field.ref: field for field in fields if field.required and not field.value}
+    invalid = [field for field in page.invalid_fields(fields) if field.ref not in missing]
     questions = [
         {"id": (field.ids[0] if field.ids else f"field-{field.ref}")[:100],
          "label": field.label[:250], "kind": field.kind}
         for field in [*missing.values(), *invalid]
     ]
-    filled = len(report.filled)
-    if (files[0].label, resume.name) not in report.filled:
+    filled = len(kept)
+    uploads = resume_fields(fields)
+    if len(uploads) != 1 or uploads[0] not in kept or resolve(files[0], uploads) is None:
         return result("needs_input", "resume_needs_review", filled, questions)
-    if letter and not any(value == letter.name or (cover_text and value == cover_text)
-                          for _, value in report.filled[1:]):
+    if letter and not any(
+        (field.kind == "file" and field != uploads[0] and field.value == letter.name)
+        or (field.kind in ("text", "textarea") and field.value == cover_text
+            and ("comments" in field.ids or re.match(f"{COVER_LETTER}|{ANYTHING_ELSE}", field.label, re.IGNORECASE)))
+        for field in kept
+    ):
         return result("needs_input", "cover_letter_needs_review", filled, questions)
     if invalid:
         return result("needs_input", "invalid_fields", filled, questions)
     if questions:
         return result("needs_input", "required_fields", filled, questions)
+    final = identity(fields, page.identity_fields)
+    if not final or not matches_identity(final, expected) or not all(field.value for field in final.values()):
+        return result("needs_input", "form_changed", filled)
+    if fields != page.fields() or filled != len(page.written):
+        return result("needs_input", "form_changed", filled)
     return result("ready_for_review", "form_filled", filled)
 
 
