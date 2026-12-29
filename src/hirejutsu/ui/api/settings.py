@@ -5,17 +5,19 @@ import os
 import re
 import threading
 from dataclasses import dataclass
+from datetime import datetime
 
 import yaml
 
 from ...alerts import ALERTS_DEFAULTS
-from ...config import CONFIG_NAME, Config, init_home, template
+from ...config import CONFIG_NAME, Config, deep_merge, init_home, template
+from ...daily import candidates, ranking_settings
 from ...desktop import edit_file
 from ...notify import channel_settings
 from ...outreach import OUTREACH_DEFAULTS
-from ...ranking import RANKING_DEFAULTS
+from ...ranking import RANKING_DEFAULTS, preview
 from ...referrals import REFERRALS_DEFAULTS
-from ...resume import PROFILE_DEFAULTS
+from ...resume import PROFILE_DEFAULTS, load_profile
 from ...sources.base import SEARCH_DEFAULTS
 from ...yamlfile import comments, update_file
 from ..routes import ApiError, Request, route
@@ -141,10 +143,8 @@ def settings(request: Request) -> dict:
     }
 
 
-@route("POST", "/api/settings")
-def save(request: Request) -> dict:
-    """Save the settings in values that changed, by key. When one is wrong none is saved, and the answer has what
-    is wrong with each, by key."""
+def submitted(request: Request) -> tuple[dict, dict]:
+    """Validate edits the same way for preview and save."""
     sent = request.body.get("values")
     if not isinstance(sent, dict):
         raise ApiError("Send the settings to save")
@@ -158,6 +158,35 @@ def save(request: Request) -> dict:
             values[key] = parse(known[key], value)
         except Mistake as exc:
             errors[key] = str(exc)
+    return values, errors
+
+
+@route("POST", "/api/settings/preview")
+def preview_settings(request: Request) -> dict:
+    """Compare the current local ranking with the unsaved profile and filter changes."""
+    values, errors = submitted(request)
+    if errors:
+        return {"errors": errors}
+    changes = {}
+    for key, value in values.items():
+        section, name = key.split(".", 1)
+        if section in ("profile", "ranking", "search"):
+            changes.setdefault(section, {})[name] = value
+    now = datetime.now().astimezone()
+    jobs = candidates(request.app.store, now)
+    if not jobs:
+        return {"available": 0}
+    config = starting_config(request.app)
+    proposed = Config(deep_merge(config.data, changes), config.home)
+    profile = load_profile(config)
+    proposed_profile = load_profile(proposed) if "profile" in changes else profile
+    return preview(jobs, now, profile, ranking_settings(config), proposed_profile, ranking_settings(proposed))
+
+
+@route("POST", "/api/settings")
+def save(request: Request) -> dict:
+    """Save valid changes together or return errors by key."""
+    values, errors = submitted(request)
     if errors:
         return {"errors": errors}
     config = starting_config(request.app)

@@ -163,7 +163,11 @@ class _Run:
 
 def rank(jobs: list[Job], profile: Profile, settings: dict, now: datetime | None = None) -> list[Match]:
     """Best matches first, at most settings["top"] of them."""
-    run = _prepare(jobs, profile, settings, now)
+    return _best(_prepare(jobs, profile, settings, now))
+
+
+def _best(run: _Run) -> list[Match]:
+    settings = run.settings
     best = sorted(run.shortlist, key=lambda entry: entry.score, reverse=True)
     # A generator, so the description checks stop once pick has enough jobs.
     matches = (
@@ -178,7 +182,11 @@ def breakdown(job: Job, jobs: list[Job], profile: Profile, settings: dict, now: 
     """Score one job the way rank does, with jobs as the other candidates."""
     if all(other.id != job.id for other in jobs):
         jobs = [*jobs, job]
-    run = _prepare(jobs, profile, settings, now)
+    return _breakdown(job, _prepare(jobs, profile, settings, now))
+
+
+def _breakdown(job: Job, run: _Run) -> Breakdown:
+    settings = run.settings
     text = _text(job)
     entry = _entry(job, text, run)
     _score_quick(entry, run)
@@ -186,6 +194,35 @@ def breakdown(job: Job, jobs: list[Job], profile: Profile, settings: dict, now: 
     parts = {name: entry.parts[name] for name in RANKING_DEFAULTS["weights"]}
     weights = {name: settings["weights"].get(name, 0) for name in parts}
     return Breakdown(job, round(entry.score, 3), parts, weights, _all_checks(entry, text, run), _reasons(entry, run))
+
+
+def preview(jobs: list[Job], now: datetime, profile: Profile, settings: dict,
+            proposed_profile: Profile, proposed_settings: dict) -> dict:
+    """Compare local picks on the same jobs and explain both sides of the change."""
+    before = _prepare(jobs, profile, settings, now)
+    after = _prepare(jobs, proposed_profile, proposed_settings, now)
+    saved = _best(before)
+    proposed = _best(after)
+    return {
+        "available": len(jobs), "before": len(saved), "after": len(proposed),
+        "added": _differences(proposed, saved, before),
+        "removed": _differences(saved, proposed, after),
+    }
+
+
+def _differences(picks: list[Match], others: list[Match], run: _Run) -> dict:
+    ids = {match.job.id for match in others}
+    changed = [match.job for match in picks if match.job.id not in ids]
+    companies = Counter(match.job.company.strip().lower() for match in others)
+    examples = []
+    for job in changed[:3]:
+        result = _breakdown(job, run)
+        problem = next((reason for _, reason in result.checks if reason), "")
+        if not problem:
+            limited = companies[job.company.strip().lower()] >= run.settings["per_company"]
+            problem = "company limit reached" if limited else "below the daily cutoff"
+        examples.append({"id": job.id, "title": job.title, "company": job.company, "reason": problem})
+    return {"count": len(changed), "examples": examples}
 
 
 def has_term(text: str, term: str) -> bool:
