@@ -5,12 +5,14 @@ import { button, copy, empty, fill, h, head, keys, monogram, outside, toast } fr
 import { follow, start } from "../tasks.js";
 import { recordButton } from "./record.js";
 import { progress } from "./run.js";
+import { fillWorkday, fillWorkdayLink, guidance } from "./workday.js";
 import { reviewAnswers } from "./writing.js";
 
 const PATH = "/api/applications";
-const PORTALS = { lever: "Lever", greenhouse: "Greenhouse", ashby: "Ashby" };
+const PORTALS = { lever: "Lever", greenhouse: "Greenhouse", ashby: "Ashby", workday: "Workday" };
 const STATES = {
   unsupported: "Unsupported",
+  assisted: "Assisted fill",
   unprepared: "Not prepared",
   prepared: "Prepared",
   filling: "Filling",
@@ -37,7 +39,7 @@ export async function show(root, { query }) {
   const screen = { root, stage, search, task: null, pending: false, request: 0, cards: new Map(),
     page: Number.isInteger(page) && page >= 1 && page <= 999999 ? page : 1,
     top: h("div"), bottom: h("div"), total: h("span", { "aria-live": "polite" }),
-    bulk: h("div"), progress: h("div"), list: h("div", { class: "applications" }) };
+    bulk: h("div", { class: "today-tools" }), progress: h("div"), list: h("div", { class: "applications" }) };
   screen.filters = FILTERS.map(([key, label]) => {
     const count = h("span");
     const control = button([label, count], () => filter(screen, key));
@@ -125,6 +127,7 @@ function render(screen) {
     search.focus();
   };
   fill(screen.bulk, byId && items.length > 0 && button("Show all applications", clear),
+    action(screen, "Fill from Workday link", fillWorkdayLink, { icon: "fill" }),
     prepare && action(screen, "Prepare today's picks", prepareToday, { kind: "primary", icon: "fill" }));
   fill(screen.progress, task?.running && task.name === "Fill application" && progress(task));
   const go = (number) => { location.hash = `#/applications${params({ ...screen, page: number })}`; };
@@ -192,6 +195,7 @@ function application(screen, item) {
       h("p", { class: "about" }, facts.join(" · ")),
       item.changed.length > 0 && planChanges(item),
       item.status === "unsupported" && h("p", {}, "Open the job to see how to apply."),
+      item.status === "assisted" && h("p", { class: "review-note" }, guidance),
       (item.resume || item.cover_letter) && h("div", { class: "attachments" },
         item.resume && h("span", {}, icon("fill"), "Resume", h("strong", {}, item.resume)),
         item.cover_letter && h("span", {}, icon("tailor"), "Cover letter", h("strong", {}, item.cover_letter))),
@@ -244,6 +248,9 @@ function controls(screen, item) {
   if (item.status === "unprepared") return [action(screen, "Prepare", prepare, { kind: "primary" })];
   // A saved running flag can outlive the browser. Only a live task should stop another attempt.
   if (screen.task?.running && screen.task.job === item.id) return [];
+  if (item.status === "assisted") {
+    return [action(screen, "Fill Workday form", () => fillWorkday(item), { icon: "fill", kind: "primary" })];
+  }
   if (item.changed.length) {
     return item.destination ? [action(screen, "Prepare again", prepare, { kind: "primary" })] : [];
   }

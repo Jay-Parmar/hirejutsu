@@ -10,6 +10,7 @@ phone_code: "+91"
 
 address:
   line1:
+  line2:
   city:
   state:
   postal_code:

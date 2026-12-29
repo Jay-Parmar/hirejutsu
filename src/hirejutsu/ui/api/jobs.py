@@ -17,6 +17,7 @@ from ...ranking import breakdown
 from ...report import salary, source_label, web_link
 from ...resume import load_profile
 from ...store import STATUSES
+from ...workday import hosted_job_link
 from ..routes import ApiError, NotFound, Request, route
 
 PAGE_SIZE = 50
@@ -103,6 +104,7 @@ def details(request: Request) -> dict:
     job = find(request)
     link, found = form_link(request.app, job)
     active = job.closed_at is None and job.status in ("new", "saved")
+    can_assist = active and found is not None and assisted(link, found)
     return {
         "id": job.id,
         "title": job.title,
@@ -111,7 +113,8 @@ def details(request: Request) -> dict:
         "status": job.status,
         "closed": job.closed_at is not None,
         "can_prepare": active and applications.target_for(link) is not None,
-        "can_assist": active and found is not None and assisted(link, found),
+        "can_assist": can_assist,
+        "workday_revision": workday_revision(job) if can_assist and found[0] == "workday" else None,
         "since": local(job.status_at),
         "facts": facts(job),
         "description": job.description,
@@ -126,15 +129,27 @@ def details(request: Request) -> dict:
     }
 
 
+def workday_revision(job: Job) -> str:
+    """Bind a fill button to the posting shown when it was rendered."""
+    return applications.revision([job.key, job.title, job.company, job.location, job.url])
+
+
 def form_link(app: App, job: Job) -> tuple[str, tuple[str, str] | None]:
     """The link hirejutsu fill opens for the job, and what posting says of it: the form and the job's id there."""
     try:
         link = saved_link(app.config, job)
-    except HirejutsuError:
+    except (HirejutsuError, ValueError):
         # A companies file that can't be read still leaves the job's own link.
         link = job.url
     # Only a web link opens in the window, as only those open from the app.
-    return link, posting(link) if web_link(link) != "#" else None
+    if workday := hosted_job_link(link):
+        return workday, posting(workday)
+    try:
+        found = posting(link) if web_link(link) != "#" else None
+    except ValueError:
+        found = None
+    # Never treat a Workday sign-in or board link as an individual posting.
+    return link, None if found and found[0] == "workday" else found
 
 
 @route("GET", "/api/jobs/<int:id>/match")

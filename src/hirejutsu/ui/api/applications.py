@@ -10,14 +10,15 @@ from ...app import App
 from ...applicant import load_applicant
 from ...errors import HirejutsuError
 from ...models import Job
+from ...workday import hosted_job_link
 from ..routes import ApiError, Request, route
 from ..tasks import Task
-from .jobs import find
+from .jobs import find, workday_revision
 
 PAGE_SIZE = 20
 STAGES = {
     "prepare": ("unprepared",),
-    "fill": ("prepared", "filling"),
+    "fill": ("prepared", "filling", "assisted"),
     "attention": ("needs_input", "needs_user", "blocked"),
     "review": ("ready_for_review",),
     "manual": ("unsupported",),
@@ -69,6 +70,15 @@ def open_picks(app: App) -> list[Job]:
             if match.job.status in ("new", "saved") and match.job.closed_at is None]
 
 
+def initial_stage(job: Job, destination: tuple[str, str] | None) -> tuple[str, str]:
+    """Workday is ready for assisted filling without a hosted application plan."""
+    if destination:
+        return destination[0], "unprepared"
+    if hosted_job_link(job.url):
+        return "workday", "assisted"
+    return "", "unsupported"
+
+
 @route("GET", "/api/applications")
 def inbox(request: Request) -> dict:
     app = request.app
@@ -92,9 +102,7 @@ def inbox(request: Request) -> dict:
         portal, status = item["portal"], item["stage"]
         if not status:
             job = Job(item["source"], item["external_id"], item["title"], item["company"], item["url"])
-            destination = applications.job_target(app, job)
-            portal = destination[0] if destination else ""
-            status = "unprepared" if portal else "unsupported"
+            portal, status = initial_stage(job, applications.job_target(app, job))
         if term and not by_id:
             place = item["location"] or ("Remote" if item["remote"] else "")
             text = " ".join((item["title"], item["company"], place, portal or "")).casefold()
@@ -126,8 +134,9 @@ def row(app: App, job: Job, record: dict | None, score: float | None, applicant:
     plan = record["plan"] if record else {}
     result = record["result"] if record else {}
     destination = applications.job_target(app, job)
-    portal = plan.get("portal") or (destination[0] if destination else "")
-    status = result.get("status", "unprepared" if portal else "unsupported")
+    portal, status = initial_stage(job, destination)
+    portal = plan.get("portal") or portal
+    status = result.get("status", status)
     reason = result.get("reason")
     resume, cover = plan.get("resume"), plan.get("cover_letter")
     changed = []
@@ -148,6 +157,7 @@ def row(app: App, job: Job, record: dict | None, score: float | None, applicant:
         "destination": destination[1] if destination else "", "changed": changed,
         "posting_changes": comparison,
         "plan_revision": applications.revision(plan) if plan else None,
+        "workday_revision": workday_revision(job) if status == "assisted" else None,
         "reason": message(reason) if reason else "", "running": record["running"] if record else False,
         "resume": Path(resume["path"]).name if resume else None,
         "cover_letter": Path(cover["path"]).name if cover else None,

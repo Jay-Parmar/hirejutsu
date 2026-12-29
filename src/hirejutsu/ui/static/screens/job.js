@@ -3,9 +3,10 @@ import { get, post } from "../api.js";
 import { enso } from "../icons.js";
 import { setStatus } from "../mark.js";
 import { ask, badge, button, card, fill, h, head, linkify, table, toast } from "../parts.js";
-import { follow, start } from "../tasks.js";
+import { follow, running, start } from "../tasks.js";
 import { receipts } from "./receipts.js";
 import { progress } from "./run.js";
+import { fillWorkday, guidance } from "./workday.js";
 
 export async function show(root, { params }) {
   const score = card("Score", note("Scoring the job..."));
@@ -17,12 +18,13 @@ export async function show(root, { params }) {
   // they are, as a status or a note changes none of them.
   const load = async () => {
     const job = await get(`/api/jobs/${params.id}`);
-    tools = tools || makers(job, made);
+    if (!tools || tools.revision !== job.workday_revision) tools = makers(job, made);
     fill(
       root,
       h("p", { class: "back" }, h("a", { href: "#/today", onClick: goBack }, "Back")),
       head(job.title, job.company, job.closed && badge("Closed"), badge(job.status)),
       actions(job, load, tools),
+      job.workday_revision && h("p", { class: "more" }, guidance),
       h("div", { class: "columns" },
         made.element, details(job), timeline(job, load), receipts(job.receipts), score, fit, description(job)),
     );
@@ -56,9 +58,11 @@ function actions(job, load, tools) {
     { class: "actions" },
     // A job whose link is not a web link has "#" for it and nothing to open.
     job.can_prepare && prepare,
-    button("Open", () => open(job), { kind: job.can_prepare ? null : "primary", disabled: job.url === "#", icon: "open" }),
+    job.workday_revision && tools.form,
+    button("Open", () => open(job), { kind: job.can_prepare || job.workday_revision ? null : "primary",
+      disabled: job.url === "#", icon: "open" }),
     tools.tailor,
-    job.can_assist && tools.form,
+    job.can_assist && !job.workday_revision && tools.form,
     tools.prep,
     h("div", { class: "job-mark" }, h("label", {}, "Status", choice), button("Set status", set)),
   );
@@ -68,10 +72,13 @@ function actions(job, load, tools) {
 // filled in a browser window of its own, for a form hirejutsu fills, and its interview prep pack.
 function makers(job, made) {
   const tailor = button("Tailor resume", () => busy(tailor, () => tailorResume(job, made)), { icon: "tailor" });
-  const form = job.form ? button("Fill application", () => start(`/api/jobs/${job.id}/fill`), { icon: "fill" }) : null;
+  const workday = Boolean(job.workday_revision);
+  const form = job.form ? button(workday ? "Fill Workday form" : "Fill application",
+    () => workday ? fillWorkday(job) : start(`/api/jobs/${job.id}/fill`),
+    { icon: "fill", kind: workday ? "primary" : null, disabled: running() }) : null;
   if (form) form.title = `Assisted ${job.form} form. Check the account and destination before filling.`;
   const prep = button("Write prep pack", () => busy(prep, () => writePrep(job, made)), { icon: "prep" });
-  return { tailor, form, prep };
+  return { tailor, form, prep, revision: job.workday_revision };
 }
 
 // Do what a button does, with the button off meanwhile, so a second click writes nothing twice.

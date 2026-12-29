@@ -108,7 +108,9 @@
     unmark('data-hirejutsu-field');
     const boxes = [...document.querySelectorAll(FIELD)].filter(
       // Workday hides a box called beecatcher that only robots fill in.
-      (box) => !box.parentElement.closest(FIELD) && shown(box) && !box.querySelector('[data-automation-id="beecatcher"]'),
+      (box) => !box.parentElement.closest(FIELD) && shown(box)
+        && !has(box, '[data-automation-id="beecatcher"], input[type="password"], input[autocomplete="one-time-code"]')
+        && !box.closest('form:has(input[type="password"], input[autocomplete="one-time-code"])'),
     );
     return boxes.map((box, ref) => {
       box.setAttribute('data-hirejutsu-field', ref);

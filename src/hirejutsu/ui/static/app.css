@@ -2812,6 +2812,7 @@ dialog.palette {
   margin-top: 5px;
 }
 
+.applications .badge.assisted,
 .applications .badge.prepared,
 .applications .badge.filling {
   background: var(--info-soft);

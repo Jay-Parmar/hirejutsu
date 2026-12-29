@@ -370,7 +370,7 @@ The link tells which form it is:
 - Lever: jobs.lever.co and jobs.eu.lever.co.
 - Ashby: jobs.ashbyhq.com.
 - Workday: myworkdayjobs.com and myworkdaysite.com. For a Workday site at a company's own address,
-  use `hirejutsu workday <job link>`, which takes any link and fills only Workday forms.
+  use `hirejutsu workday <job link>` with the employer's HTTPS posting link.
 
 For a Greenhouse link on a company's own site, hirejutsu can use the hosted board when the saved
 company maps to a single board and the posting ID matches the link.
@@ -428,19 +428,26 @@ Greenhouse forms ask for.
 
 ### Workday
 
-Workday asks step by step, after you sign in:
+In **Applications**, choose **Fill from Workday link**. Paste a public job posting from
+`myworkdayjobs.com` or `myworkdaysite.com`, then choose **Fill Workday form**. For a saved
+posting you can use **Fill Workday form** on the job or in **To fill**. The app checks for
+previous applications even when the link uses a different language or application step.
+
+The form opens in a separate browser profile. You control sign-in and submission.
 
 1. A browser window opens on the job. Click Apply, then sign in or create your account there.
-2. Each time a step shows, hirejutsu fills the empty fields it knows and prints what it filled and
-   what it left for you.
+2. If you choose **Autofill with Resume**, the app can attach your résumé to an empty résumé
+   field. It preserves an existing upload. On subsequent steps it fills the empty fields it
+   knows and shows what it left for you.
 3. Check the step, fill in the rest and click Save and Continue.
 4. At the Review step it stops filling and prints a summary. Check the application, click Submit
    and close the window.
 
 What it fills:
 
-- My Information uses your source, country, name, address and phone details. Prior employment
-  requires a confirmed answer for that employer.
+- My Information uses your source, country, name, address and phone details. Set `address.line2`
+  in `applicant.yaml` for a second address line. Prior employment requires a confirmed answer
+  for that employer.
 - My Experience: your jobs and schools from `applicant.yaml`, up to `max_skills` (10) skills from
   your resume, your resume when it is a PDF or DOCX, and your links.
 - Application Questions uses the same rules for notice period, relocation and
