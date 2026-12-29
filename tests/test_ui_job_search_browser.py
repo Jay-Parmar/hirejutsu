@@ -52,3 +52,9 @@ def test_new_filter_and_paging_on_a_small_screen(page, home):
     page.get_by_role("button", name="Tracked").click()
     expect(page.get_by_label("Status")).to_have_value("")
     expect(page.locator("tbody")).to_contain_text("Globex")
+
+
+def test_sidebar_fits_laptop_heights(page):
+    for height in (720, 768, 840, 900, 920):
+        page.set_viewport_size({"width": 1280, "height": height})
+        assert page.locator("#nav").evaluate("nav => nav.scrollHeight <= nav.clientHeight"), height

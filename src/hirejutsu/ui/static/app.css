@@ -328,7 +328,7 @@ h1 {
   letter-spacing: -0.03em;
 }
 
-@media (min-width: 841px) and (max-height: 820px) {
+@media (min-width: 841px) and (max-height: 900px) {
   .side {
     padding-block: 14px 8px;
   }
@@ -348,6 +348,16 @@ h1 {
   .foot {
     gap: 5px;
     padding-top: 8px;
+  }
+}
+
+@media (min-width: 841px) and (max-height: 760px) {
+  #nav a {
+    padding-block: 4px;
+  }
+
+  #nav .group {
+    margin-block: 10px 2px;
   }
 }
 
