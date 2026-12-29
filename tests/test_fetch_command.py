@@ -6,6 +6,7 @@ from hirejutsu import sources
 from hirejutsu.cli import main
 from hirejutsu.models import Job
 from hirejutsu.sources import Source
+from hirejutsu.sources.boards import Indeed
 from hirejutsu.store import Store
 
 
@@ -80,6 +81,43 @@ def test_errors_keep_square_brackets(tmp_path, capsys, monkeypatch):
 def test_fetch_shows_partial_failure(tmp_path, capsys):
     assert main(["--home", str(tmp_path), "fetch", "-s", "partial"]) == 0
     assert "1 of 2 boards failed" in capsys.readouterr().out
+
+
+def test_sources_replaces_old_provider_instructions_with_retry_guidance(tmp_path, capsys):
+    with Store(tmp_path / "hirejutsu.db") as store:
+        store.log_fetch("demo", datetime.now(timezone.utc), 1, 0, 0, "HTTP 429 (blocked: use a proxy)")
+    assert main(["--home", str(tmp_path), "sources"]) == 0
+    output = capsys.readouterr().out
+    assert "429" in output and "Wait" in output
+    assert "proxy" not in output
+
+
+@pytest.mark.parametrize("note", [
+    "API error: Authorization=secret",
+    "Skipped conflicting posting IDs (secret).",
+    "Skipped conflicting posting IDs (1). secret",
+])
+def test_sources_keeps_credentials_out_of_old_board_errors(tmp_path, capsys, monkeypatch, note):
+    monkeypatch.setitem(sources.SOURCES, "indeed", Indeed)
+    with Store(tmp_path / "hirejutsu.db") as store:
+        store.log_fetch("indeed", datetime.now(timezone.utc), 1, 0, 0, note)
+    assert main(["--home", str(tmp_path), "sources"]) == 0
+    output = capsys.readouterr().out
+    assert "indeed" in output and "secret" not in output
+
+
+@pytest.mark.parametrize("prefix", ["", "HTTP 429 (blocked: use a proxy) "])
+def test_sources_keeps_partial_outcome_and_local_conflict_count(tmp_path, capsys, monkeypatch, prefix):
+    monkeypatch.setitem(sources.SOURCES, "indeed", Indeed)
+    monkeypatch.setenv("COLUMNS", "180")
+    conflicts = "Skipped conflicting posting IDs (1)."
+    with Store(tmp_path / "hirejutsu.db") as store:
+        store.log_fetch("indeed", datetime.now(timezone.utc), 1, 2, 1, warning=prefix + conflicts)
+    assert main(["--home", str(tmp_path), "sources"]) == 0
+    output = capsys.readouterr().out
+    line = next(line for line in output.splitlines() if "indeed" in line)
+    assert "Outcome" in output and "partial" in line and conflicts in output
+    assert "could not complete" not in output and "proxy" not in output
 
 
 def test_fetch_unknown_source(tmp_path, capsys):

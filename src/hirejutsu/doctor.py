@@ -76,12 +76,17 @@ def check_applicant(app) -> tuple[str, str, str]:
     return OK, "applicant", f"{details.name}, {jobs}, {schools}"
 
 
+def source_available(source) -> bool:
+    """A missing optional dependency only prevents fetching its own boards."""
+    return not isinstance(source, Board) or importlib.util.find_spec("jobspy") is not None
+
+
 def check_sources(app) -> tuple[str, str, str]:
     enabled = load_sources(app.config, app.client)
     if not enabled:
         return FAIL, "sources", "none are on, see 'hirejutsu sources'"
     detail = f"{len(enabled)} on: {', '.join(source.name for source in enabled)}"
-    if any(isinstance(source, Board) for source in enabled) and importlib.util.find_spec("jobspy") is None:
+    if not all(source_available(source) for source in enabled):
         return FAIL, "sources", f"{detail}. The big job boards need: pip install -e \".[jobspy]\""
     return OK, "sources", detail
 

@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
+from .fetch_notes import fetch_note
 from .models import Job
 from .store import Store
 
@@ -67,9 +68,11 @@ def _fetch_one(source) -> FetchResult:
         jobs = [job for job in source.fetch() if job.title.strip() and job.url.strip()]
         error = ""
     except Exception as exc:
-        log.warning("%s failed: %s", source.name, exc, exc_info=log.isEnabledFor(logging.DEBUG))
-        jobs, error = [], f"{type(exc).__name__}: {exc}"
+        raw = f"{type(exc).__name__}: {exc}"
+        jobs, error = [], fetch_note(raw)
+        log.warning("%s failed: %s", source.name, error, exc_info=error == raw and log.isEnabledFor(logging.DEBUG))
     # Only a fetch that worked can tell which jobs are gone.
     listings = None if error else getattr(source, "listings", None)
-    return FetchResult(source.name, jobs, round(time.monotonic() - started, 2), error, warning=source.warning,
+    warning = "" if error else fetch_note(source.warning)
+    return FetchResult(source.name, jobs, round(time.monotonic() - started, 2), error, warning=warning,
                        listings=listings)

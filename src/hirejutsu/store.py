@@ -942,7 +942,7 @@ class Store:
         """Compare the latest run with the previous complete fetch of the same source."""
         return self.conn.execute(
             """
-            SELECT current.source, current.started_at, current.outcome, current.found,
+            SELECT current.source, current.started_at, current.outcome, current.found, current.error,
                    previous.started_at AS previous_at, previous.found AS previous_found, details.oldest
             FROM fetches AS current
             LEFT JOIN fetches AS previous ON previous.id = (

@@ -5,8 +5,10 @@ from datetime import date, datetime
 from rich.table import Table
 from rich.text import Text
 
+from ..fetch_notes import fetch_note
 from ..pipeline import FetchResult, fetch_all
 from ..sources import available, load_sources
+from ..sources.boards import Board
 from ..store import ACTIVE
 
 FETCH_DEFAULTS = {"workers": 8}
@@ -37,7 +39,7 @@ def fetch_jobs(app, names: list[str] | None = None, only: list[str] | None = Non
 
 
 def print_results(console, results: list[FetchResult]) -> None:
-    table = Table("Source", "Found", "New", "Seconds", "Error")
+    table = Table("Source", "Found", "New", "Seconds", "Note")
     for result in sorted(results, key=lambda r: r.source):
         table.add_row(result.source, str(result.found), str(result.added), f"{result.seconds:.1f}",
                       Text(result.error or result.warning))
@@ -77,14 +79,15 @@ def fetch(app, args) -> int:
 
 def list_sources(app, args) -> int:
     last = {row["source"]: row for row in app.store.last_fetches()}
-    table = Table("Source", "Enabled", "Last fetch", "Found", "New", "Error")
+    table = Table("Source", "Enabled", "Last fetch", "Outcome", "Found", "New", "Note")
     for name, cls in available().items():
         enabled = cls(app.config, app.client).settings["enabled"]
         row = last.get(name)
         if row:
+            note = fetch_note(row["error"], board=cls.label if issubclass(cls, Board) else "")
             table.add_row(name, "yes" if enabled else "no", row["started_at"][:16].replace("T", " "),
-                          str(row["found"]), str(row["added"]), Text(row["error"]))
+                          row["outcome"], str(row["found"]), str(row["added"]), Text(note))
         else:
-            table.add_row(name, "yes" if enabled else "no", "never", "", "", "")
+            table.add_row(name, "yes" if enabled else "no", "never", "", "", "", "")
     app.console.print(table)
     return 0

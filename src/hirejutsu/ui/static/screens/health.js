@@ -58,9 +58,11 @@ function sourceHistory(rows, retry) {
     ["Change", (row) => row.change === null ? "-" : row.change > 0 ? `+${row.change}` : row.change, "number"],
     ["Oldest detail", (row) => age(row.oldest_hours), "short"],
   ];
-  const about = "Change compares complete refreshes. Retry fetches failed sources only and sends no notifications.";
+  if (rows.some((row) => row.guidance)) columns.push(["Next step", (row) => row.guidance]);
+  const about = "Change compares complete refreshes. Retry checks available failed sources and sends no notifications. " +
+    "A regular run also checks partial sources.";
   return card("Source history", h("p", { class: "about" }, about), table(columns, rows),
-    rows.some((row) => row.status === "failed") && h("div", { class: "actions" }, retry));
+    rows.some((row) => row.retryable) && h("div", { class: "actions" }, retry));
 }
 
 function age(hours) {
