@@ -1,7 +1,9 @@
 """Changing a YAML file a line at a time, so its comments, its order and the settings not changed stay as they are."""
 
 import json
+import os
 import re
+import tempfile
 import threading
 from pathlib import Path
 
@@ -48,8 +50,23 @@ def update_file(path: Path, changes: dict) -> bool:
         new = update(old, changes, path.name)
         if new == old:
             return False
-        path.write_bytes((mark + new.replace("\n", newline)).encode("utf-8"))
+        replace_file(path, (mark + new.replace("\n", newline)).encode("utf-8"))
         return True
+
+
+def replace_file(path: Path, contents: bytes) -> None:
+    """Publish a complete file in one rename."""
+    target = path.resolve()
+    pending = tempfile.NamedTemporaryFile(dir=target.parent, delete=False)
+    temporary = Path(pending.name)
+    try:
+        with pending:
+            pending.write(contents)
+            pending.flush()
+            os.fsync(pending.fileno())
+        temporary.replace(target)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def update(text: str, changes: dict, name: str = "the file") -> str:
