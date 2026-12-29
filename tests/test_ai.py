@@ -403,3 +403,19 @@ def test_reformatted_resume_and_oversized_email_do_not_reach_the_cache(store):
     with pytest.raises(HirejutsuError, match="too long"):
         ai.rewrite_email(job, profile, "Hello", settings(), client, store=store)
     assert store.conn.execute("SELECT COUNT(*) FROM ai_replies").fetchone()[0] == 0
+
+
+def test_extraction_spacing_neither_costs_a_new_call_nor_extends_the_input_limit(store):
+    job = saved_matches(store, 0.8)[0].job
+    job.description = "Python    SQL\n\nAzure" + " private"
+    profile = Profile(text="  Build    APIs\n\n- Django  ")
+    client = FakeClient({CLAUDE_URL: claude_reply("Strong fit.")})
+    config = settings(max_description_chars=len("Python    SQL\n\nAzure"))
+    ai.explain(job, profile, config, client, store=store)
+    prompt = client.calls[0][3]["messages"][0]["content"]
+    assert "Build APIs\n- Django" in prompt and "Python SQL\nAzure" in prompt
+    assert "private" not in prompt
+    job.description = "Python SQL\nAzure"
+    profile.text = "Build APIs\n- Django"
+    assert ai.explain(job, profile, config, client, store=store) == "Strong fit."
+    assert len(client.calls) == 1

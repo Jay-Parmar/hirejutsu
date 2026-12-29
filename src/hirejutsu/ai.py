@@ -190,15 +190,20 @@ def _blend(match: Match, scored: tuple[float, str] | None, weight: float) -> Mat
     return Match(match.job, round(score, 3), reasons)
 
 
+def _compact(text: str) -> str:
+    """Keep line order and remove spacing left by PDF and HTML extraction."""
+    return "\n".join(" ".join(line.split()) for line in text.splitlines() if line.strip())
+
+
 def _build_prompt(resume: str, jobs: list[Job], request: str, max_description_chars: int) -> str:
-    parts = [f"<resume>\n{resume}\n</resume>"]
+    parts = [f"<resume>\n{_compact(resume)}\n</resume>"]
     for job in jobs:
         lines = [f'<job id="{job.id}">', f"Title: {job.title}", f"Company: {job.company}"]
         if job.location:
             lines.append(f"Location: {job.location}")
         if job.remote:
             lines.append("Remote: yes")
-        lines += ["", job.description[:max_description_chars], "</job>"]
+        lines += ["", _compact(job.description[:max_description_chars]), "</job>"]
         parts.append("\n".join(lines))
     parts.append(request)
     return "\n\n".join(parts)
