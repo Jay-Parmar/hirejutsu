@@ -67,6 +67,43 @@ def test_queue_pages_and_revision_cover_jobs_beyond_the_first_five(home, capsys)
     assert changed["more"] == first["more"]
 
 
+def test_cursor_finds_remaining_jobs_after_processing_the_first_page(home, capsys):
+    with Store(home / "hirejutsu.db") as store:
+        store.upsert_jobs([Job("lever", str(i), "Test", "Acme", f"https://jobs.lever.co/test/{i}")
+                           for i in range(4, 24)], datetime.now(timezone.utc))
+        for number in range(1, 24):
+            store.prepare_application(number, {"doc": "private"})
+        page = run(home, capsys, "queue", "prepared", "--after", "0")
+        assert page == {"ids": list(range(1, 21)), "next_after": 20}
+        for number in page["ids"]:
+            store.set_status(number, "skipped")
+        more = run(home, capsys, "queue", "prepared", "--after", str(page["next_after"]))
+        assert more == {"ids": [21, 22, 23]}
+
+
+def test_question_cursor_survives_removing_answered_fields(home, capsys):
+    questions = [{"id": f"q.{i}.ü", "kind": "text", "label": "Why?"} for i in range(7)]
+    with Store(home / "hirejutsu.db") as store:
+        record(store, 1, questions)
+        record(store, 2, questions[:1])
+        page = run(home, capsys, "questions", "--after", "0")
+        cursor = page["next_after"]
+        assert page["questions"][0]["fields"] == [[1, q["id"]] for q in questions[:5]]
+        record(store, 1, questions[5:])
+    rest = run(home, capsys, "questions", "--after", cursor)
+    assert "next_after" not in rest
+    assert rest["questions"][0]["fields"] == [[1, "q.5.ü"], [1, "q.6.ü"], [2, "q.0.ü"]]
+    assert run(home, capsys, "questions", "2", "--after", cursor, code=1) == {"error": "cursor_job_mismatch"}
+
+
+def test_same_label_with_different_choices_stays_separate(home, capsys, monkeypatch):
+    fields = [{"id": str(i), "kind": "select", "label": "Choose", "options": [choice]} for i, choice in
+              enumerate(["one", "one", "two"])]
+    monkeypatch.setattr(Store, "application_questions", lambda *args: [{"job_id": 1, "questions": fields}])
+    groups = run(home, capsys, "questions")["questions"]
+    assert [group["fields"] for group in groups] == [[[1, "0"], [1, "1"]], [[1, "2"]]]
+
+
 def test_grouped_questions_keep_job_field_pairs_and_page_within_a_job(home, capsys):
     def field(i):
         return {"id": f"q{i}", "label": "Why Zürich?", "kind": "text", "value": "private"}

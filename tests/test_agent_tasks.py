@@ -70,6 +70,20 @@ def test_tasks_page_across_groups_and_drop_empty_keys(tmp_path, capsys):
     assert run(tmp_path, capsys, "tasks", "--page", "3") == {}
 
 
+def test_task_cursor_tracks_kind_and_id_after_the_first_ten_disappear(tmp_path, capsys):
+    now = datetime.now().astimezone()
+    with Store(tmp_path / "hirejutsu.db") as store:
+        seed(store, now, 13)
+        for number in range(1, 14):
+            days = 12 if number > 4 else 40
+            store.set_status(number, "applied", at=now - timedelta(days=days))
+        page = run(tmp_path, capsys, "tasks", "--after", "0")
+        assert page == {"due": list(range(5, 14)), "quiet": [1], "next_after": "quiet.1"}
+        for number in page["due"] + page["quiet"]:
+            store.set_status(number, "skipped")
+        assert run(tmp_path, capsys, "tasks", "--after", page["next_after"]) == {"quiet": [2, 3, 4]}
+
+
 def test_stats_count_an_interview_once_even_after_an_offer(tmp_path, capsys):
     now = datetime.now().astimezone()
     with Store(tmp_path / "hirejutsu.db") as store:

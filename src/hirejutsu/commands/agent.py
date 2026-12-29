@@ -6,14 +6,16 @@ import logging
 import os
 import sqlite3
 import sys
+from argparse import ArgumentTypeError
+from collections import Counter
 from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime
 from itertools import islice
 
 from .. import agent_jobs, agent_run, agent_tasks, applications, doctor
-from ..agent_common import AgentError, job_id, positive
+from ..agent_common import AgentError, job_id, pagination
 from ..errors import ConfigError, HirejutsuError
-from .applications import STAGES, fill_job
+from .applications import STAGES, fill_job, parse_cursor
 
 PREVIEW = 5
 PAGE_SIZE = 20
@@ -33,12 +35,12 @@ def register(sub) -> None:
 
     queue = commands.add_parser("queue", help="page through job IDs in a stage")
     queue.add_argument("stage", choices=("unprepared", "manual", *STAGES))
-    queue.add_argument("--page", type=positive, default=1)
+    pagination(queue, parse_cursor)
     queue.set_defaults(action=list_stage)
 
     pending = commands.add_parser("questions", help="group unanswered fields by label and type")
     pending.add_argument("id", type=job_id, nargs="?")
-    pending.add_argument("--page", type=positive, default=1)
+    pagination(pending, field_cursor)
     pending.add_argument("--context", action="store_true", help="include matching bullets for one job")
     pending.set_defaults(action=questions)
 
@@ -142,6 +144,12 @@ def inbox(app, args) -> dict:
 def list_stage(app, args) -> dict:
     groups, _ = stages(app, datetime.now().astimezone().date())
     ids = groups.get(args.stage, [])
+    if args.after is not None:
+        ids = sorted(number for number in ids if number > args.after)
+        result = {"ids": ids[:PAGE_SIZE]}
+        if len(ids) > PAGE_SIZE:
+            result["next_after"] = ids[PAGE_SIZE - 1]
+        return result
     end = args.page * PAGE_SIZE
     result = {"ids": ids[end - PAGE_SIZE:end]}
     if len(ids) > end:
@@ -149,12 +157,30 @@ def list_stage(app, args) -> dict:
     return result
 
 
-def open_fields(store, number: int | None):
-    for item in store.application_questions(number - 1 if number else 0):
+def field_cursor(value: str) -> tuple[int, str, int]:
+    if value == "0":
+        return 0, "", 0
+    try:
+        number, repeat, field = value.split(".", 2)
+        return job_id(number), bytes.fromhex(field).decode(), job_id(repeat)
+    except ValueError:
+        raise ArgumentTypeError("expected a question cursor") from None
+
+
+def open_fields(store, number: int | None, after):
+    start = max(number or 1, after[0] if after else 1)
+    for item in store.application_questions(start - 1):
         if number and number != item["job_id"]:
             break
-        for field in item["questions"]:
-            yield item["job_id"], field
+        fields = item["questions"]
+        if after:
+            fields = sorted(fields, key=lambda field: field["id"])
+        repeats = Counter()
+        for field in fields:
+            repeats[field["id"]] += 1
+            key = item["job_id"], field["id"], repeats[field["id"]]
+            if not after or key > after:
+                yield key, field
 
 
 def questions(app, args) -> dict:
@@ -162,16 +188,23 @@ def questions(app, args) -> dict:
     if args.context and not args.id:
         raise AgentError("context_requires_job")
     start = (args.page - 1) * PREVIEW
-    entries = list(islice(open_fields(app.store, args.id), start, start + PREVIEW + 1))
+    if args.id and args.after and args.after[0] not in (0, args.id):
+        raise AgentError("cursor_job_mismatch")
+    entries = list(islice(open_fields(app.store, args.id, args.after), start, start + PREVIEW + 1))
     grouped = {}
-    for number, field in entries[:PREVIEW]:
-        key = (field["label"], field["kind"])
+    for (number, _, _), field in entries[:PREVIEW]:
+        key = (field["label"], field["kind"], tuple(field.get("options", ())),
+               field.get("max_length"), field.get("truncated", False))
         group = grouped.setdefault(key, {"label": key[0], "kind": key[1], "fields": []})
         group["fields"].append([number, field["id"]])
     result = {"questions": list(grouped.values())}
     if len(entries) > PREVIEW:
-        result["next"] = args.page + 1
-    if args.context and entries and args.page == 1:
+        if args.after:
+            number, field_id, repeat = entries[PREVIEW - 1][0]
+            result["next_after"] = f"{number}.{repeat}.{field_id.encode().hex()}"
+        else:
+            result["next"] = args.page + 1
+    if args.context and entries and args.page == 1 and (not args.after or not args.after[0]):
         result["context"] = agent_jobs.answer_context(app, args.id)
     return result
 

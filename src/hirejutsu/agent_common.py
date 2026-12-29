@@ -16,6 +16,12 @@ def positive(value: str) -> int:
     return number
 
 
+def pagination(parser, cursor) -> None:
+    pages = parser.add_mutually_exclusive_group()
+    pages.add_argument("--page", type=positive, default=1, help="page number for an unchanged list")
+    pages.add_argument("--after", type=cursor, metavar="CURSOR", help="0 to start, then use next_after")
+
+
 def short(text: str, limit: int) -> str:
     value = " ".join(text.split())
     return value if len(value) <= limit else value[:limit - 3] + "..."
