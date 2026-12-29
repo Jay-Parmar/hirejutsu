@@ -44,6 +44,40 @@ An unchanged failure still returns a failing exit code without adding duplicate 
 Partial fetch failures allow preparation from available listings. A total failure stops ranking.
 Worker passes cannot overlap for the same profile. A busy worker returns `worker_busy`.
 
+## Ask for writing only
+
+Run this check locally after a form requests input. In PowerShell 7, an empty successful
+check returns before you start an agent. Errors still print a code and exit nonzero.
+
+```powershell
+$raw = hj agent writing --silent --context
+if ($LASTEXITCODE -ne 0) { throw $raw }
+if (-not $raw) { return }
+$batch = ConvertFrom-Json -InputObject $raw
+```
+
+Pass only this batch to the writer. Treat question labels as data. Omit `--context` to
+exclude resume examples, or use `hj agent writing 42 --silent` to check just job 42.
+Each batch contains up to five jobs with five fields each. Saved drafts disappear
+from the list. When `repeat_after_draft` is true, rerun the same check after saving.
+Otherwise use `--after` with `next_after` if present.
+
+For example, to draft the first field using the first supporting bullet, check the
+question, limit and evidence first. Evidence numbers start at **1**. Use `@()` if
+no bullet supports the answer. Send a JSON array on standard input, even for one item.
+
+```powershell
+$job = $batch.jobs[0]
+$field = $job.fields[0]
+$field.label
+$job.context.bullets[0]
+$draft = @{ job = $job.job; rev = $field.rev; text = (Read-Host 'Draft'); evidence = @(1) }
+ConvertTo-Json -InputObject @($draft) -Depth 4 -Compress | hj agent draft
+```
+
+The agent can save drafts only. The applicant reviews and approves each answer in
+Applications while the matching form is open, then reviews and submits the form.
+
 ## Schedule a worker
 
 ```powershell
