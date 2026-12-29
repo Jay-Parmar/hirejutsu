@@ -10,14 +10,12 @@ from string import Template
 
 from .config import Config
 from .models import Job, Match
-from .outreach import EMAILED, and_list, mailto, role
+from .outreach import EMAILED, MOVED_ON, and_list, can_contact, mailto, role
 from .referrals import ASKED, Network, Referrer, asked
 from .report import web_link
 from .store import Store
 
 FOLLOWUPS_DEFAULTS = {"after_days": 6, "no_reply_days": 21}
-# A job that moved to one of these needs no follow-up.
-MOVED_ON = ("interview", "offer", "rejected", "skipped")
 FOLLOWED_UP = "Followed up"
 NO_REPLY = re.compile(r"No reply after \d+ days")
 # The id line of a job on a saved outreach page and its surest contact, as outreach.markdown writes them.
@@ -146,7 +144,7 @@ def referral_asks(store: Store, picks: list[Match], network: Network) -> list[tu
     """Everyone you know at the picks that you have not asked about them, leaving out jobs that moved on."""
     asks = []
     for match in picks:
-        if match.job.closed_at is None and match.job.status not in MOVED_ON:
+        if can_contact(match.job):
             done = asked(store, match.job.id)
             asks += [(match, person) for person in network.at(match.job.company) if person.name.lower() not in done]
     return asks

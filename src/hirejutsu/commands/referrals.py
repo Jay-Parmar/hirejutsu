@@ -9,7 +9,7 @@ from rich.text import Text
 from .. import alumni, referrals
 from ..applicant import Applicant, load_applicant
 from ..models import Match
-from ..outreach import search_key
+from ..outreach import can_contact, search_key
 from ..resume import load_profile
 from .report import show_saved
 from .track import add_ids, named_jobs
@@ -37,7 +37,7 @@ def draft_asks(app, args) -> int:
         return 1
     settings = referrals.load_settings(app.config)
     leads = referrals.picks_for_asks(app.store, matches, args.n)
-    active = [lead.match for lead in leads if lead.match.job.closed_at is None]
+    active = [lead.match for lead in leads if can_contact(lead.match.job)]
     if not active:
         app.console.print("No open picks to ask about.")
         if not leads:

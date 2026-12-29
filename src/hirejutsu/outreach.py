@@ -70,21 +70,32 @@ def search_key(settings: dict) -> str:
     return os.environ.get(settings["search_key_env"] or "", "") if settings["search"] else ""
 
 
+MOVED_ON = ("interview", "offer", "rejected", "skipped")
+
+
+def can_contact(job: Job) -> bool:
+    """Should a new recruiter email or referral ask be drafted?"""
+    return job.closed_at is None and job.status not in MOVED_ON
+
+
 def picks_to_write(matches: list[Match], settings: dict) -> list[Match]:
     """Open picks from the sources in outreach.sources."""
-    return [match for match in matches if match.job.closed_at is None and match.job.source in settings["sources"]]
+    return [match for match in matches if can_contact(match.job) and match.job.source in settings["sources"]]
 
 
 def left_out(matches: list[Match], settings: dict) -> str:
     """Why some of the day's picks have no draft."""
     closed = sum(match.job.closed_at is not None for match in matches)
-    boards = len(matches) - closed - len(picks_to_write(matches, settings))
+    inactive = sum(match.job.closed_at is None and not can_contact(match.job) for match in matches)
+    boards = len(matches) - closed - inactive - len(picks_to_write(matches, settings))
     reasons = []
     if boards:
         reasons.append(f"Left out {boards} of {len(matches)} picks because they come from job boards. "
                        "Add their sources to outreach.sources to write about them too.")
     if closed:
         reasons.append(f"Skipped {closed} closed {'pick' if closed == 1 else 'picks'}.")
+    if inactive:
+        reasons.append(f"Left out {inactive} {'pick' if inactive == 1 else 'picks'} you moved on from.")
     return " ".join(reasons)
 
 

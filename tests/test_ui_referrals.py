@@ -103,6 +103,22 @@ def test_closed_picks_are_not_drafted_or_searched_but_keep_referral_notes(client
     assert (closed["number"], closed["closed"], closed["asks"], closed["asked"]) == (1, True, [], ["Former contact"])
 
 
+@pytest.mark.parametrize("status", ["interview", "offer", "rejected", "skipped"])
+def test_inactive_picks_keep_earlier_asks_but_skip_drafts_and_searches(client, home, web, monkeypatch, status):
+    monkeypatch.setenv("TAVILY_API_KEY", "tvly-test")
+    search_with_tavily(home)
+    web.routes["https://api.tavily.com/search"] = fixture("tavily_alumni.json")
+    with Store(home / "hirejutsu.db") as store:
+        store.add_note(1, "Asked Former Contact for a referral")
+        store.set_status(1, status)
+    first, second = client.get("/api/referrals")["picks"]
+    assert first["asked"] == ["Former Contact"]
+    assert first["asks"] == []
+    assert second["number"] == 2
+    assert search_alumni(client)["error"] == ""
+    assert [call[3]["query"].split()[0] for call in web.calls] == ["Initech"]
+
+
 def test_without_connections_it_says_how_to_get_them(home):
     (home / "Connections.csv").unlink()
     (home / "people.yaml").write_text("- {name: Rahul Verma, company: Initech, how: worked together}\n",

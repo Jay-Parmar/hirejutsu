@@ -10,7 +10,7 @@ from ...config import Config
 from ...errors import HirejutsuError
 from ...followups import count
 from ...models import Job
-from ...outreach import search_key
+from ...outreach import can_contact, search_key
 from ...report import source_label, web_link
 from ...resume import load_profile
 from .. import searches
@@ -31,7 +31,7 @@ def referral_asks(request: Request) -> dict:
     leads = referrals.picks_for_asks(app.store, picks)
     closed = sum(match.job.closed_at is not None for match in picks)
     searched, found = load_alumni(app.config, now.date())
-    if len(picks) > closed:
+    if any(can_contact(lead.match.job) for lead in leads):
         referrals.draft_asks(app.store, leads, network, found, load_profile(app.config).years, applicant.name)
     return {
         "date": f"{now:%A}, {now.day} {now:%B}",
@@ -123,7 +123,7 @@ def search(app: App, task: Task) -> dict:
     ready = alumni_search(settings, applicant)
     if not ready["ready"]:
         raise HirejutsuError(ready["note"] or "The alumni search is off. Turn it on in Settings.")
-    companies = [match.job.company for match in app.store.picks(now.date()) if match.job.closed_at is None]
+    companies = [match.job.company for match in app.store.picks(now.date()) if can_contact(match.job)]
     if not companies:
         return {"summary": "No picks to search."}
     task.say(f"Looking for alumni at up to {count(settings['max_searches'], 'company', 'companies')}")

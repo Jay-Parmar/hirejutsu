@@ -98,6 +98,15 @@ def test_closed_picks_keep_referral_history_without_using_the_limit_or_search(ho
     assert "## 2. Platform Engineer at Initech" in text
 
 
+def test_skipped_picks_do_not_use_up_the_limit(home, client):
+    save_picks(home, DAY, RAZORPAY, INITECH)
+    with Store(home / "hirejutsu.db") as store:
+        store.set_status(1, "skipped")
+    assert run(home, "--day", str(DAY), "-n", "1") == 0
+    assert "Priya Sharma" not in saved(home, DAY)
+    assert "## 2. Platform Engineer at Initech" in saved(home, DAY)
+
+
 def test_open_shows_the_html_page(home, opened):
     save_picks(home, DAY, RAZORPAY)
     assert run(home, "--day", "2026-11-10", "--open") == 0
