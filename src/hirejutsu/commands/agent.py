@@ -166,6 +166,10 @@ def questions(app, args) -> dict:
         key = (field["label"], field["kind"], tuple(field.get("options", ())),
                field.get("max_length"), field.get("truncated", False))
         group = grouped.setdefault(key, {"label": key[0], "kind": key[1], "fields": []})
+        if args.context:
+            for name in ("options", "max_length", "truncated"):
+                if name in field:
+                    group[name] = field[name]
         group["fields"].append([number, field["id"]])
     result = {"questions": list(grouped.values())}
     if len(entries) > PREVIEW:
