@@ -1,0 +1,164 @@
+"""Prepare a saved job and run its application playbook without a model call."""
+
+import hashlib
+import json
+import os
+from contextlib import ExitStack, contextmanager
+from dataclasses import asdict
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import Callable
+
+from . import lever_application
+from .app import App
+from .applicant import Applicant, load_applicant
+from .errors import HirejutsuError
+from .fill import tailored_for
+from .fit import fits, resume_texts
+from .forms import UPLOADS
+from .models import Job
+from .resume import load_profile
+from .workday import load_settings
+
+
+class ApplicationBlocked(Exception):
+    """A condition an operator can resolve, identified by a stable reason."""
+
+    def __init__(self, reason: str):
+        self.reason = reason
+        super().__init__(reason)
+
+
+def prepare(app: App, job_id: int) -> dict:
+    """Save a deterministic plan for the current posting, applicant, and files."""
+    plan, _ = make_plan(app, eligible_job(app, job_id))
+    return app.store.prepare_application(job_id, plan)
+
+
+def eligible_job(app: App, job_id: int) -> Job:
+    job = app.store.get_job(job_id)
+    if job is None:
+        raise ApplicationBlocked("unknown_job")
+    if job.closed_at is not None:
+        raise ApplicationBlocked("posting_closed")
+    if job.status not in ("new", "saved"):
+        raise ApplicationBlocked("job_already_reviewed")
+    return job
+
+
+def make_plan(app: App, job: Job) -> tuple[dict, Applicant]:
+    url = lever_application.target(job.url)
+    if url is None:
+        raise ApplicationBlocked("unsupported_portal")
+    details = load_applicant(app.config)
+    if not details.name or not details.email:
+        raise ApplicationBlocked("applicant_needs_name_and_email")
+    try:
+        applicant_revision = revision(asdict(details))
+    except TypeError as exc:
+        raise ApplicationBlocked("invalid_applicant_profile") from exc
+    resume, letter = tailored_for(app.config, job)
+    if resume is None:
+        profile = load_profile(app.config)
+        versions = {
+            path: content for path, content in resume_texts(app.config, profile, strict=False).items()
+            if path.suffix.lower() in UPLOADS and path.is_file()
+        }
+        if not versions:
+            raise ApplicationBlocked("no_uploadable_resume")
+        resume = fits(job, versions, profile.skills)[0].path
+    plan = {
+        "version": 1,
+        "job_key": job.key,
+        "portal": "lever",
+        "url": url,
+        "posting_revision": revision([job.company, job.title, job.location, job.description]),
+        "applicant_revision": applicant_revision,
+        "resume": attachment(resume),
+        "cover_letter": attachment(letter) if letter else None,
+    }
+    return plan, details
+
+
+def revision(data) -> str:
+    return hashlib.sha256(json.dumps(data, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def attachment(path: Path) -> dict:
+    path = path.resolve()
+    return {"path": str(path), "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+
+
+def stage_file(folder: Path, file: dict) -> Path:
+    """Stage the exact bytes in the plan so later edits cannot change the upload."""
+    source = Path(file["path"])
+    contents = source.read_bytes()
+    if hashlib.sha256(contents).hexdigest() != file["sha256"]:
+        raise ApplicationBlocked("plan_changed")
+    folder.mkdir()
+    saved = folder / source.name
+    saved.write_bytes(contents)
+    return saved
+
+
+@contextmanager
+def runner_lock(home: Path):
+    """The OS releases this lock even if the runner exits during review."""
+    home.mkdir(parents=True, exist_ok=True)
+    with (home / "application-runner.lock").open("a+b") as lock:
+        try:
+            if os.name == "nt":
+                import msvcrt
+
+                lock.seek(0)
+                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            raise ApplicationBlocked("runner_busy") from exc
+        yield
+
+
+def execute(app: App, job_id: int, handoff: Callable[[dict], None]) -> None:
+    """Fill a prepared posting and publish its result while the window is open."""
+    with runner_lock(app.home):
+        app.store.recover_applications()
+        eligible_job(app, job_id)
+        record = app.store.application(job_id)
+        if record is None:
+            raise ApplicationBlocked("not_prepared")
+        plan = record["plan"]
+        if not app.store.claim_application(job_id, plan):
+            raise ApplicationBlocked("plan_changed_or_unavailable")
+
+        def publish(result: dict) -> None:
+            app.store.finish_application(job_id, result)
+            handoff(result)
+
+        try:
+            with ExitStack() as staged:
+                try:
+                    current, details = make_plan(app, eligible_job(app, job_id))
+                    if plan != current:
+                        raise ApplicationBlocked("plan_changed")
+                    settings = load_settings(app.config)
+                    folder = Path(staged.enter_context(TemporaryDirectory(
+                        prefix="hirejutsu-application-", ignore_cleanup_errors=True,
+                    )))
+                    resume = stage_file(folder / "resume", plan["resume"])
+                    cover = plan["cover_letter"]
+                    letter = stage_file(folder / "cover-letter", cover) if cover else None
+                except ApplicationBlocked as exc:
+                    publish({"status": "blocked", "reason": exc.reason})
+                    return
+                except HirejutsuError:
+                    publish({"status": "blocked", "reason": "prepare_failed"})
+                    return
+                except OSError:
+                    publish({"status": "blocked", "reason": "attachment_unavailable"})
+                    return
+                lever_application.run(settings, plan["url"], details, resume, letter, publish)
+        finally:
+            app.store.release_application(job_id)

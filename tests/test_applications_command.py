@@ -1,0 +1,168 @@
+"""The application CLI against saved jobs and an isolated applicant profile."""
+
+import json
+import shutil
+from datetime import date, datetime, timezone
+from pathlib import Path
+from sqlite3 import OperationalError
+
+import pytest
+
+from hirejutsu import applications, tailor
+from hirejutsu.applicant import load_applicant
+from hirejutsu.bank import Bank
+from hirejutsu.cli import main
+from hirejutsu.config import load_config
+from hirejutsu.models import Job, Match
+from hirejutsu.resume import read_text
+from hirejutsu.store import Store
+
+
+@pytest.fixture
+def home(tmp_path):
+    (tmp_path / "config.yaml").write_text("resume: resume.pdf\n", encoding="utf-8")
+    (tmp_path / "applicant.yaml").write_text(
+        "first_name: Asha\nlast_name: Rao\nemail: asha@example.com\n", encoding="utf-8"
+    )
+    shutil.copyfile(Path(__file__).parent / "fixtures" / "resume.pdf", tmp_path / "resume.pdf")
+    jobs = [
+        Job("lever", "backend", "Backend Engineer", "Acme", "https://jobs.lever.co/acme/backend"),
+        Job("lever", "frontend", "Frontend Engineer", "Acme", "https://jobs.lever.co/acme/frontend"),
+        Job("ashby", "data", "Data Engineer", "Acme", "https://jobs.ashbyhq.com/acme/data"),
+    ]
+    with Store(tmp_path / "hirejutsu.db") as store:
+        store.upsert_jobs(jobs, datetime.now(timezone.utc))
+    return tmp_path
+
+
+def run(home, capsys, *args):
+    code = main(["--home", str(home), "applications", *args])
+    return code, json.loads(capsys.readouterr().out)
+
+
+def test_saved_lever_jobs_use_exact_documents_and_keep_results_on_prepare(home, capsys, monkeypatch):
+    config = load_config(home)
+    with Store(config.db_path) as store:
+        for job_id in (1, 2):
+            job = store.get_job(job_id)
+            resume = tailor.resume_for(job, Bank(), load_applicant(config), 100)
+            tailor.save(resume, f"For {job.title}", config, date(2026, 12, 29))
+
+    def sandbox(settings, url, details, resume, letter, handoff):
+        job_id, title = (1, "Backend Engineer") if url.endswith("/backend/apply") else (2, "Frontend Engineer")
+        assert url == f"https://jobs.lever.co/acme/{'backend' if job_id == 1 else 'frontend'}/apply"
+        assert details.email == "asha@example.com"
+        assert read_text(letter).strip() == f"For {title}"
+        with Store(config.db_path) as store:
+            record = store.application(job_id)
+            assert record["running"]
+            assert resume.read_bytes() == Path(record["plan"]["resume"]["path"]).read_bytes()
+            assert resume != Path(record["plan"]["resume"]["path"])
+            handoff({"status": "ready_for_review", "reason": "review", "filled": 4, "questions": []})
+            assert store.application(job_id)["result"]["status"] == "ready_for_review"
+
+    monkeypatch.setattr(applications.lever_application, "run", sandbox)
+    for job in ("1", "2"):
+        assert run(home, capsys, "prepare", job)[1]["status"] == "prepared"
+        code, filled = run(home, capsys, "fill", job)
+        assert code == 0 and filled["status"] == "ready_for_review"
+        assert run(home, capsys, "prepare", job)[1]["status"] == "ready_for_review"
+        assert not run(home, capsys, "status", job)[1]["running"]
+    assert run(home, capsys, "status")[1]["counts"] == {"ready_for_review": 2}
+    with Store(config.db_path) as store:
+        assert store.get_job(1).status == store.get_job(2).status == "new"
+        assert store.history(1) == store.history(2) == []
+
+
+def test_updated_profile_needs_a_fresh_plan_before_opening_browser(home, capsys, monkeypatch):
+    assert run(home, capsys, "prepare", "1")[0] == 0
+    (home / "applicant.yaml").write_text("first_name: Alex\nemail: alex@example.com\n", encoding="utf-8")
+    monkeypatch.setattr(applications.lever_application, "run", lambda *args: pytest.fail("opened browser"))
+    assert run(home, capsys, "fill", "1") == (1, {"job_id": 1, "status": "blocked", "reason": "plan_changed"})
+    assert run(home, capsys, "status", "1")[1]["reason"] == "plan_changed"
+    assert run(home, capsys, "status")[1]["prepared"] == []
+    assert run(home, capsys, "prepare", "1")[0] == 0
+
+
+def test_mixed_applicant_keys_return_a_json_error(home, capsys):
+    with (home / "applicant.yaml").open("a", encoding="utf-8") as profile:
+        profile.write('answers: {expected_salary: "100000", 123: "answer"}\n')
+    assert run(home, capsys, "prepare", "1") == (
+        1, {"job_id": 1, "status": "blocked", "reason": "invalid_applicant_profile"},
+    )
+
+
+def test_staged_file_refuses_bytes_that_changed_after_preparation(home):
+    resume = home / "resume.pdf"
+    planned = applications.attachment(resume)
+    resume.write_bytes(b"changed")
+    with pytest.raises(applications.ApplicationBlocked, match="plan_changed"):
+        applications.stage_file(home / "stage", planned)
+    assert not (home / "stage").exists()
+
+
+def test_next_runner_recovers_abandoned_work_and_keeps_open_slot_exclusive(home, capsys, monkeypatch):
+    assert run(home, capsys, "prepare", "1")[0] == run(home, capsys, "prepare", "2")[0] == 0
+    with Store(home / "hirejutsu.db") as store:
+        assert store.claim_application(1, store.application(1)["plan"])
+
+    with applications.runner_lock(home):
+        assert run(home, capsys, "fill", "2")[1]["reason"] == "runner_busy"
+    monkeypatch.setattr(applications.lever_application, "run", lambda *args: args[-1]({
+        "status": "needs_user", "reason": "form_unavailable", "filled": 0, "questions": [],
+    }))
+    assert run(home, capsys, "fill", "2")[1]["status"] == "needs_user"
+    assert run(home, capsys, "status", "1")[1]["reason"] == "interrupted"
+    assert len(run(home, capsys, "status")[1]["attention"]) == 2
+
+
+def test_unsupported_and_already_applied_jobs_are_skipped_without_a_browser(home, capsys, monkeypatch):
+    monkeypatch.setattr(applications.lever_application, "run", lambda *args: pytest.fail("opened browser"))
+    assert run(home, capsys, "prepare", "3")[1]["reason"] == "unsupported_portal"
+    assert run(home, capsys, "prepare", "1")[0] == 0
+    with Store(home / "hirejutsu.db") as store:
+        store.set_status(1, "applied")
+    assert run(home, capsys, "fill", "1")[1]["reason"] == "job_already_reviewed"
+    assert run(home, capsys, "status")[1]["prepared"] == []
+
+
+def test_browser_block_returns_nonzero_and_persists_the_report(home, capsys, monkeypatch):
+    assert run(home, capsys, "prepare", "1")[0] == 0
+    monkeypatch.setattr(applications.lever_application, "run", lambda *args: args[-1]({
+        "status": "blocked", "reason": "browser_unavailable", "filled": 0, "questions": [],
+    }))
+    code, result = run(home, capsys, "fill", "1")
+    assert code == 1 and result["reason"] == "browser_unavailable"
+    assert run(home, capsys, "status", "1")[1]["reason"] == "browser_unavailable"
+
+
+def test_cleanup_failure_emits_one_result_then_reports_the_error_on_stderr(home, capsys, monkeypatch):
+    assert run(home, capsys, "prepare", "1")[0] == 0
+    monkeypatch.setattr(applications.lever_application, "run", lambda *args: args[-1]({
+        "status": "ready_for_review", "reason": "form_filled", "filled": 3, "questions": [],
+    }))
+
+    def busy(store, job_id):
+        raise OperationalError("database is locked")
+
+    monkeypatch.setattr(Store, "release_application", busy)
+    assert main(["--home", str(home), "applications", "fill", "1"]) == 1
+    captured = capsys.readouterr()
+    assert json.loads(captured.out)["status"] == "ready_for_review"
+    assert "storage_unavailable" in captured.err
+
+
+def test_prepare_today_reports_only_open_unreviewed_picks(home, capsys, monkeypatch):
+    monkeypatch.setattr(applications.lever_application, "run", lambda *args: pytest.fail("opened browser"))
+    with Store(home / "hirejutsu.db") as store:
+        store.set_status(2, "skipped")
+        store.record_picks(datetime.now().astimezone().date(), [
+            Match(store.get_job(job_id), 0.9) for job_id in (1, 2, 3)
+        ])
+    code, status = run(home, capsys, "prepare", "--today")
+    assert code == 0
+    assert status == {
+        "counts": {"blocked": 1, "prepared": 1}, "running": None, "prepared": [1],
+        "attention": [{"job_id": 3, "status": "blocked", "reason": "unsupported_portal"}],
+    }
+    assert run(home, capsys, "prepare", "--today")[1] == status

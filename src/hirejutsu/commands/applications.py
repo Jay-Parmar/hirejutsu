@@ -1,0 +1,137 @@
+"""Machine-readable preparation and review handoff for saved applications."""
+
+import json
+import sys
+from collections import Counter
+from datetime import datetime
+from pathlib import Path
+from sqlite3 import Error as DatabaseError
+
+from .. import applications
+from ..errors import HirejutsuError
+
+ATTENTION_LIMIT = 10
+
+
+def register(sub) -> None:
+    parser = sub.add_parser("applications", help="prepare and fill saved Lever applications, with JSON results")
+    commands = parser.add_subparsers(dest="operation", required=True)
+    prepare = commands.add_parser("prepare", help="prepare the documents for a saved job")
+    selection = prepare.add_mutually_exclusive_group(required=True)
+    selection.add_argument("job_id", type=int, nargs="?", metavar="JOB_ID")
+    selection.add_argument("--today", action="store_true", help="prepare today's open, unreviewed picks")
+    prepare.set_defaults(func=prepare_job)
+    fill = commands.add_parser("fill", help="fill a prepared application and open it for review")
+    fill.add_argument("job_id", type=int, metavar="JOB_ID")
+    fill.set_defaults(func=fill_job)
+    status = commands.add_parser("status", help="show the queue summary or one application's result")
+    status.add_argument("job_id", type=int, nargs="?", metavar="JOB_ID")
+    status.set_defaults(func=show_status)
+
+
+def output(data: dict) -> None:
+    print(json.dumps(data, separators=(",", ":")), flush=True)
+
+
+def view(record: dict) -> dict:
+    plan = record["plan"]
+    return {
+        "job_id": record["job_id"],
+        "portal": plan["portal"],
+        "running": record["running"],
+        "resume": Path(plan["resume"]["path"]).name,
+        "cover_letter": Path(plan["cover_letter"]["path"]).name if plan["cover_letter"] else None,
+        **record["result"],
+    }
+
+
+def blocked(job_id: int, reason: str) -> int:
+    output(issue(job_id, reason))
+    return 1
+
+
+def issue(job_id: int | None, reason: str) -> dict:
+    return {"job_id": job_id, "status": "blocked", "reason": reason}
+
+
+def prepare_job(app, args) -> int:
+    if not args.today:
+        result = prepare_one(app, args.job_id)
+        output(result)
+        return int(result["status"] == "blocked")
+    try:
+        picks = app.store.picks(datetime.now().astimezone().date())
+    except (HirejutsuError, DatabaseError, OSError):
+        output(issue(None, "picks_unavailable"))
+        return 1
+    output(summary([
+        prepare_one(app, match.job.id) for match in picks
+        if match.job.status in ("new", "saved") and match.job.closed_at is None
+    ]))
+    return 0
+
+
+def prepare_one(app, job_id: int) -> dict:
+    try:
+        return view(applications.prepare(app, job_id))
+    except applications.ApplicationBlocked as exc:
+        return issue(job_id, exc.reason)
+    except HirejutsuError:
+        return issue(job_id, "prepare_failed")
+    except DatabaseError:
+        return issue(job_id, "storage_unavailable")
+    except OSError:
+        return issue(job_id, "files_unavailable")
+
+
+def fill_job(app, args) -> int:
+    exit_code = None
+
+    def handoff(result: dict) -> None:
+        nonlocal exit_code
+        exit_code = int(result["status"] == "blocked")
+        output({"job_id": args.job_id, **result})
+
+    try:
+        applications.execute(app, args.job_id, handoff)
+    except applications.ApplicationBlocked as exc:
+        reason = exc.reason
+    except HirejutsuError:
+        reason = "fill_failed"
+    except DatabaseError:
+        reason = "storage_unavailable"
+    except OSError:
+        reason = "files_unavailable"
+    else:
+        return exit_code if exit_code is not None else blocked(args.job_id, "result_unavailable")
+    if exit_code is not None:
+        print(f"applications: {reason}", file=sys.stderr)
+        return 1
+    return blocked(args.job_id, reason)
+
+
+def show_status(app, args) -> int:
+    try:
+        if args.job_id is None:
+            output(summary([view(record) for record in app.store.application_plans(active_only=True)]))
+            return 0
+        record = app.store.application(args.job_id)
+        if record is None:
+            return blocked(args.job_id, "not_prepared")
+        output(view(record))
+        return 0
+    except (HirejutsuError, DatabaseError, OSError):
+        output(issue(args.job_id, "storage_unavailable"))
+        return 1
+
+
+def summary(items: list[dict]) -> dict:
+    counts = Counter(item["status"] for item in items)
+    running = next((item["job_id"] for item in items if item.get("running")), None)
+    prepared = [item["job_id"] for item in items if item["status"] == "prepared"]
+    attention = [
+        {"job_id": item["job_id"], "status": item["status"], "reason": item.get("reason", "")}
+        for item in items if item["status"] in {"needs_input", "needs_user", "blocked"}
+    ]
+    return {"counts": dict(sorted(counts.items())), "running": running,
+            "prepared": prepared[:ATTENTION_LIMIT], "attention": attention[:ATTENTION_LIMIT]}
