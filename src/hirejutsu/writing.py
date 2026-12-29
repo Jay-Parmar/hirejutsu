@@ -1,0 +1,204 @@
+"""Draft answers to open writing questions. Only the applicant can approve a write."""
+
+import json
+import re
+import sys
+from collections import Counter
+
+from . import agent_jobs
+from .applications import revision
+from .agent_common import AgentError, job_id
+from .commands.applications import parse_cursor
+from .forms import CONSENT, QUESTIONS
+
+WRITING = re.compile(
+    r"\b(why|describe|tell us|motivat\w*|example|project|accomplishment|achievement|cover letter|"
+    r"relevant experience|interest\w* in|good fit|great fit|worked on|proud of|excites you)\b", re.I
+)
+MANUAL = re.compile(
+    r"\b(salary|pay|gender|citizen\w*|visa|residen\w*|disabilit\w*|veteran\w*|race|ethnic\w*|"
+    r"birthday|age|criminal|convict\w*|background check|clearance|sex\w*|religio\w*|notice|"
+    r"compensation|sponsor\w*|authorization|passport|address|phone|email|password|sign\w*|"
+    r"demographic\w*|relocat\w*|medical|health|identif\w*|diversity|equal opportunity)\b", re.I
+)
+PAGE = 5
+
+
+def writing_field(item: dict) -> bool:
+    label = item.get("label", "")
+    if item.get("kind") not in ("text", "textarea") or not item.get("id") or item.get("truncated"):
+        return False
+    if re.fullmatch(r"field-\d+", item["id"]):
+        return False
+    if item.get("options") or item.get("max_length") == 0 or not WRITING.search(label):
+        return False
+    if MANUAL.search(label) or re.search(CONSENT, label, re.I):
+        return False
+    return not any(re.search(pattern, label, re.I) for pattern in QUESTIONS.values())
+
+
+def review(app, number: int, *, internal: bool = False) -> dict:
+    record = app.store.application(number)
+    job = app.store.get_job(number)
+    if not job or job.closed_at or job.status not in ("new", "saved") or not record:
+        return {}
+    result = record["result"]
+    if result.get("status") != "needs_input" or result.get("reason") != "required_fields":
+        return {}
+    questions = result.get("questions", [])
+    ids = Counter(q["id"] for q in questions)
+    items = [q for q in questions if ids[q["id"]] == 1 and writing_field(q)]
+    if not items:
+        return {}
+    context = agent_jobs.answer_context(app, number)
+    rows = app.store.conn.execute("SELECT * FROM writing_drafts WHERE job_id = ?", (number,))
+    saved = {row["revision"]: row for row in rows}
+    session = app.store.conn.execute(
+        "SELECT session FROM application_plans WHERE job_id = ?", (number,)
+    ).fetchone()[0]
+    fields = []
+    for item in items:
+        key = revision([record["plan"], job.url, job.description, job.title, job.location, item, context])[:24]
+        token = revision([session, key])[:24]
+        field = {"id": item["id"], "label": item["label"], "rev": token,
+                 "limit": min(4000, item.get("max_length", 4000))}
+        if internal:
+            field["key"] = key
+        if row := saved.get(key):
+            field.update(text=row["body"], evidence=json.loads(row["evidence"]), approved=bool(row["approved"]))
+        fields.append(field)
+    return {"job": number, "context": context, "running": record["running"], "fields": fields}
+
+
+def register(sub) -> None:
+    work = sub.add_parser("writing", help="unwritten custom questions, five applications at a time")
+    work.add_argument("id", nargs="?", type=job_id)
+    work.add_argument("--context", action="store_true", help="include supporting resume bullets")
+    work.add_argument("--after", type=parse_cursor, default=0)
+    work.set_defaults(action=pending)
+    draft = sub.add_parser("draft", help="read a JSON array of drafts on stdin for applicant review")
+    draft.set_defaults(action=submit)
+
+
+def pending(app, args) -> dict:
+    result = {"jobs": []}
+    if args.id:
+        numbers = [args.id]
+    else:
+        numbers = (row["job_id"] for row in app.store.application_questions(args.after))
+    for number in numbers:
+        data = review(app, number)
+        fields = [field for field in data.get("fields", []) if "text" not in field]
+        if not fields:
+            continue
+        if len(result["jobs"]) == PAGE:
+            result["next_after"] = result["jobs"][-1]["job"]
+            break
+        item = {"job": number, "fields": fields}
+        if args.context:
+            item["context"] = data["context"]
+        result["jobs"].append(item)
+    return result
+
+
+def submit(app, args) -> dict:
+    try:
+        raw = sys.stdin.buffer.read(65537) if hasattr(sys.stdin, "buffer") else sys.stdin.read(65537)
+        if len(raw) > 65536:
+            raise AgentError("drafts_too_large")
+        batch = json.loads(raw)
+    except (ValueError, OSError):
+        raise AgentError("invalid_drafts") from None
+    if not isinstance(batch, list) or not 1 <= len(batch) <= 25:
+        raise AgentError("invalid_drafts")
+    save(app, batch)
+    return {"drafted": len(batch)}
+
+
+def save(app, batch: list[dict], *, approve: bool = False) -> None:
+    """Reject the whole batch if any field or supporting facts changed."""
+    conn = app.store.conn
+    with conn:
+        conn.execute("BEGIN IMMEDIATE")
+        seen = set()
+        for draft in batch:
+            if not isinstance(draft, dict) or set(draft) - {"job", "rev", "text", "evidence"}:
+                raise AgentError("invalid_draft")
+            job = draft.get("job")
+            if type(job) is not int or not 0 < job < 2**63:
+                raise AgentError("invalid_draft")
+            current = review(app, job, internal=True)
+            field = next((f for f in current.get("fields", []) if f["rev"] == draft.get("rev")), None)
+            if not field or field.get("approved") or field["rev"] in seen:
+                raise AgentError("stale_question")
+            if approve and not current["running"]:
+                raise AgentError("browser_closed")
+            text = draft.get("text")
+            if not isinstance(text, str) or not text.strip() or "\x00" in text:
+                raise AgentError("invalid_answer")
+            text = text.strip()
+            if len(text.encode("utf-16-le")) // 2 > field["limit"]:
+                raise AgentError("answer_too_long")
+            evidence = draft.get("evidence", [])
+            count = len(current["context"]["bullets"])
+            if not isinstance(evidence, list) or any(type(i) is not int or not 1 <= i <= count for i in evidence):
+                raise AgentError("invalid_evidence")
+            seen.add(field["rev"])
+            conn.execute("""
+                INSERT OR REPLACE INTO writing_drafts (job_id, field, revision, body, evidence, approved)
+                VALUES (?, ?, ?, ?, ?, ?)
+            """, (job, field["id"], field["key"], text, json.dumps(sorted(set(evidence))), int(approve)))
+
+
+def apply_one(app, number: int, page) -> dict | None:
+    """Consume an approval only in the live browser that received it."""
+    from .applications import ApplicationBlocked, eligible_job, make_plan
+    from .app import App
+    from .errors import HirejutsuError
+    from .verified_application import Handoff, question, result
+    from .forms import settle
+
+    row = app.store.conn.execute(
+        "SELECT revision, body FROM writing_drafts WHERE job_id = ? AND approved = 1 LIMIT 1", (number,)
+    ).fetchone()
+    if row is None:
+        return None
+    with app.store.conn:
+        claimed = app.store.conn.execute(
+            "UPDATE writing_drafts SET approved = 0 WHERE job_id = ? AND revision = ? AND approved = 1",
+            (number, row["revision"]),
+        )
+    if not claimed.rowcount:
+        return None
+    current = App(app.home)
+    try:
+        with current.store:
+            job = eligible_job(current, number)
+            plan, _ = make_plan(current, job)
+            record = current.store.application(number)
+            if not record or not record["running"] or plan != record["plan"]:
+                raise Handoff("plan_changed")
+            data = review(current, number, internal=True)
+            field = next((item for item in data.get("fields", []) if item["key"] == row["revision"]), None)
+            if not field:
+                raise Handoff("form_changed")
+            target = next(q for q in record["result"]["questions"] if q["id"] == field["id"])
+    except (ApplicationBlocked, HirejutsuError, OSError):
+        raise Handoff("plan_changed") from None
+
+    fields = page.checked_fields(complete=True)
+    found = [item for item in fields if question(item) == target]
+    if len(found) != 1 or not found[0].required or found[0].value or len(page.retained(fields)) != len(page.written):
+        raise Handoff("form_changed")
+    if not page.fill(found[0], row["body"]):
+        raise Handoff("form_changed")
+    settle(page)
+    fields = page.checked_fields(complete=True)
+    if len(page.retained(fields)) != len(page.written):
+        raise Handoff("form_changed")
+    missing = [item for item in fields if item.required and not item.value]
+    invalid = [item for item in page.invalid_fields(fields) if item not in missing]
+    if invalid or missing:
+        reason = "invalid_fields" if invalid else "required_fields"
+        return result("needs_input", reason, len(page.written), [question(item) for item in missing + invalid])
+    return result("ready_for_review", "form_filled", len(page.written))

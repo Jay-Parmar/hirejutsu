@@ -10,7 +10,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime
 from itertools import islice
 
-from .. import agent_jobs, agent_run, agent_schedule, agent_state, agent_tasks, agent_worker, doctor
+from .. import agent_jobs, agent_run, agent_schedule, agent_state, agent_tasks, agent_worker, doctor, writing
 from ..agent_common import AgentError, invoke, job_id, pagination
 from .applications import STAGES, fill_job, parse_cursor
 
@@ -28,6 +28,7 @@ def register(sub) -> None:
     agent_tasks.register(commands)
     agent_worker.register(commands)
     agent_schedule.register(commands)
+    writing.register(commands)
 
     fill = commands.add_parser("fill", help="open one prepared form for review")
     fill.add_argument("job_id", type=job_id, metavar="ID")
