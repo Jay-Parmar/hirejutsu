@@ -10,6 +10,7 @@ import tempfile
 from contextlib import closing
 from dataclasses import fields
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
 import yaml
 
@@ -18,6 +19,7 @@ from .applicant import Applicant, applicant_path
 from .bank import SECTIONS
 from .companies import ATSES
 from .config import template
+from .destinations import GREENHOUSE_HOSTS
 from .errors import HirejutsuError
 from .resume import resume_paths
 from .sources import available
@@ -32,7 +34,10 @@ PRIVATE = re.compile(
     r"password|passphrase|credential|secret|token|(?:api|access|private|auth).?key|authorization|headers|cookie|"
     r"webhook|proxy|session.?id|_env$", re.I,
 )
-PRIVATE_LINK = re.compile(r"://[^/\s]*@|[?&](?:[^&\s=]*token|key|signature|password|api.?key)=", re.I)
+PRIVATE_LINK = re.compile(
+    r"//[^/?#\s]*@|[?&#;](?:[^?&#;\s=]*(?:token|signature|password|secret|credential|"
+    r"(?:api|auth|private|access).?key(?:.?id)?)|key|sig|auth|authorization|session(?:.?id)?|jwt|passwd|pwd)=", re.I,
+)
 RESUME = re.compile(r"resume\.(?:pdf|docx|md|txt)")
 VERSION = re.compile(r"resume-[1-9]\d*\.(?:pdf|docx|md|txt)")
 FIXED = {DATABASE, "config.yaml", "applicant.yaml", "resume.yaml", "companies.yaml", "Connections.csv", "people.yaml"}
@@ -64,12 +69,25 @@ def profile_home(app: App) -> Path:
     return home
 
 
+def private_link(value: str) -> bool:
+    """Greenhouse uses token for a public posting number on its embedded form."""
+    if "?token=" in value or "&token=" in value:
+        try:
+            url = urlsplit(value)
+        except ValueError:
+            return True
+        if (url.scheme == "https" and url.netloc.lower() in GREENHOUSE_HOSTS
+                and url.path.rstrip("/") == "/embed/job_app"):
+            value = re.sub(r"([?&])token=[0-9]+(?=&|#|$)", r"\1", value)
+    return bool(PRIVATE_LINK.search(value) or ("%" in value and PRIVATE_LINK.search(unquote(value))))
+
+
 def without_credentials(data):
     if isinstance(data, dict):
         return {key: without_credentials(value) for key, value in data.items() if not PRIVATE.search(str(key))}
     if isinstance(data, list):
         return [without_credentials(item) for item in data]
-    return "" if isinstance(data, str) and PRIVATE_LINK.search(data) else data
+    return "" if isinstance(data, str) and private_link(data) else data
 
 
 def clean_settings(data: dict) -> dict:
@@ -218,11 +236,23 @@ def remove_model_reasons(db: sqlite3.Connection) -> int:
     return len(updates)
 
 
+def check_history_links(db: sqlite3.Connection) -> None:
+    """Refuse private links without changing posting identities or receipts."""
+    query = "SELECT key, url FROM jobs"
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'application_receipts'").fetchone():
+        query += " UNION ALL SELECT job_key, url FROM application_receipts"
+    for row in db.execute(query):
+        if any(not isinstance(value, str) or private_link(value) for value in row):
+            raise HirejutsuError("A saved posting or receipt contains a private link. Copy stopped.")
+
+
 def snapshot_db(path: Path, destination: Path) -> None:
     if path.exists():
         with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as source, closing(
             sqlite3.connect(destination)
         ) as db:
+            source.execute("BEGIN")
+            check_history_links(source)
             source.backup(db)
     with Store(destination) as store:
         db = store.conn
@@ -330,6 +360,7 @@ def database_counts(path: Path, *, live: bool = False) -> dict:
             version = db.execute("PRAGMA user_version").fetchone()[0]
             if not 1 <= version <= len(MIGRATIONS):
                 raise HirejutsuError("Unsupported snapshot database version.")
+            check_history_links(db)
             if not live and (db.execute("PRAGMA quick_check").fetchone()[0] != "ok"
                              or db.execute("PRAGMA foreign_key_check").fetchone()):
                 raise HirejutsuError("Snapshot database check failed.")
