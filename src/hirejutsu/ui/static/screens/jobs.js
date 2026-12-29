@@ -36,6 +36,9 @@ export async function show(root, { query }) {
   const list = h("div", {});
   const scope = (label, value) => button(label, () => {
     if (filter.scope === value) return;
+    // Until hashchange replaces this screen, a late input could overwrite the new scope.
+    tools.inert = true;
+    clearTimeout(timer);
     const status = filter.status === "new" ? "" : filter.status;
     location.hash = `#/jobs${params({ scope: value, status, q: filter.q })}`;
   }, { pressed: filter.scope === value });
@@ -46,6 +49,7 @@ export async function show(root, { query }) {
   let asked = 0;
   let timer;
   const refresh = (event) => {
+    if (tools.inert || !root.isConnected) return;
     clearTimeout(timer);
     Object.assign(filter, { status: status.value, q: search.value.trim() });
     const wanted = params(filter);
