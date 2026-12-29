@@ -1,5 +1,10 @@
 import html
-from datetime import date
+import csv
+import hashlib
+import json
+from datetime import date, datetime, timezone
+from email import policy
+from email.parser import BytesParser
 from pathlib import Path
 
 import pytest
@@ -9,6 +14,7 @@ from hirejutsu import outreach
 from hirejutsu.applicant import Applicant
 from hirejutsu.config import Config, template
 from hirejutsu.contacts import Contact, Person, guesses
+from hirejutsu.errors import HirejutsuError
 from hirejutsu.models import Job, Match, Profile
 
 DAY = date(2026, 11, 4)
@@ -229,3 +235,146 @@ def test_recruiters_found_by_search_link_to_their_profiles():
 
 def test_starter_config_has_the_outreach_defaults():
     assert yaml.safe_load(template())["outreach"] == outreach.OUTREACH_DEFAULTS
+
+
+NOW = datetime(2026, 11, 6, 12, 30, 1, tzinfo=timezone.utc)
+
+
+def test_linkedin_exports_one_unsent_email_per_published_recipient_with_resume(tmp_path):
+    resume = tmp_path / "current resume.pdf"
+    content = b"%PDF-1.7 resume example"
+    resume.write_bytes(content)
+    (tmp_path / "applicant.yaml").write_text("first_name: Asha\nemail: asha@example.com\n", encoding="utf-8")
+    email = draft(pick("linkedin", posted_at=NOW, tags=["linkedin-window-hours:24"]), contacts=[
+        Contact("Jane@acme.com", "https://acme.com/team/jane", "site", "Jane Doe"),
+        Contact("careers@acme.com", "job post", "stated"),
+    ])
+    paths = outreach.save_linkedin_drafts([email], Config({}, tmp_path), NOW, resume_path=resume,
+                                          metadata={"hours": 24, "window_note": "Dates are day precision.",
+                                                    "coverage_note": "Bangalore and Pune searches."})
+    folder = tmp_path / "reports" / "linkedin-outreach-20261106-123001"
+    assert paths[:4] == [folder / "index.html", folder / "drafts.md", folder / "drafts.json", folder / "contacts.csv"]
+    assert len(paths) == 6
+    messages = [BytesParser(policy=policy.default).parsebytes(path.read_bytes()) for path in paths[4:]]
+    assert [str(message["To"]) for message in messages] == ["jane@acme.com", "careers@acme.com"]
+    for message in messages:
+        assert message["From"] == "asha@example.com"
+        assert message["Subject"] == email.subject
+        assert message["X-Unsent"] == "1"
+        assert message["Cc"] is None and message["Bcc"] is None
+        body = message.get_body(preferencelist=("plain",)).get_content()
+        assert "I've attached my resume. Please refer me for this role or any other opportunities" in body
+        assert email.match.job.url in body
+        assert "short call" not in body
+        attached = list(message.iter_attachments())
+        assert len(attached) == 1
+        assert attached[0].get_filename() == "current resume.pdf"
+        assert attached[0].get_content_type() == "application/pdf"
+        assert attached[0].get_payload(decode=True) == content
+    assert messages[0].get_body(preferencelist=("plain",)).get_content().splitlines()[0] == "Hi Jane,"
+    manifest = json.loads(paths[2].read_text(encoding="utf-8"))
+    assert manifest["drafts_only"] is True
+    assert manifest["metadata"]["hours"] == 24
+    assert manifest["resume"]["sha256"] == hashlib.sha256(content).hexdigest()
+    assert manifest["counts"] == {"jobs": 1, "recipient_drafts": 2, "unique_recipients": 2, "jobs_without_contacts": 0}
+    assert manifest["drafts"][0]["posted_at"] == NOW.isoformat()
+    assert manifest["jobs"][0]["tags"] == ["linkedin-window-hours:24"]
+    assert manifest["drafts"][0]["tags"] == ["linkedin-window-hours:24"]
+    assert manifest["drafts"][0]["contact_source_url"] == "https://acme.com/team/jane"
+    assert "I've attached my resume" in manifest["drafts"][0]["body"]
+    assert "I've attached my resume" not in paths[1].read_text(encoding="utf-8")
+    assert manifest["drafts"][1]["contact_source_url"] == email.match.job.url
+    page = paths[0].read_text(encoding="utf-8")
+    assert 'href="emails/001-Acme-jane-acme-com.eml"' in page
+    assert "Resume attached: current resume.pdf" in page
+    assert "Dates are day precision." in page
+    assert "Bangalore and Pune searches." in page
+    assert "2 unsent drafts" in page
+    assert "[jane@acme.com](emails/001-Acme-jane-acme-com.eml)" in paths[1].read_text(encoding="utf-8")
+
+
+def test_linkedin_exports_drop_guesses_invalid_addresses_and_duplicate_contacts(tmp_path):
+    contacts = [Contact("jobs@acme.com", "job post", "stated"),
+                Contact("JOBS@ACME.COM", "https://acme.com/careers", "site"),
+                Contact("jane@acme.com", "Jane Doe", "guess", "Jane Doe"),
+                Contact("jobs@acme.com\nBcc: wrong@example.com", "job post", "stated")]
+    paths = outreach.save_linkedin_drafts([draft(contacts=contacts)], Config({}, tmp_path), NOW)
+    assert len(paths) == 5
+    manifest = json.loads(paths[2].read_text(encoding="utf-8"))
+    assert [record["email"] for record in manifest["drafts"]] == ["jobs@acme.com"]
+    assert "jane@acme.com" not in paths[0].read_text(encoding="utf-8")
+    assert "wrong@example.com" not in paths[1].read_text(encoding="utf-8")
+    with paths[3].open(encoding="utf-8-sig", newline="") as stream:
+        rows = list(csv.DictReader(stream))
+    assert len(rows) == 1
+    assert rows[0]["email"] == "jobs@acme.com"
+    assert rows[0]["resume_attached"] == "False"
+
+
+def test_linkedin_export_runs_do_not_overwrite_previous_results(tmp_path):
+    cfg = Config({}, tmp_path)
+    first = outreach.save_linkedin_drafts([draft()], cfg, NOW)
+    previous = first[0].read_bytes()
+    second = outreach.save_linkedin_drafts([], cfg, NOW)
+    assert second[0].parent.name == "linkedin-outreach-20261106-123001-1"
+    assert first[0].read_bytes() == previous
+    assert first[0].parent != second[0].parent
+
+
+def test_linkedin_export_without_contacts_keeps_review_and_search_links(tmp_path):
+    paths = outreach.save_linkedin_drafts([draft()], Config({}, tmp_path), NOW,
+                                         metadata={"warnings": ["Search unavailable <retry>"]})
+    assert len(paths) == 4
+    manifest = json.loads(paths[2].read_text(encoding="utf-8"))
+    assert manifest["counts"]["jobs_without_contacts"] == 1
+    assert manifest["drafts"] == []
+    page = paths[0].read_text(encoding="utf-8")
+    assert "No published email addresses found." in page
+    assert "Search unavailable &lt;retry&gt;" in page
+    assert "LinkedIn people search" in page
+
+
+def test_linkedin_export_sanitizes_header_lines_and_filenames(tmp_path):
+    email = draft(pick(company="../Acme\\Bad:<script>"), contacts=[Contact("jane@acme.com", "job post", "stated")])
+    email.subject = "Backend engineer\r\nBcc: wrong@example.com"
+    paths = outreach.save_linkedin_drafts([email], Config({}, tmp_path), NOW)
+    message = BytesParser(policy=policy.default).parsebytes(paths[4].read_bytes())
+    assert message["Bcc"] is None
+    assert str(message["Subject"]) == "Backend engineer Bcc: wrong@example.com"
+    assert paths[4].parent == paths[0].parent / "emails"
+    assert "<script>" not in paths[4].name
+    assert ".." not in paths[4].name
+    assert "../Acme\\Bad:<script>" not in paths[0].read_text(encoding="utf-8")
+    assert "&lt;script&gt;" in paths[0].read_text(encoding="utf-8")
+
+
+def test_linkedin_export_quotes_spreadsheet_formulas_from_listing_text(tmp_path):
+    email = draft(pick(company="=2+2"), contacts=[Contact("jobs@acme.com", "job post", "stated")])
+    paths = outreach.save_linkedin_drafts([email], Config({}, tmp_path), NOW)
+    with paths[3].open(encoding="utf-8-sig", newline="") as stream:
+        rows = list(csv.DictReader(stream))
+    assert rows[0]["company"] == "'=2+2"
+    assert json.loads(paths[2].read_text(encoding="utf-8"))["jobs"][0]["company"] == "=2+2"
+
+
+def test_linkedin_export_attaches_docx_and_reports_unsupported_resume_type(tmp_path):
+    email = draft(contacts=[Contact("jobs@acme.com", "job post", "stated")])
+    resume = tmp_path / "resume.docx"
+    resume.write_bytes(b"docx example")
+    paths = outreach.save_linkedin_drafts([email], Config({}, tmp_path), NOW, resume_path=resume)
+    message = BytesParser(policy=policy.default).parsebytes(paths[4].read_bytes())
+    assert list(message.iter_attachments())[0].get_content_type() == (
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    )
+    resume = tmp_path / "resume.txt"
+    resume.write_text("resume example", encoding="utf-8")
+    paths = outreach.save_linkedin_drafts([email], Config({}, tmp_path), NOW, resume_path=resume)
+    message = BytesParser(policy=policy.default).parsebytes(paths[4].read_bytes())
+    assert list(message.iter_attachments()) == []
+    assert "Only PDF and DOCX resumes" in paths[0].read_text(encoding="utf-8")
+
+
+def test_linkedin_export_missing_resume_fails_before_creating_report(tmp_path):
+    with pytest.raises(HirejutsuError, match="Cannot read the resume attachment"):
+        outreach.save_linkedin_drafts([draft()], Config({}, tmp_path), NOW, resume_path=tmp_path / "missing.pdf")
+    assert not (tmp_path / "reports").exists()

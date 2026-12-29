@@ -713,6 +713,7 @@ Each site runs one search per keyword (`search.keywords`, or your titles) and ci
 | `max_searches` | 3 | searches per site in one run |
 | `delay_seconds` | 15, LinkedIn 30 | pause between searches |
 | `descriptions` | on, LinkedIn off | load full descriptions, which takes extra requests |
+| `hours_old` | LinkedIn 24 | request jobs from the specified number of hours |
 | `country` | India | Indeed and Glassdoor only |
 
 - LinkedIn has no remote filter when logged out, so it only searches your cities.
@@ -1008,6 +1009,66 @@ hirejutsu status 42 interview --note "call on Tuesday"
 Set `auto: false` under `prep` in the config to write packs only with `hirejutsu prep`.
 
 ## Recruiter emails
+
+To find fresh LinkedIn matches and draft emails to the recruiting contacts publicly listed for
+their companies:
+
+```
+hirejutsu linkedin-outreach --open
+hirejutsu linkedin-outreach --hours 24 --limit 30 --max-searches 12
+hirejutsu linkedin-outreach --no-fetch --open
+hirejutsu linkedin-outreach --saved-today --open
+```
+
+On Windows, double-click `run-linkedin-outreach.bat`, or run
+`run-linkedin-outreach.bat --no-fetch` to rebuild drafts from the recent cached window.
+
+This command fetches full descriptions using LinkedIn's last-24-hours search window, ranks
+the results against your resume and existing location/salary filters, and researches one role
+per company. It skips tracked applications, dismissed jobs and roles you have recorded as emailed.
+It does not consume or replace your daily picks. LinkedIn's source remains optional; this explicit
+command enables it for the run and needs `pip install -e ".[jobspy]"`.
+
+Searches cover your keywords and cities. Add countries for remote discovery under
+`linkedin_outreach.remote_locations`, for example `[India]`, or repeat `--location` for an explicit
+list. The installed LinkedIn adapter has no remote-only filter when logged out; city/country
+results are matched against your original preferences. Keyword/location combinations are
+interleaved; capped searches rotate daily. Raise `--max-searches` to cover all combinations.
+Descriptions take extra requests and the usual LinkedIn request delays still apply.
+
+Public recruiting email addresses come from job descriptions, company careers/contact pages,
+and relevant public recruiter pages. DuckDuckGo HTML search works without a key; optionally use
+`--search tavily` with `TAVILY_API_KEY`, or `--search none` for job posts and already-known company
+sites only. A blocked lookup is reported as incomplete coverage. The contact list includes all
+published recruiting addresses found within the bounded pages searched, not a complete staff
+directory. This workflow does not generate guessed addresses.
+You can retain verified official websites or contact-page URLs in
+`linkedin_outreach.company_sites`, mapping the exact company name to its URL. Those sites can
+then be checked even when public web search is unavailable.
+
+Each run writes a new `reports/linkedin-outreach-YYYYMMDD-HHMMSS/` folder containing:
+
+- `index.html` and `drafts.md`: matches, contacts, source links and email text to review.
+- `contacts.csv` and `drafts.json`: recipients, job details, coverage warnings and resume version.
+- `emails/*.eml`: a separate unsent draft for each published address, with your PDF/DOCX resume
+  attached. Open it in a compatible mail client, review it and send it yourself. The HTML
+  compose links contain text only; attach your resume manually when using those links.
+
+No email is sent and no application status is changed. After you send an email, record it with
+`hirejutsu outreach sent <job-id> <recipient-email>` so the job is omitted from future drafts.
+
+The cached modes skip new LinkedIn searches. They can still visit company sites, search for
+contacts and use configured AI rewriting. Review recipients and attachments before sending.
+An external staffing agency's address may need manual verification.
+
+LinkedIn normally returns a publication **date**, rather than an exact time. The report records
+the server search window, fetch time and date precision instead of inventing publication times.
+`--no-fetch` only reuses results retrieved within the last hour with a compatible recorded window;
+the posting window remains as of that original fetch. Run normally for a new 24-hour search.
+If LinkedIn is temporarily unavailable, `--saved-today` researches listings already saved with
+today's UTC publication date, without a new LinkedIn search. The report discloses missing
+descriptions and the absence of a live recheck. Older date-only rows are excluded; shorter
+hour windows require sufficient timestamp precision.
 
 Applying through a job site often gets no answer. `outreach` finds who to write to at the
 companies of the day's picks and drafts a short email to each. It never sends anything: you read

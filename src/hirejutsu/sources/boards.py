@@ -8,7 +8,7 @@ import re
 import threading
 import time
 from collections import defaultdict
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from ..errors import HirejutsuError
 from ..fetch_notes import board_note, refusal_advice
@@ -24,6 +24,19 @@ PERIODS = {"yearly": "year", "monthly": "month", "weekly": "week", "daily": "day
 _locks = defaultdict(threading.Lock)
 # LinkedIn job pages sometimes leak the end of a CSS class attribute into the description.
 CLASS_JUNK = re.compile(r'^[^\n]*\]:[^\n]*?">\s*')
+# Treat explicit work-mode statements as evidence, rather than mentions of remote teams/tools.
+MODE_PREFIX = (
+    r"^\s*(?:[-•*]\s*)?(?:(?:location|job location|work\s*(?:mode|model|type|arrangement)|workplace(?: type)?)\s*:\s*"
+    r"|(?:(?:this|the)\s+(?:role|position|job)\s+is|this\s+is)\s+(?:an?\s+)?)"
+)
+REMOTE_LINE = re.compile(MODE_PREFIX + r"(?:fully\s+|100%\s+)?remote\b", re.IGNORECASE | re.MULTILINE)
+# Hybrid cloud and on-site customer deployments can be part of a remote engineer's work.
+OFFICE_MODE = re.compile(
+    MODE_PREFIX + r"(?:hybrid|on[- ]?site|in[- ]office)\b"
+    r"|\b(?:hybrid|on[- ]?site)\s+(?:role|position|job|work(?:ing)?\s+(?:model|arrangement))\b"
+    r"|\bwork from (?:the )?office\b",
+    re.IGNORECASE | re.MULTILINE,
+)
 
 
 class _Recorder(logging.Handler):
@@ -95,16 +108,23 @@ class Board(Source):
     """A job board searched once per keyword and place. Subclasses set site to jobspy's name for it."""
 
     site = ""
-    defaults = {"enabled": False, "results": 25, "max_searches": 3, "delay_seconds": 15, "descriptions": True}
+    defaults = {
+        "enabled": False, "results": 25, "max_searches": 3, "delay_seconds": 15, "descriptions": True,
+        "search_order": "keyword_first",
+    }
 
     def fetch(self) -> list[Job]:
         self.warning = ""
         jobs: list[Job] = []
         issues: list[str] = []
         failed = False
-        for number, search in enumerate(self.searches()):
+        self.attempted_searches: list[dict] = []
+        self.completed_searches: list[dict] = []
+        self.planned_searches = self.searches()
+        for number, search in enumerate(self.planned_searches):
             if number:
                 time.sleep(self.settings["delay_seconds"])
+            self.attempted_searches.append(search.copy())
             try:
                 rows, records = self.run(search)
             except HirejutsuError:
@@ -115,16 +135,22 @@ class Board(Source):
                 break
             jobs += [job for job in map(self.to_job, rows) if job]
             issues.extend(record.getMessage() for record in records)
-            failed |= any(record.levelno >= logging.ERROR for record in records)
+            error = any(record.levelno >= logging.ERROR for record in records)
+            failed |= error
             if any(refusal_advice(record.getMessage()) for record in records):
                 failed = True
                 break
+            if not error:
+                self.completed_searches.append(search.copy())
         # A site can report the same problem through both the logger and result metadata.
         note = " ".join(dict.fromkeys(issues))
         if failed and not jobs:
             raise HirejutsuError(note)
         if issues:
-            self.warning = note
+            self.warning = (
+                f"{len(self.completed_searches)} of {len(self.planned_searches)} searches completed without errors; "
+                f"{len(self.attempted_searches)} attempted. " + note
+            )
             log.warning("Some %s results may be missing: %s", self.name, note)
         return jobs
 
@@ -153,8 +179,22 @@ class Board(Source):
         if not self.query.keywords:
             raise HirejutsuError("No search keywords. Set search.keywords or profile.titles in the config.")
         places = self.places()
-        found = [self.search(keyword, place) for keyword in self.query.keywords for place in places]
-        return found[: self.settings["max_searches"]]
+        keywords = self.query.keywords
+        order = self.settings["search_order"]
+        if order == "keyword_first":
+            pairs = [(keyword, place) for keyword in keywords for place in places]
+        elif order == "round_robin":
+            # Cover different keywords and cities before repeating either one's full set.
+            pairs = [(keyword, places[(number + turn) % len(places)])
+                     for turn in range(len(places)) for number, keyword in enumerate(keywords)]
+        else:
+            raise HirejutsuError(f"Unknown {self.name}.search_order '{order}'. Use keyword_first or round_robin.")
+        limit = self.settings["max_searches"]
+        if order == "round_robin" and 0 < limit < len(pairs):
+            # A capped daily search must not permanently leave out the last keywords/cities.
+            offset = (datetime.now(timezone.utc).date().toordinal() * limit) % len(pairs)
+            pairs = pairs[offset:] + pairs[:offset]
+        return [self.search(keyword, place) for keyword, place in pairs[:limit]]
 
     def places(self) -> list[str]:
         """Cities and "remote" from the profile. No locations means anywhere."""
@@ -239,8 +279,51 @@ class LinkedIn(Board):
     name = "linkedin"
     label = "LinkedIn"
     site = "linkedin"
-    # Each description is one more request, and LinkedIn starts refusing requests quickly.
-    defaults = {**Board.defaults, "delay_seconds": 30, "descriptions": False}
+    # Each description adds a request. The dedicated outreach command opts in explicitly.
+    defaults = {**Board.defaults, "delay_seconds": 30, "descriptions": False,
+                "hours_old": 24, "search_order": "round_robin"}
+
+    def search(self, keyword: str, place: str) -> dict:
+        hours = self.settings["hours_old"]
+        if isinstance(hours, bool) or not isinstance(hours, int) or hours <= 0:
+            raise HirejutsuError("sources.linkedin.hours_old must be a positive whole number of hours.")
+        # JobSpy passes this through to LinkedIn as f_TPR=r<hours * 3600>.
+        return {**super().search(keyword, place), "hours_old": hours}
+
+    def to_job(self, row: dict) -> Job | None:
+        job = super().to_job(row)
+        if job is None:
+            return None
+        posted = _value(row, "date_posted")
+        precision = "unknown"
+        if isinstance(posted, datetime):
+            precision = "timestamp"
+        elif isinstance(posted, date) or re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(posted or "")):
+            precision = "day"
+        elif job.posted_at is not None:
+            precision = "timestamp"
+        job.tags += [f"linkedin-window-hours:{self.settings['hours_old']}",
+                     f"linkedin-fetched-at:{datetime.now(timezone.utc).isoformat()}",
+                     f"linkedin-date-precision:{precision}"]
+        return job
+
+    def fetch(self) -> list[Job]:
+        jobs = super().fetch()
+        cutoff = datetime.now(timezone.utc) - timedelta(hours=self.settings["hours_old"])
+        # JobSpy normally exposes only a date. Do not turn its midnight placeholder into an
+        # exact timestamp: yesterday's jobs can still fall inside LinkedIn's rolling window.
+        return [job for job in jobs if job.posted_at is None or (
+            job.posted_at.date() >= cutoff.date() if "linkedin-date-precision:day" in job.tags
+            else job.posted_at >= cutoff
+        )]
+
+    def remote(self, row: dict) -> bool | None:
+        description = _description(row)
+        if OFFICE_MODE.search(description):
+            return False
+        if REMOTE_LINE.search(description):
+            return True
+        return super().remote(row)
 
     def places(self) -> list[str]:
         # The logged-out search has no remote filter, so a "remote" search finds on-site jobs anywhere.

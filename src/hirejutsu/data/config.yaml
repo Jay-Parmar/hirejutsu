@@ -88,7 +88,8 @@ sources:
   # They need: pip install -e ".[jobspy]"
   # indeed: {enabled: true, country: India, results: 50}
   # naukri: {enabled: true, results: 20}
-  # linkedin: {enabled: true, results: 25, descriptions: false, delay_seconds: 30}
+  # LinkedIn defaults to 24 hours. Full descriptions add one request per job.
+  # linkedin: {enabled: true, results: 25, hours_old: 24, descriptions: false, delay_seconds: 30}
   # glassdoor: {enabled: true, country: India, results: 30}
   # ziprecruiter: {enabled: true, results: 20}   # US and Canada only
   # Each board makes at most max_searches searches a run (3), delay_seconds apart (15).
@@ -278,6 +279,22 @@ alerts:
   min_score:
   # Most alerts from one watch, best first.
   max_per_run: 5
+
+# Fresh LinkedIn jobs and individual unsent recruiter emails: "hirejutsu linkedin-outreach --open".
+linkedin_outreach:
+  hours: 24
+  limit: 20
+  # Raise to keyword count * location count to search every combination in one run.
+  max_searches: 12
+  results: 25
+  # duckduckgo needs no key; tavily reads outreach.search_key_env; none skips web search.
+  search: duckduckgo
+  max_people: 20
+  # Extra countries/cities to search when your profile includes remote, e.g. [India].
+  # The original profile locations still determine which results qualify.
+  remote_locations: []
+  # Optional verified official company/contact URLs, useful when web search is unavailable.
+  company_sites: {}
 
 # Emails to recruiters about your picks, drafted by "hirejutsu outreach". You send them yourself.
 outreach:
