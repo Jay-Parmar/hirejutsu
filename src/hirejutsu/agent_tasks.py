@@ -21,26 +21,13 @@ def task_groups(app: App, now: datetime) -> dict[str, list[int]]:
     """Preview the day's tasks without writing no-reply notes or drafts."""
     today = now.astimezone().date()
     settings = app.config.section("followups", followups.FOLLOWUPS_DEFAULTS)
-    after = settings["after_days"]
-    due, quiet = [], []
-    for job_id, history in app.store.histories().items():
-        active = followups.open_followups(history, after)
-        if followups.no_reply(active, settings, today):
-            quiet.append(job_id)
-            continue
-        if any(at.astimezone().date() == today and followups.NO_REPLY.fullmatch(note) for _, at, note in history):
-            quiet.append(job_id)
-        for item in active:
-            if not item.done and followups.due_date(item, after) <= today:
-                due.append((item.at, job_id))
-                break
-
+    due, quiet = followups.pending_followups(app.store, settings, today)
     picks = app.store.picks(today)
     asks = followups.referral_asks(app.store, picks, referrals.load_network(app.config, strict=False)) if picks else []
     groups = {
-        "due": [job_id for _, job_id in sorted(due)],
+        "due": [job_id for job_id, _, _ in due],
         "ask": list(dict.fromkeys(match.job.id for match, _ in asks)),
-        "quiet": quiet,
+        "quiet": list(quiet),
     }
     return {kind: ids for kind, ids in groups.items() if ids}
 

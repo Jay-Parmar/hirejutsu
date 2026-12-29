@@ -67,7 +67,7 @@ def test_a_day_without_picks_has_none(tmp_path):
 
 @pytest.fixture
 def busy(home):
-    """Today's picks, someone you know at Acme, and two applications whose follow-ups are due."""
+    """Today's picks, someone you know at Acme, one due follow-up and one quiet application."""
     (home / "people.yaml").write_text("- name: Priya Sharma\n  company: Acme\n", encoding="utf-8")
     now = datetime.now(timezone.utc)
     with Store(home / "hirejutsu.db") as store:
@@ -83,7 +83,8 @@ def test_today_says_what_to_apply_to_who_to_ask_and_what_to_follow_up_on(busy):
         assert client.get("/api/today")["todo"] == [
             "Apply to 1 pick: #1",
             "Ask 1 person for a referral: Priya Sharma at Acme",
-            "Follow up on 2 jobs: Engineer d at Company d and Engineer c at Company c",
+            "Follow up on 1 job: Engineer c at Company c",
+            "No reply to 1 application: Engineer d at Company d",
         ]
 
 
@@ -111,4 +112,5 @@ def test_closed_picks_keep_their_numbers_without_new_tasks(busy):
         todo = client.get("/api/followups")
         assert [item["number"] for item in todo["apply"]] == [2]
         assert todo["asks"] == []
-        assert [item["id"] for item in todo["due"]] == [4, 3]
+        assert [item["id"] for item in todo["due"]] == [3]
+        assert [item["id"] for item in todo["quiet"]] == [4]

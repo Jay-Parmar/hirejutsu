@@ -202,6 +202,20 @@ def test_the_days_before_no_reply_come_from_the_settings(store):
     assert notes(store, 1)[-1] == "No reply after 10 days"
 
 
+def test_preview_uses_configured_cutoff_without_writing_and_reapplying_clears_quiet(store):
+    store.upsert_jobs([job("a")], at(1))
+    store.set_status(1, "applied", at=at(2))
+    settings = {**FOLLOWUPS_DEFAULTS, "no_reply_days": 10}
+    before = store.histories()
+    preview = make_todo(store, [], Network([]), settings, at(18), preview=True)
+    assert [job.id for job in preview.quiet] == [1]
+    assert preview.due == []
+    assert store.histories() == before
+    assert make_todo(store, [], Network([]), settings, at(18)).quiet[0].id == 1
+    store.set_status(1, "applied", at=at(18, 16))
+    assert not make_todo(store, [], Network([]), settings, at(18, 17)).quiet
+
+
 def test_only_applications_go_to_no_reply(store):
     store.upsert_jobs([job("1")], at(1))
     store.add_note(1, "Emailed jobs@acme.com", at=at(2))

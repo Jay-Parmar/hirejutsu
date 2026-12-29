@@ -8,10 +8,6 @@ from ...models import Match
 from ...report import age, salary, source_label, web_link, where
 from ..routes import Request, route
 
-# More days than any application waits, so make_todo notes no reply on none.
-NEVER = 100_000
-
-
 @route("GET", "/api/today")
 def today(request: Request) -> dict:
     """The day's picks, numbered as the report and the -t option of the commands number them."""
@@ -54,8 +50,6 @@ def todo(app: App, picks: list[Match], now: datetime) -> list[str]:
 
 def todo_list(app: App, picks: list[Match], now: datetime) -> followups.Todo:
     """The day's to-do list, as hirejutsu followups makes it, without changing anything."""
-    # make_todo also notes no reply on applications that waited too long, but showing a screen must change
-    # nothing. hirejutsu run and followups note them.
-    settings = {**app.config.section("followups", followups.FOLLOWUPS_DEFAULTS), "no_reply_days": NEVER}
+    settings = app.config.section("followups", followups.FOLLOWUPS_DEFAULTS)
     network = referrals.load_network(app.config, strict=False)
-    return followups.make_todo(app.store, picks, network, settings, now)
+    return followups.make_todo(app.store, picks, network, settings, now, preview=True)
