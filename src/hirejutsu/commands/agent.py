@@ -56,7 +56,7 @@ def write(data: dict) -> None:
 
 def dispatch(app, args) -> int:
     """Keep progress, library messages and private exception text out of the result."""
-    if args.since is not None and args.operation:
+    if args.since is not None and args.operation not in (None, "run", "prepare"):
         write({"error": "since_requires_inbox"})
         return 1
     if args.operation == "fill":
@@ -69,10 +69,18 @@ def dispatch(app, args) -> int:
             result = invoke(args.action, app, args)
             if args.operation in ("run", "prepare") and "error" not in result:
                 result["inbox"] = invoke(inbox, app, args)
+                if args.since and unchanged(result):
+                    result = {}
     finally:
         logging.disable(level)
     write(result)
     return int("error" in result or "fail" in result or "issues" in result or "error" in result.get("inbox", {}))
+
+
+def unchanged(result: dict) -> bool:
+    """Suppress only no-op runs. Fetch problems and partial writes still need attention."""
+    return not (result["inbox"] or result.get("added") or result.get("planned")
+                or result.get("issues") or any(result.get("fetch", {}).values()))
 
 
 def invoke(action, app, args) -> dict:

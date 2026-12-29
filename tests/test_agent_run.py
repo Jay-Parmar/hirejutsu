@@ -126,3 +126,26 @@ def test_successful_preparation_survives_an_unrelated_inbox_error(home, capsys):
     assert result == {"planned": 1, "inbox": {"error": "invalid_config"}}
     with Store(home / "hirejutsu.db") as store:
         assert store.application(1)["result"]["status"] == "prepared"
+
+
+def test_repeated_runs_return_only_changes_and_keep_failures_visible(home, capsys):
+    agent(home, capsys, "prepare", "1")
+    first = agent(home, capsys, "run", "--prepare")
+    assert 1 in first["inbox"]["prepared"]
+    rev = first["inbox"]["rev"]
+    assert agent(home, capsys, "--since", rev, "run", "--prepare") == {}
+    assert agent(home, capsys, "--since", rev, "prepare") == {}
+    failed = agent(home, capsys, "--since", rev, "prepare", "999", code=1)
+    assert failed["issues"] == {"unknown_job": 1}
+    with Store(home / "hirejutsu.db") as store:
+        store.set_status(1, "applied")
+    changed = agent(home, capsys, "--since", rev, "run")
+    assert changed["inbox"]["rev"] != rev
+
+
+def test_repeat_poll_still_reports_fetch_warnings(home, capsys, monkeypatch):
+    rev = agent(home, capsys, "run")["inbox"]["rev"]
+    monkeypatch.setattr(agent_run, "fetch_jobs", lambda app: [FetchResult("lever", warning="slow")])
+    result = agent(home, capsys, "--since", rev, "run", "--fetch")
+    assert result["fetch"] == {"new": 0, "warnings": 1}
+    assert result["inbox"] == {}
