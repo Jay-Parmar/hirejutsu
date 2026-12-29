@@ -143,6 +143,13 @@ MIGRATIONS = [
     """
     CREATE INDEX fetches_source_started ON fetches (source, started_at);
     """,
+    """
+    CREATE TABLE job_details (
+        job_id INTEGER PRIMARY KEY REFERENCES jobs (id) ON DELETE CASCADE,
+        listing_revision TEXT NOT NULL,
+        checked_at TEXT NOT NULL
+    );
+    """,
 ]
 
 
@@ -260,15 +267,30 @@ class Store:
                     f"UPDATE jobs SET {', '.join(f'{name} = ?' for name in values)}, last_seen = ? WHERE key = ?",
                     [*values.values(), seen, job.key],
                 )
-                if cursor.rowcount:
-                    continue
-                self.conn.execute(
-                    f"INSERT INTO jobs (key, {', '.join(values)}, first_seen, last_seen) "
-                    f"VALUES (?, {', '.join('?' for _ in values)}, ?, ?)",
-                    [job.key, *values.values(), seen, seen],
-                )
-                added += 1
+                if not cursor.rowcount:
+                    self.conn.execute(
+                        f"INSERT INTO jobs (key, {', '.join(values)}, first_seen, last_seen) "
+                        f"VALUES (?, {', '.join('?' for _ in values)}, ?, ?)",
+                        [job.key, *values.values(), seen, seen],
+                    )
+                    added += 1
+                if job.detail_revision and job.description:
+                    self.conn.execute(
+                        "INSERT OR REPLACE INTO job_details (job_id, listing_revision, checked_at) "
+                        "SELECT id, ?, ? FROM jobs WHERE key = ?", (job.detail_revision, seen, job.key),
+                    )
         return added
+
+    def recent_details(self, source: str, since: datetime) -> dict[str, tuple[Job, str]]:
+        """Before detail tracking, first seen is the only safe lower bound on freshness."""
+        rows = self.conn.execute(
+            """
+            SELECT jobs.*, listing_revision FROM jobs LEFT JOIN job_details ON job_id = jobs.id
+            WHERE source = ? AND description <> '' AND closed_at IS NULL AND COALESCE(checked_at, first_seen) > ?
+            """,
+            (source, _to_text(since)),
+        )
+        return {row["key"]: (self._row_to_job(row), row["listing_revision"]) for row in rows}
 
     def record_listings(self, source: str, listings: dict[str, set[str]], seen_at: datetime) -> list[Job]:
         """Refresh the jobs a source still lists and close the ones taken down. Returns the jobs closed now."""

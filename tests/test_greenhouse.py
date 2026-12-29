@@ -4,7 +4,9 @@ from fakes import FakeClient, board_config, fixture
 
 from hirejutsu.companies import Company
 from hirejutsu.models import Job
+from hirejutsu.pipeline import fetch_all
 from hirejutsu.sources.greenhouse import Greenhouse
+from hirejutsu.store import Store
 
 LIST = "https://boards-api.greenhouse.io/v1/boards/stripe/jobs"
 STRIPE = Company("greenhouse", "stripe", "Stripe")
@@ -65,3 +67,22 @@ def test_fetch_reads_details_only_for_matching_titles(tmp_path):
         ("Abuse Research Engineer", "Python & SQL", "Security"),
     ]
     assert [call[1] for call in client.calls] == [LIST, f"{LIST}/{wanted['id']}"]
+
+
+def test_saved_details_follow_the_listing_even_when_the_publish_date_stays_the_same(tmp_path):
+    item = {"id": 42, "title": "Engineer", "absolute_url": "https://example.org/42",
+            "first_published": "2026-01-01T00:00:00Z", "updated_at": "2026-01-02T00:00:00Z"}
+    client = FakeClient({LIST: {"jobs": [item]}, f"{LIST}/42": {**item, "content": "First"}})
+    with Store(tmp_path / "hirejutsu.db") as store:
+        for _ in range(2):
+            fetch_all([source(tmp_path, client)], store)
+        assert [call[1] for call in client.calls] == [LIST, f"{LIST}/42", LIST]
+        item["updated_at"] = "2026-01-03T00:00:00Z"
+        client.routes[f"{LIST}/42"] = {**item, "content": "Second"}
+        fetch_all([source(tmp_path, client)], store)
+        assert store.get_job(1).description == "Second"
+        item.update(title="Senior Engineer", absolute_url="https://example.org/new/42")
+        client.routes[f"{LIST}/42"] = {**item, "content": "Third"}
+        fetch_all([source(tmp_path, client)], store)
+        saved = store.get_job(1)
+        assert (saved.title, saved.url, saved.description) == ("Senior Engineer", item["absolute_url"], "Third")

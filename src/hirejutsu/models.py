@@ -35,6 +35,8 @@ class Job:
     closed_at: datetime | None = None
     # When this job was first seen, or an earlier copy of it if it was taken down and posted again.
     listed_since: datetime | None = None
+    # Listing fingerprint carried into fresh detail responses. Never renewed on cache hits.
+    detail_revision: str = field(default="", compare=False, repr=False)
 
     @property
     def key(self) -> str:

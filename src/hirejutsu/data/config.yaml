@@ -65,6 +65,8 @@ sources:
   #   # job for its description. This caps them per fetch, newest jobs first, and the rest
   #   # get theirs on the next fetch.
   #   max_details: 300
+  #   # Recheck unchanged descriptions after this many hours. Changed listings refresh sooner.
+  #   detail_hours: 24
   # workday:
   #   # Workday lists 20 jobs a page, newest first. Pages to read per company.
   #   max_pages: 10

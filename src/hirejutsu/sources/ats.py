@@ -1,8 +1,11 @@
 """Shared code for the sources that read company career pages hosted by an ATS."""
 
+import hashlib
+import json
 import logging
 import re
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
 from ..companies import Company, companies_for
@@ -135,40 +138,56 @@ class AtsSource(Source):
         self.warning = f"{self.warning}, {text}" if self.warning else text
 
 
+def listing_revision(job: Job, updated_at: str = "") -> str:
+    """Compare the lightweight listing, even when its detail page uses richer fields."""
+    posted = job.posted_at
+    if posted and job.source == "workday":
+        # Workday gives a relative day on every fetch.
+        posted = posted.date()
+    fields = [job.title, job.company, job.url, job.location, job.remote, posted.isoformat() if posted else None,
+              job.department, job.employment_type, job.tags, updated_at]
+    return hashlib.sha256(json.dumps(fields).encode()).hexdigest()
+
+
 class DetailSource(AtsSource):
     """An ATS whose job list is light, so every job worth keeping takes one more call for its posting."""
 
-    defaults = {**AtsSource.defaults, "max_details": 300}
+    defaults = {**AtsSource.defaults, "max_details": 300, "detail_hours": 24}
 
     def job_details(self, board: Company, job: Job) -> Job:
         """The listed job completed from its own posting."""
         raise NotImplementedError
 
     def fetch(self) -> list[Job]:
+        self.warning = ""
         listed = self.listed()
-        known = self.known_jobs()
-        jobs = [known[job.external_id] for _, job in listed if job.external_id in known]
-        todo = [(board, job) for board, job in listed if job.external_id not in known]
+        cutoff = datetime.now(timezone.utc) - timedelta(hours=self.settings["detail_hours"])
+        with Store(self.config.db_path) as store:
+            known = store.recent_details(self.name, max(cutoff, self.since))
+        jobs, todo = [], []
+        for board, job in listed:
+            revision = job.detail_revision or listing_revision(job)
+            if job.key in known:
+                saved, previous = known[job.key]
+                if revision == (previous or listing_revision(saved)):
+                    jobs.append(saved)
+                    continue
+            todo.append((board, job, revision))
         todo.sort(key=lambda pair: pair[1].posted_at or OLDEST, reverse=True)
         limit = self.settings["max_details"]
-        results = self.parallel(lambda pair: self.job_details(*pair), todo[:limit])
+        results = self.parallel(lambda item: self.job_details(item[0], item[1]), todo[:limit])
         failed = 0
-        for (_, job), result in zip(todo, results):
+        for (_, job, revision), result in zip(todo, results):
             if isinstance(result, Exception):
                 log.warning("%s job %s failed: %s", self.name, job.url, result)
                 failed += 1
-                result = job
-            jobs.append(result)
+                jobs.append(replace(job, detail_revision=""))
+            else:
+                jobs.append(replace(result, detail_revision=revision))
         if failed:
             self.warn(f"{failed} of {len(results)} job pages failed")
         if len(todo) > limit:
             log.info("%s: %d jobs wait for their details until the next fetch", self.name, len(todo) - limit)
-        jobs += [job for _, job in todo[limit:]]
+        jobs += [replace(job, detail_revision="") for _, job, _ in todo[limit:]]
         # A posting can show an older date than its list entry did, or the first date at all.
         return [job for job in jobs if self.wanted(job)]
-
-    def known_jobs(self) -> dict[str, Job]:
-        """Jobs saved with their details by an earlier fetch, whose postings need no new call."""
-        with Store(self.config.db_path) as store:
-            saved = store.find_jobs(seen_since=self.since)
-        return {job.external_id: job for job in saved if job.source == self.name and job.description}
