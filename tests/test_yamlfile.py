@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 import yaml
 
@@ -31,6 +33,22 @@ ranking:
 learning:
   enabled: true
 """
+
+
+def test_interrupted_write_preserves_original(tmp_path, monkeypatch):
+    path = tmp_path / "config.yaml"
+    path.write_bytes(CONFIG.encode())
+
+    def interrupted(self, target):
+        assert target == path
+        assert yaml.safe_load(self.read_bytes())["ranking"]["top"] == 2
+        raise OSError("interrupted")
+
+    monkeypatch.setattr(Path, "replace", interrupted)
+    with pytest.raises(OSError, match="interrupted"):
+        update_file(path, {("ranking", "top"): 2})
+    assert path.read_bytes() == CONFIG.encode()
+    assert list(tmp_path.iterdir()) == [path]
 
 
 def read(text: str):

@@ -221,13 +221,13 @@ def test_prune_drops_stale_untouched_jobs(store):
     assert sorted(job.external_id for job in store.find_jobs()) == ["kept", "picked"]
 
 
-def test_prune_drops_history_of_jobs_set_back_to_new(store):
+def test_prune_keeps_history_of_jobs_set_back_to_new(store):
     store.upsert_jobs([make_job()], NOW - timedelta(days=60))
     job_id = store.find_jobs()[0].id
     store.set_status(job_id, "applied")
     store.set_status(job_id, "new")
-    assert store.prune(NOW - timedelta(days=30)) == 1
-    assert store.history(job_id) == []
+    assert store.prune(NOW - timedelta(days=30)) == 0
+    assert [status for status, _, _ in store.history(job_id)] == ["applied", "new"]
 
 
 def test_reopening_keeps_data(tmp_path):
