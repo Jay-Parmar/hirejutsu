@@ -16,7 +16,7 @@ from .config import Config
 from .errors import HirejutsuError
 from .forms import ANSWERABLE, PAUSE, UPLOADS, Field, Report, Want, answer_key, fill_values, find, settle, words
 from .models import Job
-from .tailor import FOLDER, binding_path, document_revision
+from .tailor import FOLDER, binding_path, document_revision, file_digest
 from .workday import job_page
 
 NAMES = {"greenhouse": "Greenhouse", "lever": "Lever", "ashby": "Ashby", "workday": "Workday"}
@@ -106,9 +106,14 @@ def tailored_for(config: Config, job: Job, applicant: Applicant) -> tuple[Path |
         return None, None
     folder = config.home / FOLDER
     resume = bound_file(folder, binding.get("resume"))
-    if resume and binding.get("revision") != document_revision(job, applicant):
+    if not resume:
+        return None, None
+    note = bound_file(folder, binding.get("note"))
+    if (binding.get("revision") != document_revision(job, applicant)
+            or binding.get("resume_hash") != file_digest(resume)
+            or (note and binding.get("note_hash") != file_digest(note))):
         raise OutdatedDocuments(f"Tailor the documents for job {job.id} again to match the current posting and details.")
-    return (resume, bound_file(folder, binding.get("note"))) if resume else (None, None)
+    return resume, note
 
 
 def bound_file(folder: Path, name: object) -> Path | None:

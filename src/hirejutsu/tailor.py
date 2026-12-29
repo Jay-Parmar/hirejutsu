@@ -487,6 +487,10 @@ def document_revision(job: Job, applicant: Applicant) -> str:
     return hashlib.sha256(json.dumps(fields).encode("utf-8")).hexdigest()
 
 
+def file_digest(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
 def bind_files(config: Config, job: Job, applicant: Applicant, resume: Path, note: Path) -> None:
     """Publish the complete pair together, after both documents have been written."""
     if job.id is None:
@@ -494,7 +498,8 @@ def bind_files(config: Config, job: Job, applicant: Applicant, resume: Path, not
     path = binding_path(config, job.id)
     path.parent.mkdir(parents=True, exist_ok=True)
     data = {"key": job.key, "url": job.url, "revision": document_revision(job, applicant),
-            "resume": resume.name, "note": note.name}
+            "resume": resume.name, "resume_hash": file_digest(resume),
+            "note": note.name, "note_hash": file_digest(note)}
     temporary = NamedTemporaryFile("w", dir=path.parent, encoding="utf-8", delete=False)
     pending = Path(temporary.name)
     try:

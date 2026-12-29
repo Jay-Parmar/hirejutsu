@@ -84,6 +84,26 @@ def test_old_index_needs_fresh_documents(tmp_path):
         tailored_for(config, BACKEND, ASHA)
 
 
+@pytest.mark.parametrize("index", [0, 1])
+def test_replaced_upload_needs_fresh_documents(tmp_path, index):
+    config = Config({}, tmp_path)
+    pair = save(config, BACKEND)
+    pair[index].write_bytes(b"Another application")
+    with pytest.raises(OutdatedDocuments):
+        tailored_for(config, BACKEND, ASHA)
+
+
+def test_another_job_reusing_deleted_filenames_cannot_inherit_the_binding(tmp_path):
+    config = Config({}, tmp_path)
+    resume, note = save(config, BACKEND)
+    for path in (resume, note, resume.with_suffix(".md"), note.with_suffix(".txt")):
+        path.unlink()
+    assert save(config, PLATFORM) == (resume, note)
+    with pytest.raises(OutdatedDocuments):
+        tailored_for(config, BACKEND, ASHA)
+    assert tailored_for(config, PLATFORM, ASHA) == (resume, note)
+
+
 def test_reused_job_id_or_changed_destination_does_not_inherit_a_pair(tmp_path):
     config = Config({}, tmp_path)
     save(config, BACKEND)
