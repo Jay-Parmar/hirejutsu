@@ -160,9 +160,11 @@ ranking:
   max_age_days:
   # Skip postings that are not a real opening, like "Talent Pool" or "General Application".
   skip_evergreen: true
-  # Skip jobs whose top salary per year is below this. Jobs without a salary are kept.
+  # Skip jobs whose maximum annual pay falls below this. Jobs with an unknown maximum or
+  # pay period stay eligible. Leave empty to turn off this filter.
   min_salary:
-  # Currency of min_salary, like INR or USD. Salaries in other currencies are kept.
+  # Limit the comparison to one currency, like INR or USD. Empty compares amounts in all
+  # currencies without converting them.
   salary_currency: ""
 
 # Learning from your applications. Once there are enough of them, they move the picks a little.

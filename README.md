@@ -794,6 +794,12 @@ rank outside jobs lower instead. Jobs posted more than `max_age_days` ago are sk
 `exclude_title_words`, `exclude_companies`, `require_keywords`, `min_score` and `min_salary` with
 `salary_currency`.
 
+For example, set `ranking.min_salary` to `100000` and `ranking.salary_currency` to `USD` to skip
+jobs whose maximum pay falls below USD 100,000 a year. Jobs with a missing or different currency,
+an unknown maximum or an unrecognized pay period stay eligible. Leaving the currency blank compares
+all amounts without currency conversion. Annual estimates assume 2,080 hours, 260 days, 52 weeks,
+26 fortnights or 12 months.
+
 A job's age, for freshness and `max_age_days`, counts from when it was posted or when hirejutsu
 first saw it, whichever is earlier, as some sites give old jobs a new date. On career pages that
 list every job, a job taken down and posted again within 90 days keeps the age of the first copy,

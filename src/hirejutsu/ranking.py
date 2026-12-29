@@ -11,6 +11,7 @@ from datetime import datetime
 from .eligibility import max_notice_days, missing_language, work_places
 from .models import Job, Match, Profile
 from .resume import spellings, term_pattern
+from .salary import periods_per_year
 
 RANKING_DEFAULTS = {
     "top": 10,
@@ -84,8 +85,6 @@ PLACE_ALIASES = [
     {"chennai", "madras"}, {"kolkata", "calcutta"}, {"us", "usa", "u.s.", "u.s.a.", "united states"},
     {"uk", "u.k.", "united kingdom"}, {"eu", "e.u.", "european union", "europe"},
 ]
-# Pay periods per year, to compare salaries with min_salary.
-SALARY_PERIODS = {"hour": 2080, "day": 260, "week": 52, "month": 12}
 # Titles of postings that collect applications for later instead of filling a job now. The words are
 # a quick test before the slower pattern, as this runs for every job.
 EVERGREEN_WORDS = ("talent", "application", "interest", "future", "evergreen")
@@ -384,12 +383,18 @@ def _listed_at(job: Job) -> datetime | None:
 
 
 def _yearly_salary(job: Job, currency: str) -> float | None:
-    """The job's top salary per year, or None when it is not listed or is in another currency."""
-    if not job.salary_max:
+    """The highest annual pay, or None if we cannot compare it to the requested minimum."""
+    low, high = job.salary_min, job.salary_max
+    # A boolean from a feed is a flag, even though Python treats it as an integer.
+    if type(high) not in (int, float) or not 0 < high < math.inf:
         return None
-    if currency and job.salary_currency and job.salary_currency.upper() != currency.upper():
+    if low is not None and (type(low) not in (int, float) or not 0 <= low <= high):
         return None
-    return job.salary_max * SALARY_PERIODS.get(job.salary_period.lower(), 1)
+    currency = (currency or "").strip().upper()
+    if currency and (job.salary_currency or "").strip().upper() != currency:
+        return None
+    periods = periods_per_year(job.salary_period)
+    return high * periods if periods else None
 
 
 def _entry(job: Job, text: str, run: _Run) -> _Entry:

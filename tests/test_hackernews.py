@@ -104,6 +104,14 @@ def test_read_header_without_a_role():
     assert (fields["location"], fields["remote"]) == ("ONSITE; San Francisco, CA & New York City, NY", False)
 
 
+def test_read_header_recognises_annual_lakhs_without_a_currency_sign():
+    fields = read_header("Acme | Backend Engineer | Bengaluru | 3+ years required, 12–22 LPA | Full-time")
+    assert fields["location"] == "Bengaluru"
+    assert fields["employment_type"] == "Full-time"
+    assert (fields["salary_min"], fields["salary_max"]) == (1_200_000, 2_200_000)
+    assert (fields["salary_currency"], fields["salary_period"]) == ("INR", "year")
+
+
 def test_read_header_drops_links():
     fields = read_header("Smarkets (https://www.smarkets.com) | Full Time | Hybrid - Onsite (London, UK)")
     assert (fields["company"], fields["employment_type"]) == ("Smarkets", "Full Time")

@@ -397,15 +397,23 @@ def test_max_age_days_drops_old_posts_and_keeps_undated_ones():
     assert [match.job.external_id for match in matches] == ["2", "3"]
 
 
+def test_salary_currency_alone_does_not_filter_jobs():
+    target = job("1", "Python Engineer", salary_max=15, salary_period="hour", salary_currency="USD")
+    config = settings(salary_currency="USD")
+    assert rank([target], PROFILE, config)
+    assert "min_salary" not in dict(breakdown(target, [], PROFILE, config).checks)
+
+
 def test_min_salary_drops_known_lower_pay_in_your_currency():
     jobs = [
-        job("1", "Engineer", company="A", description="python", salary_max=1_200_000, salary_currency="INR"),
-        job("2", "Engineer", company="B", description="python", salary_max=3_000_000, salary_currency="INR"),
-        job("3", "Engineer", company="C", description="python"),
-        job("4", "Engineer", company="D", description="python", salary_max=90_000, salary_currency="USD"),
+        job("1", "Python Engineer", company="A", salary_max=1_200_000, salary_currency=" INR ", salary_period="year"),
+        job("2", "Python Engineer", company="B", salary_max=3_000_000, salary_currency="INR", salary_period="year"),
+        job("3", "Python Engineer", company="C"),
+        job("4", "Python Engineer", company="D", salary_max=90_000, salary_currency="USD", salary_period="year"),
+        job("5", "Python Engineer", company="E", salary_max=90_000, salary_period="year"),
     ]
     matches = rank(jobs, Profile(skills=["python"]), settings(min_salary=1_500_000, salary_currency="inr"))
-    assert [match.job.external_id for match in matches] == ["2", "3", "4"]
+    assert [match.job.external_id for match in matches] == ["2", "3", "4", "5"]
 
 
 def test_min_salary_counts_monthly_pay_per_year():
@@ -415,6 +423,41 @@ def test_min_salary_counts_monthly_pay_per_year():
     ]
     matches = rank(jobs, Profile(skills=["python"]), settings(min_salary=1_500_000))
     assert [match.job.external_id for match in matches] == ["2"]
+
+
+@pytest.mark.parametrize("period, rate", [
+    ("hourly", 50), ("per day", 400), ("weekly", 2_000), ("fortnight", 4_000),
+    ("Fortnightly", 4_000), ("annual", 104_000),
+])
+def test_min_salary_keeps_upper_bound_at_threshold_and_explains_lower_pay(period, rate):
+    target = job("1", "Python Engineer", salary_max=rate, salary_period=period, salary_currency="USD")
+    exact = settings(min_salary=104_000, salary_currency="usd")
+    higher = settings(min_salary=104_001, salary_currency="usd")
+    assert rank([target], PROFILE, exact)
+    assert not rank([target], PROFILE, higher)
+    assert dict(breakdown(target, [], PROFILE, higher).checks)["min_salary"] == "pays up to 104,000 a year"
+
+
+@pytest.mark.parametrize("fields", [
+    {"salary_max": 500, "salary_period": ""},
+    {"salary_max": 500, "salary_period": "per project"},
+    {"salary_max": 500, "salary_period": "half-year"},
+    {"salary_min": 500, "salary_period": "year"},
+    {"salary_max": "undisclosed", "salary_period": "year"},
+    {"salary_max": True, "salary_period": "year"},
+    {"salary_min": False, "salary_max": 80_000, "salary_period": "year"},
+    {"salary_min": float("nan"), "salary_max": 80_000, "salary_period": "year"},
+    {"salary_max": float("-inf"), "salary_period": "year"},
+    {"salary_max": 0, "salary_period": "year"},
+    {"salary_max": -1, "salary_period": "year"},
+    {"salary_max": float("nan"), "salary_period": "year"},
+    {"salary_min": 150_000, "salary_max": 80_000, "salary_period": "year"},
+])
+def test_min_salary_keeps_jobs_without_a_comparable_maximum(fields):
+    target = job("1", "Python Engineer", salary_currency="USD", **fields)
+    floor = settings(min_salary=100_000, salary_currency="USD")
+    assert rank([target], PROFILE, floor)
+    assert dict(breakdown(target, [], PROFILE, floor).checks)["min_salary"] == ""
 
 
 def test_jobs_closer_to_your_resume_rank_higher():
