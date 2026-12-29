@@ -4,6 +4,7 @@ from collections import Counter
 from datetime import date, datetime
 
 from .agent_common import AgentError, job_id
+from .agent_state import recover_runner
 from .app import App
 from .applications import target_for
 from .commands.applications import prepare_one
@@ -58,6 +59,7 @@ def prepare(app: App, args) -> dict:
 
 def plan(app: App, day: date, ids: list[int] | None = None) -> dict:
     """Only an explicit job ID can replace a previous plan."""
+    recover_runner(app)
     selected = dict.fromkeys(ids) if ids else [
         match.job.id for match in app.store.picks(day)
         if match.job.status in ("new", "saved") and not match.job.closed_at and target_for(match.job.url)

@@ -1,6 +1,5 @@
 """Small local commands for agents."""
 
-import hashlib
 import json
 import logging
 import os
@@ -12,7 +11,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime
 from itertools import islice
 
-from .. import agent_jobs, agent_run, agent_tasks, applications, doctor
+from .. import agent_jobs, agent_run, agent_state, agent_tasks, doctor
 from ..agent_common import AgentError, job_id, pagination
 from ..errors import ConfigError, HirejutsuError
 from .applications import STAGES, fill_job, parse_cursor
@@ -102,47 +101,32 @@ def invoke(action, app, args) -> dict:
         return {"error": "check_setup"}
 
 
-def stages(app, today) -> tuple[dict, list]:
-    rows = list(app.store.application_statuses())
-    planned = {row["job_id"] for row in rows}
-    groups = {}
-    for match in app.store.picks(today):
-        job = match.job
-        if job.id in planned or job.closed_at or job.status not in ("new", "saved"):
-            continue
-        stage = "unprepared" if applications.target_for(job.url) else "manual"
-        groups.setdefault(stage, []).append(job.id)
-    for row in rows:
-        groups.setdefault(row["status"], []).append(row["job_id"])
-    return groups, rows
-
-
 def inbox(app, args) -> dict:
     """Fingerprint the full queue, including work outside the preview."""
-    now = datetime.now().astimezone()
-    groups, rows = stages(app, now.date())
-    tasks = agent_tasks.task_groups(app, now)
-    pending = {item["job_id"]: item["questions"] for item in app.store.application_questions(0)}
-    state = [now.date().isoformat(), groups, rows, tasks, pending]
-    rev = hashlib.sha256(json.dumps(state, sort_keys=True).encode()).hexdigest()[:16]
+    state = agent_state.snapshot(app, datetime.now().astimezone())
+    rev = agent_state.digest(vars(state))
     if args.since == rev:
         return {}
     data = {"rev": rev}
+    groups = state.groups
     data.update({key: ids[:PREVIEW] for key, ids in groups.items()})
     more = {key: len(ids) - PREVIEW for key, ids in groups.items() if len(ids) > PREVIEW}
     if more:
         data["more"] = more
-    if running := next((row["job_id"] for row in rows if row["running"]), None):
-        data["running"] = running
-    if pending:
-        data["questions"] = sum(map(len, pending.values()))
-    if tasks:
-        data["tasks"] = {key: len(ids) for key, ids in tasks.items()}
+    for row in state.rows:
+        if row["running"]:
+            data["running"] = row["job_id"]
+        if row.get("interrupted"):
+            data["interrupted"] = row["job_id"]
+    if state.pending:
+        data["questions"] = sum(map(len, state.pending.values()))
+    if state.tasks:
+        data["tasks"] = {key: len(ids) for key, ids in state.tasks.items()}
     return data
 
 
 def list_stage(app, args) -> dict:
-    groups, _ = stages(app, datetime.now().astimezone().date())
+    groups, _ = agent_state.stages(app, datetime.now().astimezone().date())
     ids = groups.get(args.stage, [])
     if args.after is not None:
         ids = sorted(number for number in ids if number > args.after)

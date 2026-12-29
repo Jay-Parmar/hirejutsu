@@ -4,7 +4,7 @@ import json
 import logging
 from datetime import date, datetime, timezone
 
-from hirejutsu import doctor, lever_application
+from hirejutsu import applications, doctor, lever_application
 from hirejutsu.cli import main
 from hirejutsu.models import Job, Match
 from hirejutsu.store import Store
@@ -40,13 +40,45 @@ def test_inbox_only_returns_actionable_ids_and_tracks_browser_ownership(home, ca
         store.set_status(2, "applied")
         assert store.claim_application(1, {"doc": "private"})
         store.finish_application(1, {"status": "ready_for_review", "filled": 3})
-    current = run(home, capsys, "--since", rev)
-    assert current["running"] == 1 and current["ready_for_review"] == [1]
-    assert "unprepared" not in current
+    with applications.runner_lock(home):
+        current = run(home, capsys, "--since", rev)
+        assert current["running"] == 1 and current["ready_for_review"] == [1]
+        assert "unprepared" not in current
+    lost = run(home, capsys, "--since", current["rev"])
+    assert lost["interrupted"] == 1 and lost["ready_for_review"] == [1]
+    assert "running" not in lost
     with Store(home / "hirejutsu.db") as store:
-        store.release_application(1)
-    final = run(home, capsys, "--since", current["rev"])
-    assert "running" not in final and final["ready_for_review"] == [1]
+        assert store.application(1)["running"]
+    final = run(home, capsys, "prepare")["inbox"]
+    assert "running" not in final and "interrupted" not in final and final["ready_for_review"] == [1]
+
+
+def test_crash_during_fill_updates_revision_without_overwriting_the_result(home, capsys):
+    run(home, capsys, "prepare", "1")
+    with Store(home / "hirejutsu.db") as store:
+        with applications.runner_lock(home):
+            assert store.claim_application(1, store.application(1)["plan"])
+            current = run(home, capsys, "prepare")["inbox"]
+            assert current["running"] == 1 and current["filling"] == [1]
+            assert run(home, capsys, "--since", current["rev"]) == {}
+        lost = run(home, capsys, "--since", current["rev"])
+        assert lost["interrupted"] == 1 and lost["needs_user"] == [1]
+        assert "running" not in lost and "filling" not in lost
+        assert run(home, capsys, "queue", "needs_user") == {"ids": [1]}
+        assert store.application(1)["running"]
+        run(home, capsys, "prepare")
+        assert store.application(1)["result"] == {"status": "needs_user", "reason": "interrupted"}
+        assert not store.application(1)["running"]
+
+
+def test_revision_notices_profile_edits_without_replanning(home, capsys):
+    rev = run(home, capsys, "prepare", "1")["inbox"]["rev"]
+    for name in ("config.yaml", "applicant.yaml", "resume.yaml", "resume.pdf"):
+        with (home / name).open("ab") as stream:
+            stream.write(b"\n")
+        changed = run(home, capsys, "--since", rev)
+        assert changed["prepared"] == [1]
+        rev = changed["rev"]
 
 
 def test_queue_pages_and_revision_cover_jobs_beyond_the_first_five(home, capsys):
