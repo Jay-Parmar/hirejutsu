@@ -1,5 +1,9 @@
 # Running Hirejutsu
 
+For a first checkout or a session handoff, read [Picking up the repository](docs/pickup.md).
+If the owner supplied local notes in `.handoff/START_HERE.md`, read them before acting on live data.
+Keep personal notes, contact lists, receipts and login details out of commits and pull requests.
+
 Use `hj` (`.venv/Scripts/hj.exe` on Windows). Start with `hj agent` for the inbox or `hj agent run --prepare` to rank saved jobs and plan locally. Add `--fetch` for fresh listings. Poll with `hj agent --since REV`. An unchanged inbox returns `{}`.
 
 For a changing list, start `queue prepared`, `questions` or `tasks` with `--after 0`. Pass `next_after` back to `--after`. Reserve `--page` for unchanged lists. On a profile with a scheduled worker, use `hj agent events --after ID` to read changes. See [worker commands](docs/agent-worker.md).

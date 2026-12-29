@@ -9,3 +9,9 @@ venv/
 .coverage
 htmlcov/
 .hirejutsu/
+
+# Local agent notes, application history and candidate account files
+/.handoff/
+/HANDOFF.md
+Candidate_Logins.txt
+Candidate_Logins.xlsx
