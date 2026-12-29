@@ -4,7 +4,7 @@ import json
 import logging
 from datetime import date, datetime, timezone
 
-from hirejutsu import doctor
+from hirejutsu import doctor, lever_application
 from hirejutsu.cli import main
 from hirejutsu.models import Job, Match
 from hirejutsu.store import Store
@@ -115,3 +115,23 @@ def test_health_only_names_checks_and_restores_logging(home, capsys, monkeypatch
 def test_invalid_config_never_prints_the_yaml(home, capsys):
     (home / "config.yaml").write_text("token: [private", encoding="utf-8")
     assert run(home, capsys, code=1) == {"error": "invalid_config"}
+
+
+def test_fill_reports_the_handoff_once_and_leaves_details_for_questions(home, capsys, monkeypatch):
+    def review(settings, url, details, resume, letter, handoff):
+        questions = [{"id": "why", "label": "Why Acme?", "kind": "text"}]
+        handoff({"status": "needs_input", "reason": "required_fields", "filled": 3, "questions": questions})
+        line = capsys.readouterr().out
+        assert json.loads(line) == {"job_id": 1, "status": "needs_input", "reason": "required_fields", "questions": 1}
+        with Store(home / "hirejutsu.db") as store:
+            assert store.application(1)["running"]
+
+    monkeypatch.setattr(lever_application, "run", review)
+    assert run(home, capsys, "fill", "1", code=1)["reason"] == "not_prepared"
+    run(home, capsys, "prepare", "1")
+    assert main(["--home", str(home), "agent", "fill", "1"]) == 0
+    assert capsys.readouterr() == ("", "")
+    assert run(home, capsys, "questions", "1")["questions"][0]["label"] == "Why Acme?"
+    with Store(home / "hirejutsu.db") as store:
+        assert not store.application(1)["running"]
+        assert store.get_job(1).status == "new"

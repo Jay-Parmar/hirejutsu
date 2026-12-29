@@ -12,7 +12,7 @@ from datetime import datetime
 from .. import agent_jobs, agent_run, agent_tasks, applications, doctor
 from ..agent_common import AgentError, job_id, positive
 from ..errors import ConfigError, HirejutsuError
-from .applications import STAGES
+from .applications import STAGES, fill_job
 
 PREVIEW = 5
 PAGE_SIZE = 20
@@ -26,6 +26,9 @@ def register(sub) -> None:
     agent_run.register(commands)
     agent_jobs.register(commands)
     agent_tasks.register(commands)
+
+    fill = commands.add_parser("fill", help="open one prepared form for review")
+    fill.add_argument("job_id", type=job_id, metavar="ID")
 
     queue = commands.add_parser("queue", help="page through job IDs in a stage")
     queue.add_argument("stage", choices=("unprepared", "manual", *STAGES))
@@ -56,6 +59,9 @@ def dispatch(app, args) -> int:
     if args.since is not None and args.operation:
         write({"error": "since_requires_inbox"})
         return 1
+    if args.operation == "fill":
+        # Report the handoff immediately, while the browser is still open.
+        return fill_job(app, args, brief=True)
     level = logging.root.manager.disable
     try:
         logging.disable(logging.CRITICAL)
