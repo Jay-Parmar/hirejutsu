@@ -9,7 +9,7 @@ from fakes import CLAUDE_URL, FakeClient, claude_reply, claude_scorer
 
 from hirejutsu import ai, usage
 from hirejutsu.config import Config, template
-from hirejutsu.errors import HirejutsuError
+from hirejutsu.errors import ConfigError, HirejutsuError
 from hirejutsu.models import Job, Match, Profile
 from hirejutsu.store import Store
 
@@ -53,9 +53,16 @@ def saved_matches(store, *scores):
 def test_settings_default_to_anthropic_and_off():
     defaults = settings()
     assert defaults["enabled"] is False
+    assert defaults["borderline_margin"] is None
     assert (defaults["provider"], defaults["model"], defaults["base_url"], defaults["api_key_env"]) == (
         "anthropic", "claude-haiku-5-5", "https://api.anthropic.com", "ANTHROPIC_API_KEY",
     )
+
+
+@pytest.mark.parametrize("margin", [-0.01, 1.01, True, False, "0.1", float("nan"), float("inf")])
+def test_invalid_borderline_margin(margin):
+    with pytest.raises(ConfigError, match="ai.borderline_margin"):
+        settings(borderline_margin=margin)
 
 
 def test_settings_fill_in_openai_defaults():

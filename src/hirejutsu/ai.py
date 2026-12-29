@@ -11,7 +11,7 @@ import requests
 from . import usage
 from . import http
 from .config import Config
-from .errors import HirejutsuError
+from .errors import ConfigError, HirejutsuError
 from .models import Job, Match, Profile
 from .store import Store
 from .text import clean
@@ -25,6 +25,7 @@ AI_DEFAULTS = {
     "base_url": "",
     "api_key_env": "",
     "candidates": 30,
+    "borderline_margin": None,
     "batch_size": 10,
     "weight": 0.5,
     "max_resume_chars": 8000,
@@ -79,6 +80,9 @@ anything my resume does not show.
 def load_settings(config: Config) -> dict:
     """The ai section, with a blank model, base_url or api_key_env taken from the provider."""
     settings = config.section("ai", AI_DEFAULTS)
+    margin = settings["borderline_margin"]
+    if margin is not None and (type(margin) not in (int, float) or not 0 <= margin <= 1):
+        raise ConfigError("Set ai.borderline_margin to a number from 0 to 1 or leave it blank.")
     for key, value in PROVIDERS.get(settings["provider"], {}).items():
         settings[key] = settings[key] or value
     return settings

@@ -191,6 +191,8 @@ ai:
   api_key_env: ""
   # How many of the best matches to send each day.
   candidates: 30
+  # Optional score distance from the final local pick. For example, 0.05 checks close calls only.
+  borderline_margin:
   # How many jobs go in one request.
   batch_size: 10
   # How much the AI score counts in the final score, from 0 to 1.
