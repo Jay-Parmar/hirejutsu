@@ -135,8 +135,6 @@ def test_runner_fills_and_reports_review_ready_in_the_open_window(window):
     ("""const data = new DataTransfer();
         data.items.add(new File(['other contents'], 'resume.pdf'));
         document.querySelector('#resume').files = data.files;""", "resume_needs_review"),
-    ("document.querySelector('#full').value = 'Someone else'", "form_changed"),
-    ("document.querySelector('#full').closest('div').remove()", "form_changed"),
     ("document.querySelector('#comments').value = 'Replaced'", "cover_letter_needs_review"),
 ])
 def test_final_review_detects_edits_to_earlier_fields(window, change, reason, tmp_path):
@@ -167,6 +165,7 @@ def test_final_review_detects_edits_to_earlier_fields(window, change, reason, tm
 
 @pytest.mark.parametrize("change, reason", [
     ("this.form.replaceWith(this.form.cloneNode(true))", "form_changed"),
+    ("document.querySelector('#full').closest('div').remove()", "form_changed"),
     ("document.querySelector('#email').setAttribute('form', 'other')", "unexpected_form_action"),
 ])
 def test_changing_the_form_after_upload_stops_contact_writes(window, change, reason):
@@ -205,6 +204,31 @@ def test_another_applicants_identity_stops_the_runner_before_upload(window, name
         window.tab.close()
 
     lever_application.run({}, URL, DETAILS, RESUME, None, review)
+    assert results == [{"status": "needs_user", "reason": "identity_mismatch", "filled": 0, "questions": []}]
+
+
+@pytest.mark.parametrize("trigger", ["resume", "email"])
+def test_a_changed_applicant_stops_later_writes_before_handling_questions(window, trigger):
+    form = FORM.replace("<button", """
+        <div class="application-question"><label>Phone<input name="phone"></label></div>
+        <div class="application-question"><label>Why us?<textarea required></textarea></label></div>
+        <button""")
+    form += f"""<script>
+        const trigger = document.getElementById("{trigger}");
+        trigger.onchange = () => document.getElementById("email").value = "another@example.org";
+    </script>"""
+    window.context.route("**/*", lambda route: route.fulfill(body=form, content_type="text/html")
+                         if route.request.url == URL else route.abort())
+    results = []
+
+    def review(outcome):
+        results.append(outcome)
+        if trigger == "resume":
+            assert not window.tab.locator("#full").input_value()
+        assert not window.tab.locator('[name="phone"]').input_value()
+        window.tab.close()
+
+    lever_application.run({}, URL, replace(DETAILS, phone="9876543210"), RESUME, None, review)
     assert results == [{"status": "needs_user", "reason": "identity_mismatch", "filled": 0, "questions": []}]
 
 
@@ -247,7 +271,7 @@ def test_runner_leaves_an_invalid_value_or_unplaced_cover_letter_for_review(wind
 
 
 def test_runner_uses_the_lever_widgets_and_leaves_consent_and_custom_fields_for_review(window, tmp_path):
-    details = replace(DETAILS, phone="9876543210", phone_code="+91",
+    details = replace(DETAILS, first_name="Asha R.", phone="9876543210", phone_code="+91",
                       address={"city": "Pune", "state": "Maharashtra", "country": "India"},
                       work=[Position("Engineer", "Acme")],
                       answers={"authorized_to_work": "Yes", "notice_period": "30 days"})

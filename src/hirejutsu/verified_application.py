@@ -35,6 +35,7 @@ class VerifiedPage(browser.FormPage):
         self.application_tab = window.tab
         self.expected_url = url
         self.form = None
+        self.expected_identity: dict[str, str] = {}
         self.written: list[tuple[Field, str]] = []
 
     @property
@@ -104,14 +105,32 @@ class VerifiedPage(browser.FormPage):
     def type_search(self, control, value: str) -> None:
         control.type(value)
 
+    def checked_fields(self, *, complete: bool = False) -> list[Field]:
+        """Check the pinned form and applicant again after the portal processes each write."""
+        fields = self.fields()
+        if not self.call(lambda tab: self.form.evaluate("form => form.isConnected")):
+            raise Handoff("form_changed")
+        current = identity(fields, self.identity_fields)
+        if not current or (complete and any(not field.value for field in current.values())):
+            raise Handoff("form_changed")
+        if not matches_identity(current, self.expected_identity):
+            raise Handoff("identity_mismatch")
+        return fields
+
+    def upload(self, control, field: Field, value: str) -> bool:
+        super().upload(control, field, value)
+        if self.run("busy") is not False:
+            raise Handoff("form_changed")
+        return True
+
     def fill(self, field: Field, value: str) -> bool:
         """Re-resolve the unambiguous empty field and check the page accepted the write."""
-        current = resolve(field, self.fields())
-        if not current:
+        current = resolve(field, self.checked_fields())
+        if current != field:
             return False
         if not fillable(current) or not unambiguous_choice(current, value) or not super().fill(current, value):
             return False
-        found = resolve(field, self.fields())
+        found = resolve(field, self.checked_fields())
         if not found or not accepted(found, value):
             return False
         self.written.append((found, value))
@@ -236,6 +255,7 @@ def fill_for_review(page: VerifiedPage, details: Applicant, resume: Path, letter
     if not original:
         return result("needs_user", "unrecognized_form")
     expected = {key: want.value for want in contact(details) for key in want.ids}
+    page.expected_identity = expected
     if not matches_identity(original, expected):
         return result("needs_user", "identity_mismatch")
     files = resume_fields(fields)
@@ -249,9 +269,14 @@ def fill_for_review(page: VerifiedPage, details: Applicant, resume: Path, letter
             cover_text = read_text(letter).strip()
         except HirejutsuError:
             pass
-    fill_form(page, page.system, details, resume, letter, cover_text)
-    settle(page)
-    fields = page.fields()
+    try:
+        fill_form(page, page.system, details, resume, letter, cover_text)
+        settle(page)
+        fields = page.checked_fields()
+    except Handoff as exc:
+        if str(exc) == "identity_mismatch":
+            return result("needs_user", "identity_mismatch")
+        raise
     kept = page.retained(fields)
     missing = {field.ref: field for field in fields if field.required and not field.value}
     invalid = [field for field in page.invalid_fields(fields) if field.ref not in missing]
@@ -278,7 +303,7 @@ def fill_for_review(page: VerifiedPage, details: Applicant, resume: Path, letter
     final = identity(fields, page.identity_fields)
     if not final or not matches_identity(final, expected) or not all(field.value for field in final.values()):
         return result("needs_input", "form_changed", filled)
-    if fields != page.fields() or filled != len(page.written):
+    if fields != page.checked_fields(complete=True) or filled != len(page.written):
         return result("needs_input", "form_changed", filled)
     return result("ready_for_review", "form_filled", filled)
 
