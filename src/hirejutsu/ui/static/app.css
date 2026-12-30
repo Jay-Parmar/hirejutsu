@@ -1699,6 +1699,55 @@ kbd {
   margin: 0;
 }
 
+.saved-searches:not(:empty) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: -6px 0 18px;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.saved-searches select {
+  min-width: 0;
+  max-width: min(100%, 24rem);
+  font-size: inherit;
+  text-overflow: ellipsis;
+}
+
+.saved-searches a {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 4px 12px;
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  text-decoration: none;
+}
+
+.saved-searches a:hover {
+  text-decoration: underline;
+}
+
+.saved-searches a span {
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--panel);
+  font-variant-numeric: tabular-nums;
+}
+
+.saved-searches .remove-search {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  color: var(--muted);
+}
+
 .job-results {
   margin: 0;
   padding: 0;

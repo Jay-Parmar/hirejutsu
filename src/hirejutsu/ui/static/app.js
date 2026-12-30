@@ -70,6 +70,7 @@ showFetched();
 window.addEventListener("focus", showFetched);
 // A job marked on a screen changes the count beside Today.
 window.addEventListener("marked", showFetched);
+window.addEventListener("saved-searches", showFetched);
 document.getElementById("quit").addEventListener("click", quit);
 
 // A request that failed has said so in a toast. Other errors nothing catches still reach the console.
@@ -112,6 +113,14 @@ function showFetched() {
     if (!running()) status(data.fetched);
     if (data.left > 0) links[0].dataset.count = data.left;
     else delete links[0].dataset.count;
+    const jobs = nav.querySelector('a[href="#/jobs"]');
+    if (data.searches > 0) {
+      jobs.dataset.count = data.searches;
+      jobs.title = data.searches === 1 ? "1 saved search has new matches" : `${data.searches} searches have new matches`;
+    } else {
+      delete jobs.dataset.count;
+      jobs.removeAttribute("title");
+    }
   }, () => {});
 }
 

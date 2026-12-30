@@ -79,9 +79,12 @@ def search(request: Request) -> dict:
         raise ApiError("Page must be a number from 1 to 999999")
     options = filters(request.query)
     age = options["age"]
-    since = request.query.get("since", "0")
-    if not re.fullmatch(r"[0-9]{1,18}", since):
-        raise ApiError("Invalid discovery ID")
+    for bound in ("since", "through"):
+        if bound in request.query:
+            number = request.query[bound]
+            if not re.fullmatch(r"[0-9]{1,18}", number):
+                raise ApiError("Invalid discovery ID")
+            options[f"{bound}_id"] = int(number)
     page = int(value)
     if "before" in request.query and "after" in request.query:
         raise ApiError("Choose one search direction")
@@ -93,7 +96,7 @@ def search(request: Request) -> dict:
     if before and before[0] is None:
         raise ApiError("Invalid previous page")
     jobs, total, start = request.app.store.search_window(
-        **options, limit=PAGE_SIZE, offset=(page - 1) * PAGE_SIZE, since_id=int(since),
+        **options, limit=PAGE_SIZE, offset=0 if after else (page - 1) * PAGE_SIZE,
         before=before, after=after, now=datetime.now(timezone.utc),
     )
     data = {

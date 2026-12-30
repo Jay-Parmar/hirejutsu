@@ -566,7 +566,7 @@ class Store:
         self, query: str, status: str, *,
         age: str = "", now: datetime | None = None,
         remote_only: bool = False, open_only: bool = False,
-        since_id: int = 0,
+        since_id: int = 0, through_id: int | None = None,
     ) -> tuple[str, list, str]:
         where = " FROM jobs WHERE 1 = 1"
         params = []
@@ -574,6 +574,9 @@ class Store:
         if since_id:
             where += " AND id > ?"
             params.append(since_id)
+        if through_id is not None:
+            where += " AND id <= ?"
+            params.append(through_id)
         if age:
             now = now or datetime.now(timezone.utc)
             # Timestamps and bounds are stored in UTC. BETWEEN also excludes missing dates.

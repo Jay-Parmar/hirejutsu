@@ -59,6 +59,7 @@ def test_mark_seen_cannot_swallow_a_later_arrival_or_move_back(client, tmp_path)
         store.upsert_jobs([job(1)], NOW)
         first = client.get(URL)["searches"][0]
         store.upsert_jobs([job(2)], NOW)
+        assert [row["id"] for row in client.get("/api/jobs?scope=all&through=1")["jobs"]] == [1]
         client.post(URL + "/1/seen", {"through": first["through"]})
         assert saved_searches.unread(store) == {1: 1}
         assert [row["id"] for row in client.get("/api/jobs?scope=all&since=1")["jobs"]] == [2]

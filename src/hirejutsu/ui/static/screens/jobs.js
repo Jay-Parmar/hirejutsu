@@ -3,6 +3,7 @@ import { get } from "../api.js";
 import { icon } from "../icons.js";
 import { badge, button, empty, fill, h, head, keys, monogram, table } from "../parts.js";
 import { recordButton } from "./record.js";
+import { savedFilters } from "./saved-searches.js";
 
 const COLUMNS = [
   ["ID", (job) => job.id, "number"],
@@ -15,19 +16,39 @@ const COLUMNS = [
 ];
 
 function params(filter, page = 1) {
-  const values = new URLSearchParams(Object.entries(filter).filter(([, value]) => value));
+  const { scope, view, fresh, through, before, after } = filter;
+  const visible = view ? { scope, view, fresh, through, before, after } : filter;
+  const values = new URLSearchParams(Object.entries(visible).filter(([, value]) => value));
   if (page > 1) values.set("page", page);
   return values.size ? `?${values}` : "";
 }
 
 export async function show(root, { query }) {
   const browse = query.get("scope") === "all";
+  const { searches } = await get("/api/jobs/searches");
+  const active = browse && searches.find((item) => String(item.id) === query.get("view"));
+  if (browse && query.has("view") && !active) {
+    fill(root, empty("Saved search unavailable", h("a", { href: "#/jobs?scope=all" }, "Browse all jobs")));
+    return;
+  }
   const filter = { scope: browse ? "all" : "", status: query.get("status") || "", q: query.get("q") || "" };
-  if (browse) {
+  if (active) Object.assign(filter, active.filters);
+  else if (browse) {
     for (const key of ["age", "remote", "open"]) filter[key] = query.get(key) || "";
   }
   const initial = browse ? { ...filter, after: query.get("after"), before: query.get("before") } : filter;
+  const fresh = active && query.get("fresh") === "1";
+  if (fresh) {
+    initial.since = active.seen;
+    initial.through = query.get("through") || String(active.through);
+  }
   const first = await get(`/api/jobs${params(initial, browse && Number(query.get("page")))}`);
+  if (active) filter.view = active.id;
+  if (fresh) {
+    Object.assign(filter, { fresh: "1", through: initial.through });
+    active.through = Math.min(active.through, Number(initial.through));
+    active.new = first.total;
+  }
   const all = h("option", { value: "" }, "All statuses");
   const status = h("select", { "aria-label": "Status" }, all, first.statuses.map((name) => h("option", {}, name)));
   status.value = filter.status;
@@ -47,11 +68,18 @@ export async function show(root, { query }) {
   const tools = h("div", { class: "inbox-tools job-tools" }, tabs, status,
     h("div", { class: "inbox-search" }, icon("search"), search));
   if (browse) tools.append(searchFilters(filter, () => refresh()));
+  const saved = savedFilters(searches, filter);
   let asked = 0;
   let timer;
   const refresh = (event) => {
     if (tools.inert || !root.isConnected) return;
     clearTimeout(timer);
+    if (filter.view) {
+      delete filter.view;
+      delete filter.fresh;
+      delete filter.through;
+      saved.reset();
+    }
     Object.assign(filter, { status: status.value, q: search.value.trim() });
     const wanted = params(filter);
     history.replaceState(null, "", `#/jobs${wanted}`);
@@ -75,11 +103,12 @@ export async function show(root, { query }) {
   };
   status.addEventListener("change", refresh);
   search.addEventListener("input", refresh);
-  fill(root, h("div", { class: "inbox-head" }, head("Jobs", count), recordButton(root)), tools, list);
+  fill(root, h("div", { class: "inbox-head" }, head("Jobs", count), recordButton(root)), tools, saved.element, list);
   showJobs(first, filter, count, list);
   const stop = keys({ "/": () => search.focus() });
   return () => {
     clearTimeout(timer);
+    saved.stop();
     stop();
   };
 }
@@ -127,6 +156,8 @@ function showJobs(data, filter, count, list) {
       paged && jobs.length > 8 && pager());
   } else if (jobs.length) {
     fill(list, table(COLUMNS, jobs), h("p", { class: "keys" }, h("span", {}, h("kbd", {}, "/"), " search")));
+  } else if (filter.fresh) {
+    fill(list, empty("No new matches", "New discoveries that fit this search will appear here."));
   } else if (filter.age || filter.remote || filter.open) {
     const tip = filter.age?.startsWith("posted")
       ? "Some sites omit posting dates. Try First seen in the last 24 hours or widen your filters."
