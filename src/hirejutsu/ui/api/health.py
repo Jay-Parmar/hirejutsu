@@ -30,6 +30,7 @@ def source_history(app) -> list[dict]:
         # The sources check already describes invalid source or HTTP settings.
         return []
     now = datetime.now().astimezone()
+    waiting = app.store.retry_times(now)
     rows = []
     for row in app.store.source_health():
         source = enabled.get(row["source"])
@@ -51,6 +52,8 @@ def source_history(app) -> list[dict]:
             "change": change,
             "oldest_hours": max(0, int(age / 3600)) if age is not None else None,
         })
+        if available and row["outcome"] == "failed" and source.name in waiting:
+            rows[-1]["retry_after"] = waiting[source.name].astimezone().strftime("%d %b %H:%M")
     return rows
 
 

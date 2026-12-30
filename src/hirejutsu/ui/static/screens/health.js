@@ -58,7 +58,8 @@ function sourceHistory(rows, retry) {
     ["Change", (row) => row.change === null ? "-" : row.change > 0 ? `+${row.change}` : row.change, "number"],
     ["Oldest detail", (row) => age(row.oldest_hours), "short"],
   ];
-  if (rows.some((row) => row.guidance)) columns.push(["Next step", (row) => row.guidance]);
+  if (rows.some((row) => row.guidance)) columns.push(["Next step", (row) =>
+    row.retry_after ? `${row.guidance} Worker retries from ${row.retry_after}.` : row.guidance]);
   const about = "Change compares complete refreshes. Retry checks available failed sources and sends no notifications. " +
     "A regular run also checks partial sources.";
   return card("Source history", h("p", { class: "about" }, about), table(columns, rows),
