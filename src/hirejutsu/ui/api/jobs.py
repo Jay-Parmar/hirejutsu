@@ -193,7 +193,15 @@ def set_status(request: Request) -> dict:
         raise ApiError("undoable must be true or false")
     reason = request.text("reason").strip() if status == "skipped" else ""
     result = {"id": job.id, "status": status}
-    if undoable:
+    if "workday_revision" in request.body:
+        if status != "applied" or undoable or plan is not None:
+            raise ApiError("Only record a Workday submission after reviewing the form.")
+        _, found = form_link(request.app, job)
+        if not found or found[0] != "workday" or request.text("workday_revision") != workday_revision(job):
+            raise StaleAction("This Workday job changed. Reopen the posting before marking it.")
+        if not request.app.store.record_assisted_application(job):
+            raise StaleAction("This Workday job changed or was already handled. Check its history.")
+    elif undoable:
         # Keep a skip and its reason in the same event so Undo covers both.
         note = skipped_note(reason) if reason else None
         result["event_id"] = request.app.store.set_status(job.id, status, note, confirm_plan=plan, undoable=True)

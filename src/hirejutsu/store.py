@@ -636,6 +636,15 @@ class Store:
             self.set_status(job_id, "applied", note, at=applied_at or now, channel=channel)
             return self.get_job(job_id), True
 
+    def record_assisted_application(self, expected: Job) -> bool:
+        """Mark a reviewed posting once if it is still open and unchanged."""
+        with self._write():
+            job = self.get_job(expected.id)
+            if job != expected or job.closed_at or job.status not in ("new", "saved") or self._has_application(job):
+                return False
+            self.set_status(job.id, "applied")
+            return True
+
     def set_status(self, job_id: int, status: str, note: str | None = None, at: datetime | None = None,
                    *, confirm_plan: dict | None = None, channel: str | None = None,
                    undoable: bool = False) -> int:

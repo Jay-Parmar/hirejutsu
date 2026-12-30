@@ -242,6 +242,38 @@ def test_undo_requires_an_event_from_today_actions(home, client):
     assert history(home, 2) == [("applied", "")]
 
 
+def test_workday_submission_requires_the_open_posting_the_applicant_reviewed(home, client):
+    link = "https://acme.wd5.myworkdayjobs.com/External/job/Pune/Engineer_JR42"
+    with Store(home / "hirejutsu.db") as store:
+        store.upsert_jobs([Job("workday", "42", "Engineer", "Acme", link)], NOW)
+    url = "/api/jobs/3/status"
+    body = {"status": "applied", "workday_revision": client.get("/api/jobs/3")["workday_revision"]}
+    assert body["workday_revision"]
+    for changes in ({"status": "saved"}, {"undoable": True}):
+        assert client.send("POST", url, {**body, **changes}).status == 400
+    with Store(home / "hirejutsu.db") as store:
+        store.upsert_jobs([Job("workday", "42", "Senior Engineer", "Acme", link)], NOW)
+    assert client.send("POST", url, body).status == 409
+    assert history(home, 3) == []
+    body["workday_revision"] = client.get("/api/jobs/3")["workday_revision"]
+    assert client.post(url, body) == {"id": 3, "status": "applied"}
+    assert client.send("POST", url, body).status == 409
+    assert len(client.get("/api/jobs/3")["receipts"]) == 1
+    client.post(url, {"status": "new"})
+    assert client.send("POST", url, body).status == 409
+
+
+def test_workday_submission_rejects_a_closed_job(home, client):
+    link = "https://acme.wd5.myworkdayjobs.com/External/job/Pune/Engineer_JR42"
+    with Store(home / "hirejutsu.db") as store:
+        store.upsert_jobs([Job("workday", "42", "Engineer", "Acme", link)], NOW)
+        body = {"status": "applied", "workday_revision": client.get("/api/jobs/3")["workday_revision"]}
+        store.record_listings("workday", {"Acme": set()}, NOW + timedelta(hours=1))
+        assert store.get_job(3).closed_at
+    assert client.send("POST", "/api/jobs/3/status", body).status == 409
+    assert not client.get("/api/jobs/3")["receipts"]
+
+
 def test_confirming_files_is_bound_to_the_plan_shown_to_the_applicant(home, client):
     plan = {"portal": "lever", "url": "https://jobs.lever.co/acme/1/apply", "job_key": "lever:1",
             "resume": {"path": "private/document.pdf", "sha256": "a" * 64}}
