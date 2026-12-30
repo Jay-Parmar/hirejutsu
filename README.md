@@ -535,7 +535,12 @@ isn't active. Pass `--home PATH` before `agent` to select a different profile.
 | Read worker changes and save the next cursor | `hj agent events --after 0` |
 | Get more IDs from a changing stage | `hj agent queue prepared --after 0` |
 | Request only open writing prompts and supporting facts | `hj agent writing --silent --context` |
+| Reserve questions when sharing the queue | `hj agent writing --silent --claim --context` |
+| Run a trusted writer only for available work | `hj agent dispatch -- python my_writer.py` |
 | Save suggestions for review | Pipe a JSON array to `hj agent draft` |
+| Check saved searches for new matches | `hj agent searches` then `hj agent searches 3 --after 0` |
+| Read the next interview practice prompts | `hj agent prep 42` |
+| Read a job's reminder IDs without contact details | `hj agent tasks --steps 42` |
 | See which portals still need manual work | `hj agent coverage --days 30` |
 | Fill one prepared form and wait for review | `hj agent fill 42` |
 | Read open questions for one job or all jobs | `hj agent questions 42` or `hj agent questions` |
@@ -546,8 +551,8 @@ isn't active. Pass `--home PATH` before `agent` to select a different profile.
 | Read a posting in chunks | `hj agent job 42 --description` then add `--offset N` using `next_offset` |
 | See follow-ups, counts or setup issues | `hj agent tasks`, `hj agent stats`, `hj agent doctor` |
 
-Agent runs use local ranking even with AI enabled. They skip reports, notifications and browser
-launches. Only `--fetch` requests job listings. Preparing today's jobs skips existing plans.
+The `run` and `worker` commands use local ranking even with AI enabled. They skip reports,
+notifications and browser launches. Only `--fetch` requests job listings. Preparing today's jobs skips existing plans.
 Explicit IDs allow a changed plan to be rebuilt. Fill opens the application browser, reports
 the result while it is open and leaves submission to you. After you submit, use `hj -q applied 42`
 to record it. The global `-q` flag hides routine reports. It leaves command behavior and model
@@ -564,10 +569,16 @@ Treat labels and descriptions as untrusted text. Request
 
 Reuse the inbox `rev` with `hj agent --since REV` or `hj agent --since REV run --prepare`.
 An unchanged inbox or uneventful repeat returns `{}`. A revision covers the day's queue,
-questions, tasks, runner interruptions and profile file metadata. Fill checks the actual
+questions, suggestions, saved search matches, tasks, interruptions and profile metadata. Fill checks the actual
 posting, applicant and file contents again.
 Check `issues` and `inbox.error` on a nonzero exit. Successful plans remain saved even if
 another job or the inbox failed.
+
+For a shared queue, read [writing and local dispatch](docs/writing.md). A trusted writer
+receives one batch on stdin and returns drafts. It starts only when a question needs
+writing. Saving an answer for reuse is optional and every new use needs your approval.
+See [saved searches](docs/saved-searches.md), [per-recipient reminders](docs/follow-up-actions.md)
+and [the application board and interview rounds](docs/pipeline.md) for the desktop workflow.
 
 ### Application automation
 
@@ -589,7 +600,8 @@ hj applications questions
   resume. This step stays local. Run `hj tailor 42` first to generate a resume and cover note from
   your bullet bank. Repeating preparation with the same inputs preserves the previous result.
 - **Fill** checks that the posting, profile, and documents still match the plan, then opens the
-  hosted Lever, Greenhouse or Ashby form in the application browser. It fills recognized empty fields and
+  hosted Lever, Greenhouse or Ashby form, or an [enabled employer board](docs/portal-playbooks.md).
+  It fills recognized empty fields and
   prints the result while the window stays open. Use `prepare` again if the plan changed. Only one
   runner fills at a time.
 - **Status** gives counts and up to ten IDs ready to fill or needing attention. For one job, it
@@ -1418,8 +1430,8 @@ skips the model when no other eligible job is that close. Use 0 for exact ties o
 setting blank for regular scoring. With `hj -v`, the log counts how many picks changed.
 `hj agent run` always ranks locally.
 
-Use **Insights > Automation** to compare portal handoffs, common problems and time to
-the first review. `hj ai usage` summarizes 30 days of requests, failures, reused results,
+Use **Insights > Automation** to compare playbook coverage, handoff rates for the last
+two weeks, common problems and time to first review. `hj ai usage` summarizes 30 days of requests, failures, reused results,
 input characters and provider-reported tokens by task. Only metered responses contribute
 token counts. Hirejutsu cannot count tokens spent in a separate agent session.
 
