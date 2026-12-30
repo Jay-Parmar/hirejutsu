@@ -73,14 +73,14 @@ def test_agent_reads_only_counts_and_cursor_pages_of_ids(client, tmp_path, capsy
     client.post(URL, {"name": "Private search", "q": "Backend", "age": "posted7", "status": "new"})
     assert run(tmp_path, capsys, "searches") == {}
     with Store(tmp_path / "hirejutsu.db") as store:
-        store.upsert_jobs([job(i, hours=i) for i in range(1, 8)], NOW)
-        assert run(tmp_path, capsys, "searches") == {"1": 7}
+        store.upsert_jobs([job(i, hours=i) for i in range(1, 53)], NOW)
+        assert run(tmp_path, capsys, "searches") == {"1": 52}
         args = ("searches", "1", "--after")
         first = run(tmp_path, capsys, *args, "0")
-        assert first["ids"] == [1, 2, 3, 4, 5]
+        assert first["ids"] == list(range(1, 51))
         for number in first["ids"]:
             store.set_status(number, "saved")
-        assert run(tmp_path, capsys, *args, first["next_after"]) == {"ids": [6, 7]}
+        assert run(tmp_path, capsys, *args, first["next_after"]) == {"ids": [51, 52]}
         assert run(tmp_path, capsys, "searches") == {"1": 2}
         assert run(tmp_path, capsys, "searches", "2", code=1) == {"error": "unknown_search"}
         assert run(tmp_path, capsys, "searches", "--after", "0", code=1) == {"error": "missing_search_id"}

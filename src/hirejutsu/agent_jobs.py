@@ -18,6 +18,7 @@ from .resume import load_profile
 from .store import AGE_WINDOWS, STATUSES
 
 PAGE_SIZE = 5
+SEARCH_IDS = 50
 CHUNK = 800
 
 
@@ -98,11 +99,11 @@ def searches(app: App, args) -> dict:
     if not search:
         raise AgentError("unknown_search")
     jobs, _ = app.store.search_jobs(
-        **search.filters(), limit=PAGE_SIZE + 1, offset=0, after=args.after, count=False,
+        **search.filters(), limit=SEARCH_IDS + 1, offset=0, after=args.after, count=False,
     )
-    data = {"ids": [job.id for job in jobs[:PAGE_SIZE]]}
-    if len(jobs) > PAGE_SIZE:
-        data["next_after"] = cursor_for(jobs[PAGE_SIZE - 1], search.age)
+    data = {"ids": [job.id for job in jobs[:SEARCH_IDS]]}
+    if len(jobs) > SEARCH_IDS:
+        data["next_after"] = cursor_for(jobs[SEARCH_IDS - 1], search.age)
     return data
 
 
