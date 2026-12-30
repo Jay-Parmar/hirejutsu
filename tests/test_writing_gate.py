@@ -4,7 +4,11 @@ import io
 import json
 import sys
 from datetime import datetime, timezone
+from types import SimpleNamespace
+from unittest.mock import patch
 
+from hirejutsu import agent_jobs, writing
+from hirejutsu.app import App
 from hirejutsu.cli import main
 from hirejutsu.models import Job
 from hirejutsu.store import Store
@@ -39,6 +43,32 @@ def test_silent_only_suppresses_empty_success(tmp_path, capsys):
     assert agent(tmp_path, capsys, "writing", "--silent", "--context") is None
     (tmp_path / "config.yaml").write_text("token: [private", encoding="utf-8")
     assert agent(tmp_path, capsys, "writing", "--silent", code=1) == {"error": "invalid_config"}
+
+
+def test_quiet_scan_batches_draft_checks_and_loads_examples_once(tmp_path):
+    seed(tmp_path, [1] * 100)
+    bank = tmp_path / "resume.yaml"
+    bank.write_text("work:\n  - title: Developer\n    company: Acme\n    bullets: [Built Python APIs.]\n")
+    args = SimpleNamespace(id=None, after=0, context=True)
+    app = App(tmp_path)
+    with app.store as store:
+        for _ in range(20):
+            page = writing.pending(app, args)
+            writing.save(app, [{"job": job["job"], "rev": job["fields"][0]["rev"], "text": "Private answer"}
+                               for job in page["jobs"]])
+        queries = []
+        with patch.object(agent_jobs, "load_bank", wraps=agent_jobs.load_bank) as load:
+            store.conn.set_trace_callback(queries.append)
+            assert writing.pending(app, args) == {"jobs": []}
+            store.conn.set_trace_callback(None)
+            assert len(queries) <= 5
+            load.assert_called_once_with(bank)
+            assert all("body" not in sql for sql in queries)
+        bank.write_text(bank.read_text().replace("Built Python APIs.", "Built Python services."))
+        args.id = 100
+        [job] = writing.pending(app, args)["jobs"]
+        assert job["context"]["bullets"] == ["Built Python services."]
+        assert job["fields"][0]["rev"] != page["jobs"][-1]["fields"][0]["rev"]
 
 
 def test_only_new_writing_after_saving_a_draft(tmp_path, capsys, monkeypatch):

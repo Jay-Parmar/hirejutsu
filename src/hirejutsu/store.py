@@ -903,6 +903,27 @@ class Store:
             yield {"job_id": row["job_id"], "running": bool(row["running"]),
                    "status": result["status"], "reason": result.get("reason", "")}
 
+    def writing_records(self, after: int, number: int | None) -> Iterable[tuple[Job, dict, int, set[str]]]:
+        """Stream open forms and saved draft keys without reading the answer text."""
+        start = max(after + 1, number or 0)
+        end = number if number is not None else 2**63 - 1
+        if start > end:
+            return
+        rows = self.conn.execute(
+            """
+            SELECT j.*, a.job_id, a.plan, a.result, a.running, a.session,
+                   (SELECT json_group_array(revision) FROM writing_drafts WHERE job_id = j.id) AS drafts
+            FROM application_plans a JOIN jobs j ON j.id = a.job_id
+            WHERE a.job_id BETWEEN ? AND ? AND j.closed_at IS NULL AND j.status IN ('new', 'saved')
+              AND json_extract(a.result, '$.status') = 'needs_input'
+              AND json_extract(a.result, '$.reason') = 'required_fields'
+            ORDER BY a.job_id
+            """,
+            (start, end),
+        )
+        for row in rows:
+            yield self._row_to_job(row), self._row_to_application(row), row["session"], set(json.loads(row["drafts"]))
+
     def application_questions(self, after: int) -> Iterable[dict]:
         """Unanswered fields for open jobs in job ID order."""
         rows = self.conn.execute(

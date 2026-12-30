@@ -59,37 +59,41 @@ def category(item: dict) -> str:
     return "decision"
 
 
+def _reviews(app, number: int | None, after: int, *, pending_only: bool):
+    bank = None
+    for job, record, session, drafted in app.store.writing_records(after, number):
+        questions = record["result"].get("questions", [])
+        ids = Counter(q.get("id") for q in questions)
+        items = [q for q in questions if ids[q.get("id")] == 1 and writing_field(q)]
+        if not items:
+            continue
+        if bank is None:
+            bank = agent_jobs.answer_bank(app)
+        context = agent_jobs.examples_for(job, bank)
+        fields = []
+        for item in items:
+            key = revision([record["plan"], job.url, job.description, job.title, job.location, item, context])[:24]
+            if pending_only and key in drafted:
+                continue
+            token = revision([session, key])[:24]
+            fields.append({"id": item["id"], "label": item["label"], "rev": token, "key": key,
+                           "limit": min(4000, item.get("max_length", 4000))})
+        if fields:
+            yield {"job": job.id, "context": context, "running": record["running"], "fields": fields}
+
+
 def review(app, number: int, *, internal: bool = False) -> dict:
-    record = app.store.application(number)
-    job = app.store.get_job(number)
-    if not job or job.closed_at or job.status not in ("new", "saved") or not record:
+    data = next(_reviews(app, number, 0, pending_only=False), None)
+    if not data:
         return {}
-    result = record["result"]
-    if result.get("status") != "needs_input" or result.get("reason") != "required_fields":
-        return {}
-    questions = result.get("questions", [])
-    ids = Counter(q["id"] for q in questions)
-    items = [q for q in questions if ids[q["id"]] == 1 and writing_field(q)]
-    if not items:
-        return {}
-    context = agent_jobs.answer_context(app, number)
     rows = app.store.conn.execute("SELECT * FROM writing_drafts WHERE job_id = ?", (number,))
     saved = {row["revision"]: row for row in rows}
-    session = app.store.conn.execute(
-        "SELECT session FROM application_plans WHERE job_id = ?", (number,)
-    ).fetchone()[0]
-    fields = []
-    for item in items:
-        key = revision([record["plan"], job.url, job.description, job.title, job.location, item, context])[:24]
-        token = revision([session, key])[:24]
-        field = {"id": item["id"], "label": item["label"], "rev": token,
-                 "limit": min(4000, item.get("max_length", 4000))}
-        if internal:
-            field["key"] = key
-        if row := saved.get(key):
+    for field in data["fields"]:
+        if row := saved.get(field["key"]):
             field.update(text=row["body"], evidence=json.loads(row["evidence"]), approved=bool(row["approved"]))
-        fields.append(field)
-    return {"job": number, "context": context, "running": record["running"], "fields": fields}
+        if not internal:
+            del field["key"]
+    return data
 
 
 def register(sub) -> None:
@@ -105,15 +109,8 @@ def register(sub) -> None:
 
 def pending(app, args) -> dict:
     result = {"jobs": []}
-    if args.id:
-        numbers = [args.id] if args.id > args.after else []
-    else:
-        numbers = (row["job_id"] for row in app.store.application_questions(args.after))
-    for number in numbers:
-        data = review(app, number)
-        fields = [field for field in data.get("fields", []) if "text" not in field]
-        if not fields:
-            continue
+    for data in _reviews(app, args.id, args.after, pending_only=True):
+        fields = data["fields"]
         if len(result["jobs"]) == PAGE:
             if not result.get("repeat_after_draft"):
                 result["next_after"] = result["jobs"][-1]["job"]
@@ -121,7 +118,7 @@ def pending(app, args) -> dict:
         if len(fields) > FIELDS_PER_JOB:
             # Advancing the job cursor would lose the rest of this form.
             result["repeat_after_draft"] = True
-        item = {"job": number, "fields": [
+        item = {"job": data["job"], "fields": [
             {key: field[key] for key in ("id", "label", "rev", "limit")} for field in fields[:FIELDS_PER_JOB]
         ]}
         if args.context:

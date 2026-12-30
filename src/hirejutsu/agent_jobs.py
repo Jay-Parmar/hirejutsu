@@ -170,8 +170,15 @@ def answer_context(app, number: int) -> dict:
     job = app.store.get_job(number)
     if job is None:
         raise AgentError("unknown_job")
+    return examples_for(job, answer_bank(app))
+
+
+def answer_bank(app) -> Bank:
     path = tailor.bank_path(app.config)
-    bank = load_bank(path) if path.exists() else Bank()
+    return load_bank(path) if path.exists() else Bank()
+
+
+def examples_for(job: Job, bank: Bank) -> dict:
     wanted = tailor.wanted(job, bank)
     examples = {}
     for entry in [*bank.work, *bank.projects]:
