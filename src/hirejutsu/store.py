@@ -287,6 +287,16 @@ MIGRATIONS = [
     );
     CREATE INDEX followup_origin ON followup_actions (origin_id);
     """,
+    """
+    CREATE TABLE interview_rounds (
+        event_id INTEGER PRIMARY KEY REFERENCES events (id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        starts_at TEXT NOT NULL,
+        note TEXT NOT NULL,
+        cancelled_by INTEGER REFERENCES events (id) ON DELETE SET NULL
+    );
+    CREATE INDEX interviews_due ON interview_rounds (starts_at) WHERE cancelled_by IS NULL;
+    """,
 ]
 
 
