@@ -71,7 +71,8 @@ def test_applying_emailing_and_asking_each_need_a_follow_up():
         (None, at(5), "recruiter called back"),
     ) == [
         Followup("applied", at(2)),
-        Followup("emailed", at(3), "jane@acme.com, jobs@acme.com"),
+        Followup("emailed", at(3), "jane@acme.com"),
+        Followup("emailed", at(3), "jobs@acme.com"),
         Followup("asked", at(4), "Priya Sharma"),
     ]
 
