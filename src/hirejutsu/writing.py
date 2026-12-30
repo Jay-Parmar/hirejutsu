@@ -98,7 +98,7 @@ def _reviews(app, numbers: set[int] | None, after: int, *, pending_only: bool):
     for job, record, session, drafted in app.store.writing_records(after, numbers):
         questions = record["result"].get("questions", [])
         items = [q for q, kind in zip(questions, question_types(record["result"])) if kind == "writing"]
-        if not items or check.changes(job, record["plan"]):
+        if not items or check.changes(job, record["plan"], record["document_stamps"]):
             continue
         if bank is None:
             bank = agent_jobs.answer_bank(app)

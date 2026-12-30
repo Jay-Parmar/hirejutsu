@@ -2,36 +2,27 @@
 
 import hashlib
 import json
-from dataclasses import asdict, dataclass
+import os
+import re
+import stat
+from dataclasses import asdict, dataclass, field
 from datetime import date, datetime
 from functools import cached_property
+from pathlib import Path
 
 from . import applications
 from .app import App
 from .applicant import applicant_path, load_applicant
-from .config import CONFIG_NAME, Config
+from .config import CONFIG_NAME
 from .errors import HirejutsuError
 from .models import Job
 from .resume import resume_paths
-from .tailor import bank_path
+from .tailor import FOLDER, bank_path
 from .workday import hosted_job_link
 
 
 def digest(value) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()[:16]
-
-
-def profile_stamp(config: Config) -> str:
-    """Notice local edits without loading documents on each poll."""
-    stamps = []
-    for path in [config.home / CONFIG_NAME, applicant_path(config), bank_path(config), *resume_paths(config)]:
-        try:
-            info = path.stat()
-        except FileNotFoundError:
-            stamps.append(None)
-        else:
-            stamps.append((info.st_size, info.st_mtime_ns, info.st_ino))
-    return digest(stamps)
 
 
 def recover_runner(app: App) -> int | None:
@@ -61,6 +52,50 @@ class PlanCheck:
     """Compare prepared inputs against one local applicant snapshot."""
 
     app: App
+    _files: dict[Path, os.stat_result | None] = field(default_factory=dict, init=False)
+
+    @cached_property
+    def resumes(self) -> list[Path]:
+        return [Path(os.path.normpath(path)) for path in resume_paths(self.app.config)]
+
+    def _local_stat(self, path: Path) -> os.stat_result | None:
+        """Check each file and its parents once, without traversing links."""
+        if path in self._files:
+            return self._files[path]
+        if not path.is_absolute() or str(path).startswith(("\\\\", "//")) or ".." in path.parts:
+            return None
+        if path.parent != path and self._local_stat(path.parent) is None:
+            return None
+        try:
+            info = path.lstat()
+            if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+                info = None
+        except (OSError, ValueError):
+            info = None
+        self._files[path] = info
+        return info
+
+    def _stamp(self, path: Path) -> list[int] | None:
+        info = self._local_stat(path)
+        if info and stat.S_ISREG(info.st_mode):
+            return applications.file_stamp(info)
+        return None
+
+    def profile_stamp(self) -> str:
+        config = self.app.config
+        paths = [config.home / CONFIG_NAME, applicant_path(config), bank_path(config), *self.resumes]
+        return digest([self._stamp(path) for path in paths])
+
+    def document_stamp(self, name: str) -> list[int] | None:
+        """Limit saved paths to configured resumes and local tailored documents."""
+        path = Path(name)
+        if path in self.resumes:
+            return self._stamp(path)
+        if path.parent == self.app.home / FOLDER and re.fullmatch(
+            r"[\w-]*(?:Resume|Cover_Note)_[\w-]*\d{4}-\d{2}-\d{2}(?:_\d+)?\.docx", path.name
+        ):
+            return self._stamp(path)
+        return None
 
     @cached_property
     def applicant(self) -> str | None:
@@ -69,7 +104,7 @@ class PlanCheck:
         except (HirejutsuError, OSError, TypeError, ValueError):
             return None
 
-    def changes(self, job: Job, plan: dict) -> dict:
+    def changes(self, job: Job, plan: dict, documents: dict | None = None) -> dict:
         changed = {}
         if plan.get("url") and (plan.get("posting_revision") or plan["url"] != job.url):
             destination = applications.job_target(self.app, job)
@@ -81,11 +116,17 @@ class PlanCheck:
                 changed["posting"] = posting
         if plan.get("applicant_revision") and self.applicant != plan["applicant_revision"]:
             changed["applicant"] = self.applicant
+        if documents is None and job.id is not None:
+            documents = self.app.store.document_stamps(job.id)
+        if documents:
+            current = [self.document_stamp(path) for path in documents]
+            if None in current or current != list(documents.values()):
+                changed["documents"] = current
         return changed
 
 
-def _queue(app: App, today: date | None, after: int):
-    check = PlanCheck(app)
+def _queue(check: PlanCheck, today: date | None, after: int):
+    app = check.app
     for row in app.store.application_index(today, after):
         job = Job(row["source"], row["external_id"], row["title"], row["company"], row["url"],
                   id=row["id"], location=row["location"], description=row["description"] or "")
@@ -97,7 +138,7 @@ def _queue(app: App, today: date | None, after: int):
         else:
             plan = {"url": row["destination"], "posting_revision": row["posting_revision"],
                     "applicant_revision": row["applicant_revision"]}
-            changed = check.changes(job, plan)
+            changed = check.changes(job, plan, json.loads(row["document_stamps"] or "{}"))
             if changed:
                 stage, reason = "changed", "plan_changed"
         item = {"id": job.id, "title": job.title, "company": job.company, "location": job.location,
@@ -108,14 +149,15 @@ def _queue(app: App, today: date | None, after: int):
         yield item
 
 
-def queue_index(app: App, today: date | None, after: int = 0) -> list[dict]:
+def queue_index(app: App, today: date | None, after: int = 0, *, check: PlanCheck | None = None) -> list[dict]:
     """Show an abandoned runner as interrupted without modifying a plan."""
-    rows = list(_queue(app, today, after))
+    check = check or PlanCheck(app)
+    rows = list(_queue(check, today, after))
     if any(row["running"] for row in rows):
         try:
             with applications.runner_lock(app.home):
                 # The previous owner could have finished since the first read.
-                rows = list(_queue(app, today, after))
+                rows = list(_queue(check, today, after))
                 for row in rows:
                     if row["running"]:
                         row.update(running=False, interrupted=True)
@@ -141,7 +183,7 @@ def _statuses(index: list[dict]) -> list[dict]:
 
 def statuses(app: App, after: int = 0) -> list[dict]:
     """Report the saved runner flag even during a browser handoff."""
-    return _statuses(list(_queue(app, None, after)))
+    return _statuses(list(_queue(PlanCheck(app), None, after)))
 
 
 def questions(app: App, after: int, rows: list[dict] | None = None):
@@ -153,8 +195,8 @@ def questions(app: App, after: int, rows: list[dict] | None = None):
             yield item
 
 
-def stages(app: App, today: date) -> tuple[dict, list]:
-    index = queue_index(app, today)
+def stages(app: App, today: date, *, check: PlanCheck | None = None) -> tuple[dict, list]:
+    index = queue_index(app, today, check=check)
     rows = _statuses(index)
     groups = {}
     for item in index:
@@ -179,7 +221,8 @@ class Snapshot:
 def snapshot(app: App, now: datetime) -> Snapshot:
     from . import agent_tasks
 
-    groups, rows = stages(app, now.date())
+    check = PlanCheck(app)
+    groups, rows = stages(app, now.date(), check=check)
     tasks = agent_tasks.task_groups(app, now)
     pending = {item["job_id"]: item["questions"] for item in questions(app, 0, rows)}
-    return Snapshot(now.date().isoformat(), profile_stamp(app.config), groups, rows, tasks, pending)
+    return Snapshot(now.date().isoformat(), check.profile_stamp(), groups, rows, tasks, pending)

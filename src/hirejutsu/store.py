@@ -856,7 +856,7 @@ class Store:
                 UNION SELECT job_id FROM application_plans
             )
             SELECT j.id, j.source, j.external_id, j.title, j.company, j.location, j.remote, j.url,
-                   a.running, json_extract(a.plan, '$.portal') AS portal,
+                   a.running, a.document_stamps, json_extract(a.plan, '$.portal') AS portal,
                    json_extract(a.plan, '$.url') AS destination,
                    json_extract(a.plan, '$.posting_revision') AS posting_revision,
                    CASE WHEN json_extract(a.plan, '$.posting_revision') IS NOT NULL
@@ -946,7 +946,7 @@ class Store:
             params.extend(numbers)
         rows = self.conn.execute(
             f"""
-            SELECT j.*, a.job_id, a.plan, a.result, a.running, a.session,
+            SELECT j.*, a.job_id, a.plan, a.result, a.running, a.session, a.document_stamps,
                    (SELECT json_group_object(revision, approved) FROM writing_drafts WHERE job_id = j.id) AS drafts
             FROM application_plans a JOIN jobs j ON j.id = a.job_id
             WHERE a.job_id > ? {selection} AND j.closed_at IS NULL AND j.status IN ('new', 'saved')
@@ -957,7 +957,9 @@ class Store:
             params,
         )
         for row in rows:
-            yield self._row_to_job(row), self._row_to_application(row), row["session"], json.loads(row["drafts"])
+            record = self._row_to_application(row)
+            record["document_stamps"] = json.loads(row["document_stamps"] or "{}")
+            yield self._row_to_job(row), record, row["session"], json.loads(row["drafts"])
 
     def application_questions(self, after: int) -> Iterable[dict]:
         """Unanswered fields for open jobs in job ID order."""

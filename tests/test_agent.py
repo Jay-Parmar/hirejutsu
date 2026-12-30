@@ -122,7 +122,7 @@ def test_revision_notices_profile_edits_without_replanning(home, capsys):
         with (home / name).open("ab") as stream:
             stream.write(b"\n")
         changed = run(home, capsys, "--since", rev)
-        assert changed["prepared"] == [1]
+        assert changed["changed" if name == "resume.pdf" else "prepared"] == [1]
         rev = changed["rev"]
 
 
