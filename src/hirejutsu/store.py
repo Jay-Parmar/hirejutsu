@@ -275,6 +275,11 @@ class DuplicateApplication(HirejutsuError):
     """Another saved record owns this application."""
 
 
+def _same_role(saved: Job, posting: Job) -> bool:
+    return (saved.title.casefold().split() == posting.title.casefold().split()
+            and saved.company.casefold().split() == posting.company.casefold().split())
+
+
 def current_attempt(history: list) -> list:
     """Keep the current application and the notes leading up to it."""
     start, applied = 0, False
@@ -596,16 +601,19 @@ class Store:
             ids = {job_id for job_id, _ in rows}
         return [self.get_job(job_id) for job_id in sorted(ids)]
 
+    def _has_application(self, job: Job) -> bool:
+        return job.status in APPLIED or any(status in APPLIED for status, _, _ in self.history(job.id))
+
     def record_application(self, posting: Job, note: str | None = None, *, applied_at: datetime | None = None,
                            channel: str = "manual") -> tuple[Job, bool]:
         """Record a first application by URL once, even if two commands run at the same time."""
         with self._write():
             matches = self.application_matches(posting.url)
-            if len(matches) == 1 and not target_for(posting.url) and matches[0].fingerprint != posting.fingerprint:
-                raise HirejutsuError(f"The title or company differs. Check job {matches[0].id} before marking it.")
+            if matches and not any(_same_role(saved, posting) for saved in matches):
+                raise HirejutsuError(f"The title or company differs. Check job {matches[0].id} before marking it by ID.")
             for job in matches:
-                # A previous receipt can identify the job even after a source changes its URL or a user resets it.
-                if job.status in APPLIED or any(status in APPLIED for status, _, _ in self.history(job.id)):
+                # A receipt still identifies the posting after a source changes its URL or a user resets it.
+                if self._has_application(job):
                     return job, False
             if len(matches) > 1:
                 ids = ", ".join(str(job.id) for job in matches)
@@ -633,17 +641,19 @@ class Store:
                    undoable: bool = False) -> int:
         if status not in STATUSES:
             raise HirejutsuError(f"Unknown status '{status}'. Use one of: {', '.join(STATUSES)}")
-        at = _to_text(at or datetime.now(timezone.utc))
         if confirm_plan is not None and status != "applied":
             raise HirejutsuError("Confirm documents only when recording a submission.")
         if undoable and (confirm_plan is not None or status not in ("saved", "skipped", "applied")):
             raise HirejutsuError("Only a Today action can be undone.")
         condition = " AND status IN ('new', 'saved')" if confirm_plan is not None else ""
         with self._write():
-            if undoable:
-                prior = self.conn.execute(
-                    "SELECT status, status_at, note FROM jobs WHERE id = ?", (job_id,)
-                ).fetchone()
+            prior = self.conn.execute(
+                "SELECT status, status_at, note FROM jobs WHERE id = ?", (job_id,)
+            ).fetchone()
+            # A dated entry can describe a later attempt. An immediate repeat is usually a second click.
+            if prior and status == prior["status"] == "applied" and confirm_plan is None and at is None:
+                raise DuplicateApplication(f"Job {job_id} is already applied. Reset it before recording a new attempt.")
+            at = _to_text(at or datetime.now(timezone.utc))
             cursor = self.conn.execute(
                 "UPDATE jobs SET status = ?, status_at = ?, note = COALESCE(?, note) WHERE id = ?" + condition,
                 (status, at, note, job_id),
@@ -695,13 +705,18 @@ class Store:
                 raise HirejutsuError("The plan changed. Check the application again.")
             if record["running"] or record["result"]["status"] not in ("ready_for_review", "needs_input"):
                 raise HirejutsuError("Finish reviewing the form and close its window before confirming the files.")
+        url = plan.get("url", job["url"]) if confirmed else job["url"]
+        if posting_for(url):
+            for other in self.application_matches(url):
+                if other.id != job_id and self._has_application(other):
+                    raise DuplicateApplication(f"This application is already recorded under job {other.id}.")
         self.conn.execute(
             """
             INSERT INTO application_receipts (event_id, job_key, channel, url, attachments, confirmed)
             VALUES (?, ?, ?, ?, ?, ?)
             """,
             (event_id, job["key"], plan.get("portal", job["source"]) if confirmed else channel or job["source"],
-             plan.get("url", job["url"]) if confirmed else job["url"], json.dumps(attachments), confirmed),
+             url, json.dumps(attachments), confirmed),
         )
 
     def receipts(self, job_id: int) -> list[dict]:

@@ -74,6 +74,24 @@ def test_status_by_itself_never_claims_the_planned_documents_were_sent(store):
     assert store.receipts(1) == [receipt]
 
 
+def test_marking_an_alias_by_id_cannot_duplicate_an_application(store):
+    alias = Job("board", "other", "Engineer", "Acme", PLAN["url"])
+    store.upsert_jobs([alias], NOW)
+    store.set_status(1, "applied")
+    with pytest.raises(HirejutsuError, match="job 1"):
+        store.set_status(2, "applied")
+    assert store.get_job(2).status == "new"
+    assert store.history(2) == store.receipts(2) == []
+    assert len(store.receipts(1)) == 1
+
+
+def test_marking_applied_twice_requires_an_explicit_reset(store):
+    store.set_status(1, "applied")
+    with pytest.raises(HirejutsuError, match="already"):
+        store.set_status(1, "applied")
+    assert len(store.receipts(1)) == len(store.history(1)) == 1
+
+
 def test_status_without_a_plan_keeps_the_original_posting(store):
     store.set_status(1, "applied", at=NOW)
     store.upsert_jobs([Job("lever", "1", "Other", "Acme", JOB.url + "/changed")], NOW + timedelta(days=1))

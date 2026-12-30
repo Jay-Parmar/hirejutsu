@@ -168,6 +168,22 @@ def test_shared_link_with_different_title_is_not_reported_as_a_duplicate(store, 
     assert store.history(1) == history and len(store.receipts(1)) == 1
 
 
+@pytest.mark.parametrize(("title", "company"), [("Designer", "Acme"), ("Engineer", "Other"),
+                                              ("Engineer", "Acme UK")])
+def test_a_verified_alias_cannot_silently_change_the_employer_or_role(store, tmp_path, title, company, capsys):
+    store.upsert_jobs([Job("lever", "a", "Engineer", "Acme", LEVER)], NOW)
+    assert record(tmp_path, LEVER + "/apply", title=title, company=company) == 2
+    assert "title or company differs" in capsys.readouterr().out
+    assert store.get_job(1).status == "new"
+    assert store.history(1) == store.receipts(1) == []
+
+
+def test_different_non_latin_companies_are_not_considered_equal(store, tmp_path):
+    store.upsert_jobs([Job("lever", "a", "Engineer", "\u4eac", LEVER)], NOW)
+    assert record(tmp_path, LEVER + "/apply", company="\u5ddd") == 2
+    assert store.history(1) == []
+
+
 def test_an_existing_plan_is_never_confirmed_by_link(store, tmp_path):
     job = Job("lever", "a", "Engineer", "Acme", LEVER)
     store.upsert_jobs([job], NOW)
