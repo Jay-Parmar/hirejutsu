@@ -203,6 +203,15 @@ def test_stats(home, capsys):
     assert "Company a (1)" in out
 
 
+def test_weekly_chart_skips_outcomes_with_no_submission_date(home, capsys):
+    set_statuses(home, (1, "interview", 1), (2, "rejected", 1), (3, "applied", 1))
+    assert hj(home, "stats") == 0
+    out = capsys.readouterr().out
+    chart = out.split("Applications per week", 1)[1].split("Response rate", 1)[0]
+    assert chart.count("#") == 1
+    assert "Response rate: 33% (1 of 3 applications" in out
+
+
 def test_stats_without_applications(home, capsys):
     assert hj(home, "stats") == 0
     assert "no applications yet" in capsys.readouterr().out

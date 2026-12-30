@@ -5,7 +5,7 @@ from collections import Counter
 from datetime import datetime, timezone
 
 from ... import agent_coverage, usage
-from ...commands.track import per_week
+from ...commands.track import submission_weeks
 from ...followups import count
 from ...learning import (
     FEW, Application, Group, answer_days, by_channel, by_score, by_timing, load_applications, resume_outcomes,
@@ -32,7 +32,6 @@ def stats(request: Request) -> dict:
     counts = store.status_counts()
     applied = store.applications()
     answered = sum(1 for _, _, got_answer in applied if got_answer)
-    days = [at.astimezone().date() for _, at, _ in applied]
     applications = load_applications(store)
     # Applications by where and how, by how soon and by the score of the pick, each part with its groups.
     groups = (by_channel(applications), by_timing(applications), by_score(applications))
@@ -41,7 +40,7 @@ def stats(request: Request) -> dict:
     return {
         "statuses": [{"status": status, "jobs": counts.get(status, 0)} for status in STATUSES],
         "weeks": [{"week": f"{monday.day} {monday:%b}", "applied": number}
-                  for monday, number in per_week(days, datetime.now().astimezone().date())],
+                  for monday, number in submission_weeks(applications)],
         "applied": len(applied),
         "rate": f"{answered / len(applied):.0%}" if applied else "",
         "response": f"{answered} of {count(len(applied), 'application')} got an interview or offer",

@@ -328,6 +328,12 @@ def per_week(days: list[date], today: date, weeks: int = 8) -> list[tuple[date, 
     return [(monday, counts[monday]) for monday in mondays]
 
 
+def submission_weeks(applications: list[Application]) -> list[tuple[date, int]]:
+    """Count known submission dates. The first response can arrive weeks later."""
+    days = [item.applied.astimezone().date() for item in applications if item.submission_known]
+    return per_week(days, date.today())
+
+
 def stats(app, args) -> int:
     console = app.console
     counts = app.store.status_counts()
@@ -337,9 +343,9 @@ def stats(app, args) -> int:
     console.print(table)
 
     applications = app.store.applications()
-    days = [at.astimezone().date() for _, at, _ in applications]
+    attempts = load_applications(app.store)
     table = Table("Week of", Column("Applied", justify="right"), "", title="Applications per week")
-    for monday, count in per_week(days, datetime.now().astimezone().date()):
+    for monday, count in submission_weeks(attempts):
         table.add_row(monday.isoformat(), str(count), "#" * count)
     console.print(table)
 
@@ -355,7 +361,7 @@ def stats(app, args) -> int:
     top = Counter(company for company, _, _ in applications).most_common(5)
     if top:
         console.print(Text("Top companies: " + ", ".join(f"{company} ({count})" for company, count in top)))
-    print_answers(console, load_applications(app.store))
+    print_answers(console, attempts)
     reasons = skip_reasons(app.store, datetime.now(timezone.utc))
     print_skips(console, reasons, app.config.section("ranking", RANKING_DEFAULTS))
     return 0

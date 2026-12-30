@@ -95,6 +95,16 @@ def test_stats_counts_the_jobs_of_each_status_and_the_applications_of_each_week(
     assert data["weeks"][-2]["week"] == monday(date.today() - timedelta(days=7))
 
 
+def test_outcomes_without_dates_count_towards_response_rate_but_not_weekly_submissions(client, store):
+    apply(store, "first", days=7)
+    for index, outcome in enumerate(("interview", "offer", "rejected"), start=2):
+        store.upsert_jobs([Job("demo", str(index), "Engineer", "Acme", f"https://x/{index}")], NOW)
+        store.set_status(index, outcome)
+    data = client.get("/api/stats")
+    assert (data["applied"], data["rate"]) == (4, "50%")
+    assert [week["applied"] for week in data["weeks"]] == [0, 0, 0, 0, 0, 0, 1, 0]
+
+
 def test_stats_gives_the_response_rate_the_picks_shown_and_the_top_companies(client, store):
     for number in range(3):
         apply(store, f"acme{number}", company="Acme", answer="offer" if number == 0 else None)
