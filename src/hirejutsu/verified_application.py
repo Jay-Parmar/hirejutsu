@@ -46,6 +46,7 @@ class VerifiedPage(browser.FormPage):
         self.application_tab = window.tab
         self.expected_url = url
         self.form = None
+        self.form_settings = None
         self.expected_identity: dict[str, str] = {}
         self.review_fields: list[Field] = []
         self.answer_sources: list[dict] = []
@@ -77,14 +78,21 @@ class VerifiedPage(browser.FormPage):
         return rows
 
     def verify_form(self, form) -> None:
-        action = form.evaluate("""form => {
-            for (const control of form.querySelectorAll('input[form], select[form], textarea[form]')) {
-                if (control.form !== form) return null;
+        settings = form.evaluate("""form => {
+            if (!form.isConnected || typeof form.action !== "string") return null;
+            if (form.target && form.target !== "_self") return null;
+            if (document.querySelector("base[target]")) return null;
+            if (form.querySelector("[formaction], [formtarget], [formmethod], [formenctype]")) return null;
+            for (const control of document.querySelectorAll("input[form], select[form], textarea[form], button[form]")) {
+                if (form.contains(control) !== (control.form === form)) return null;
             }
-            return form.action;
+            const url = new URL(form.action);
+            if (url.search || url.hash) return null;
+            return [form.action, form.target, form.method, form.enctype];
         }""")
-        if not action or not self.matches(action):
+        if not settings or not self.matches(settings[0]) or (self.form_settings and settings != self.form_settings):
             raise Handoff("unexpected_form_action")
+        self.form_settings = settings
 
     def pin_form(self) -> None:
         self.form = self.call(lambda tab: tab.main_frame.locator(self.form_selector).element_handle())
@@ -102,6 +110,7 @@ class VerifiedPage(browser.FormPage):
         return element
 
     def verify_control(self, element, kind: str) -> None:
+        self.verify_form(self.form)
         allowed = element.evaluate("""element => {
             const form = element.closest('form#application-form');
             const control = element.matches('label') ? element.control : element;
