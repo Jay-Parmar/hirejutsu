@@ -444,6 +444,8 @@ def test_undo_gives_a_pick_back_the_status_it_had(page, home):
     expect(first.locator(".badge")).to_have_text("saved")
     expect(page.locator(".toast")).to_have_count(1)
     assert statuses(home)[1] == "saved"
+    with Store(home / "hirejutsu.db") as store:
+        assert not store.receipts(1)
 
 
 def test_j_and_k_move_between_picks(page):

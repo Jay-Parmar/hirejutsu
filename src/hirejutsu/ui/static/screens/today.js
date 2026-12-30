@@ -210,18 +210,23 @@ async function open(pick) {
 async function mark(screen, index, status) {
   const pick = screen.picks[index];
   if (!pick || pick.status === status) return;
-  if (!(await setStatus(pick, status, `#${pick.number}`))) return;
+  const result = await setStatus(pick, status, `#${pick.number}`, { undoable: true });
+  if (!result) return;
   screen.selected = screen.newOnly ? index : index + 1;
   await load(screen, true);
   const [, , said] = MARKS.find(([name]) => name === status);
-  toast(`#${pick.number} ${said}`, { undo: () => queue(screen, () => restore(screen, pick)) });
+  const undo = result.event_id && (() => queue(screen, () => restore(screen, pick.id, result.event_id)));
+  toast(`#${pick.number} ${said}`, { undo });
 }
 
 // Give a pick back the status it had before it was marked, after a slip of the hand.
-async function restore(screen, pick) {
-  await post(`/api/jobs/${pick.id}/status`, { status: pick.status });
-  window.dispatchEvent(new Event("marked"));
-  await load(screen);
+async function restore(screen, id, event) {
+  try {
+    await post(`/api/jobs/${id}/undo`, { event_id: event });
+  } finally {
+    window.dispatchEvent(new Event("marked"));
+    if (screen.root.isConnected) await load(screen);
+  }
 }
 
 // The score as a number inside a ring that goes as far round as the score, full at 1.
