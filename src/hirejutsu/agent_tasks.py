@@ -4,17 +4,20 @@ from argparse import ArgumentTypeError
 from datetime import datetime
 
 from . import followups, referrals
-from .agent_common import job_id, pagination
+from .agent_common import AgentError, job_id, pagination
 from .app import App
 
 PAGE_SIZE = 10
 KINDS = ("due", "ask", "quiet")
 
 
-def task_cursor(value: str) -> tuple[int, int]:
+def task_cursor(value: str) -> tuple[int, ...]:
     if value == "0":
         return -1, 0
     kind, _, number = value.partition(".")
+    if kind == "step":
+        event, _, recipient = number.partition(".")
+        return len(KINDS), job_id(event), job_id(recipient, minimum=0)
     if kind not in KINDS:
         raise ArgumentTypeError("expected a task cursor")
     return KINDS.index(kind), job_id(number)
@@ -22,13 +25,14 @@ def task_cursor(value: str) -> tuple[int, int]:
 
 def register(sub) -> None:
     parser = sub.add_parser("tasks", help="list job IDs for follow-ups, referral asks and no replies")
+    parser.add_argument("--steps", type=job_id, metavar="ID", help="show one job's step IDs without contact details")
     pagination(parser, task_cursor)
     parser.set_defaults(action=tasks)
     parser = sub.add_parser("stats", help="count jobs, picks and application outcomes")
     parser.set_defaults(action=stats)
 
 
-def task_groups(app: App, now: datetime) -> dict[str, list[int]]:
+def task_groups(app: App, now: datetime) -> tuple[dict[str, list[int]], dict[str, list[str]]]:
     """Preview the day's tasks without writing no-reply notes or drafts."""
     today = now.astimezone().date()
     settings = app.config.section("followups", followups.FOLLOWUPS_DEFAULTS)
@@ -40,11 +44,44 @@ def task_groups(app: App, now: datetime) -> dict[str, list[int]]:
         "ask": list(dict.fromkeys(match.job.id for match, _ in asks)),
         "quiet": list(quiet),
     }
-    return {kind: ids for kind, ids in groups.items() if ids}
+    steps = {str(number): [item.key for item in items] for number, items, _ in due}
+    return {kind: ids for kind, ids in groups.items() if ids}, steps
+
+
+def step_page(app: App, args) -> dict:
+    """Return only step IDs, kinds and local dates for one job."""
+    settings = app.config.section("followups", followups.FOLLOWUPS_DEFAULTS)
+    rows = followups.for_job(app.store, args.steps, settings)
+    if args.after is not None:
+        if args.after[0] not in (-1, len(KINDS)):
+            raise AgentError("invalid_cursor")
+        rows = [item for item in rows if (item.origin_id, item.recipient) > args.after[1:]]
+    end = args.page * PAGE_SIZE
+    page = rows[end - PAGE_SIZE:end]
+    if not page:
+        return {}
+    result = {"steps": []}
+    for item in page:
+        row = {"id": item.key, "kind": item.kind}
+        if item.done:
+            row["done"] = item.done.astimezone().date().isoformat()
+        else:
+            row["due"] = followups.due_date(item, settings["after_days"]).isoformat()
+        result["steps"].append(row)
+    if len(rows) > end:
+        if args.after is not None:
+            result["next_after"] = f"step.{page[-1].origin_id}.{page[-1].recipient}"
+        else:
+            result["next"] = args.page + 1
+    return result
 
 
 def tasks(app: App, args) -> dict:
-    groups = task_groups(app, datetime.now().astimezone())
+    if args.steps:
+        return step_page(app, args)
+    if args.after and args.after[0] == len(KINDS):
+        raise AgentError("invalid_cursor")
+    groups, _ = task_groups(app, datetime.now().astimezone())
     if args.after is not None:
         # A due date or pick rank may change while working through the list.
         rows = [(index, number) for index, kind in enumerate(KINDS)

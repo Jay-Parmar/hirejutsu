@@ -216,6 +216,7 @@ class Snapshot:
     rows: list
     tasks: dict
     pending: dict
+    due_steps: dict
 
 
 def snapshot(app: App, now: datetime) -> Snapshot:
@@ -223,6 +224,6 @@ def snapshot(app: App, now: datetime) -> Snapshot:
 
     check = PlanCheck(app)
     groups, rows = stages(app, now.date(), check=check)
-    tasks = agent_tasks.task_groups(app, now)
+    tasks, due_steps = agent_tasks.task_groups(app, now)
     pending = {item["job_id"]: item["questions"] for item in questions(app, 0, rows)}
-    return Snapshot(now.date().isoformat(), check.profile_stamp(), groups, rows, tasks, pending)
+    return Snapshot(now.date().isoformat(), check.profile_stamp(), groups, rows, tasks, pending, due_steps)
