@@ -26,6 +26,10 @@ SAVED_CONTACT = re.compile(r"\| id (\d+)\n\nWho to write to:\n- ([^\s,]+)[^\n]* 
 SHOWN = 3
 
 
+class StaleFollowup(HirejutsuError):
+    """A recipient or its application has changed."""
+
+
 @dataclass
 class Followup:
     """Something you did about a job that is worth one follow-up: applying, an email or a referral ask."""
@@ -87,6 +91,10 @@ class Todo:
 
     def __bool__(self) -> bool:
         return bool(self.picks or self.asks or self.due or self.quiet)
+
+    @property
+    def count(self) -> int:
+        return len(self.picks) + len(self.asks) + sum(len(item.followups) for item in self.due)
 
 
 def working_days_after(day: date, count: int) -> date:
@@ -176,7 +184,7 @@ def record_action(store: Store, job_id: int, settings: dict, action: str, key: s
             key = items[0].key if items else None
         item = next((item for item in items if item.key == key), None)
         if not item or (not item.waiting and action != "reply"):
-            raise HirejutsuError(f"Follow-up changed. Refresh with hj followups list {job_id}.")
+            raise StaleFollowup(f"Follow-up changed. Refresh with hj followups list {job_id}.")
         target = item.who or "the hiring team"
         resume = None
         if action == "snooze":
@@ -184,7 +192,8 @@ def record_action(store: Store, job_id: int, settings: dict, action: str, key: s
                 resume = date.fromisoformat(until)
             except ValueError:
                 raise HirejutsuError("Choose a date in YYYY-MM-DD format.") from None
-            if resume.isoformat() != until or resume <= max(now.astimezone().date(), due_date(item, settings["after_days"])):
+            current = max(now.astimezone().date(), due_date(item, settings["after_days"]))
+            if resume.isoformat() != until or resume <= current:
                 raise HirejutsuError("Choose a date after today and the current due date.")
             note = f"Snoozed {target} until {until}"
         elif action == "reply":
@@ -405,7 +414,7 @@ def html_page(todo: Todo, day: date) -> str:
     return page.substitute(
         title=f"To do for {day.isoformat()}",
         heading=f"To do for {day:%A}, {day.day} {day:%B %Y}",
-        count=things_to_do(len(todo.picks) + len(todo.asks) + len(todo.due)),
+        count=things_to_do(todo.count),
         parts="\n".join(part for part in parts if part),
     )
 

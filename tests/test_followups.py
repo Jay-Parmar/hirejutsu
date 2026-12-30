@@ -377,7 +377,7 @@ def test_html_page_shows_each_part_in_order():
     page = html_page(full_todo(), DAY)
     assert "<title>To do for 2026-11-12</title>" in page
     assert "Thursday, 12 November 2026" in page
-    assert "3 things to do today" in page
+    assert "4 things to do today" in page
     parts = ["<h2>Apply</h2>", "<h2>Ask for a referral</h2>", "<h2>Follow up</h2>", "<h2>No reply</h2>"]
     assert [page.index(part) for part in parts] == sorted(page.index(part) for part in parts)
     assert ('<span class="number">#2</span><a class="job" href="https://razorpay.com/jobs/2" target="_blank" '
