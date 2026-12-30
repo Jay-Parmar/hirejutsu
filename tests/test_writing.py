@@ -41,6 +41,35 @@ def test_personal_decisions_stay_manual(label):
     assert not writing.writing_field({"label": label, "kind": "textarea", "id": "q"})
 
 
+@pytest.mark.parametrize("label", [
+    "How many years of relevant experience do you have?",
+    "Relevant experience (yrs)",
+    "Professional experience in months",
+    "When did your project start?",
+    "Project end date",
+    "Please share a link to your work",
+    "Project portfolio URL",
+    "Rate your skills on a scale from 1 to 10",
+    "Do you have technical experience?",
+])
+def test_factual_fields_are_never_sent_for_writing(label):
+    assert writing.category({"label": label, "kind": "text", "id": "q"}) == "decision"
+
+
+@pytest.mark.parametrize("label", [
+    "Describe a time you solved a difficult problem.",
+    "Why are you applying to Acme?",
+    "Why do you want to join Acme?",
+    "Tell us about a project you worked on.",
+])
+def test_narrative_prompts_require_an_open_text_control(label):
+    item = {"label": label, "kind": "text", "id": "q"}
+    assert writing.category(item) == "writing"
+    for kind in ("url", "number", "date", "radio", "select"):
+        assert not writing.writing_field({**item, "kind": kind})
+    assert not writing.writing_field({**item, "options": ["yes", "no"]})
+
+
 def draft(app):
     [field] = writing.review(app, 1)["fields"]
     return {"job": 1, "rev": field["rev"], "text": "I enjoy building reliable systems."}

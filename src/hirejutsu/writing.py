@@ -18,7 +18,14 @@ WRITING = re.compile(
     r"\b(why (?:us|this|our)|motivations?|project|accomplishment|achievement|cover letter|"
     r"(?:work|relevant|previous|professional|technical) experience|interest\w* in|good fit|great fit|"
     r"worked on|proud of|excites you|your work|your skills|your experience|"
+    r"why (?:are you applying|did you apply|do you want to (?:join|work))|"
+    r"(?:describe|tell us about|share) (?:a|an|one) (?:time|example|situation|challenge)|"
     r"(?:why|describe|tell us)\b.{0,70}\b(?:job|team|role|position|company|challenge|contribution))\b", re.I
+)
+FACTUAL = re.compile(
+    r"\b(how (?:many|much|long)|number of|years?|yrs?|months?|weeks?|days?|dates?|when|"
+    r"mm[/.-]yyyy|links?|urls?|website|portfolio|https?|numeric|digits?|rate|rating|"
+    r"yes[/ ]no|do you have|have you ever|are you willing|where (?:is|are|do))\b", re.I
 )
 MANUAL = re.compile(
     r"\b(salary|pay|gender|citizen\w*|visa|residen\w*|disabilit\w*|veteran\w*|race|ethnic\w*|"
@@ -40,7 +47,7 @@ def writing_field(item: dict) -> bool:
         return False
     if item.get("options") or item.get("max_length") == 0 or not WRITING.search(label):
         return False
-    if MANUAL.search(label) or re.search(CONSENT, label, re.I):
+    if FACTUAL.search(label) or MANUAL.search(label) or re.search(CONSENT, label, re.I):
         return False
     return not any(re.search(pattern, label, re.I) for pattern in QUESTIONS.values())
 
