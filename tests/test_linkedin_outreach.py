@@ -138,6 +138,23 @@ def test_saved_date_is_not_a_precise_time_for_shorter_windows():
     assert saved_today_jobs([row], 2, now) == []
 
 
+def test_saved_listings_need_a_description_even_inside_the_window():
+    listing = job(description="  ")
+    now = datetime.now(timezone.utc)
+    listing.last_seen = now
+    assert cached_window_jobs([listing], 24, now) == []
+    assert saved_today_jobs([listing], 24, now) == []
+
+
+def test_a_summary_alone_cannot_trigger_contact_research(home, finder, monkeypatch):
+    monkeypatch.setattr(LinkedIn, "fetch", lambda source: [job(description="")])
+    assert run(home) == 0
+    report = manifest(home)
+    assert report["metadata"]["candidate_jobs"] == 0
+    assert any("without descriptions" in note for note in report["metadata"]["warnings"])
+    assert report["drafts"] == []
+
+
 def test_verified_company_site_works_without_a_search_provider(home, monkeypatch):
     config_path = home / "config.yaml"
     config = yaml.safe_load(config_path.read_text())

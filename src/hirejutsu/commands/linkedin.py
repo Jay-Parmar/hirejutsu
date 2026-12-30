@@ -105,7 +105,7 @@ def cached_window_jobs(jobs: list, hours: int, now: datetime) -> list:
     """Reuse only documented, recently fetched server windows, not arbitrary dated LinkedIn rows."""
     kept = []
     for job in jobs:
-        if job.source != "linkedin":
+        if job.source != "linkedin" or not job.description.strip():
             continue
         try:
             window = int(tag_value(job, "linkedin-window-hours:"))
@@ -137,7 +137,7 @@ def saved_today_jobs(jobs: list, hours: int, now: datetime) -> list:
     cutoff = now - timedelta(hours=hours)
     kept = []
     for job in jobs:
-        if job.source != "linkedin" or job.posted_at is None or job.last_seen is None:
+        if job.source != "linkedin" or not job.description.strip() or job.posted_at is None or job.last_seen is None:
             continue
         if not (start <= job.posted_at <= now and cutoff <= job.last_seen <= now):
             continue
@@ -183,7 +183,8 @@ def linkedin_outreach(app, args) -> int:
     elif args.no_fetch:
         jobs = cached_window_jobs(app.store.find_jobs(statuses=["new", "saved"]), settings["hours"], now)
         if not jobs:
-            app.console.print("No reusable LinkedIn window results from the last hour. Run without --no-fetch.")
+            app.console.print("No reusable LinkedIn window results with descriptions from the last hour. "
+                              "Run without --no-fetch.")
             return 1
     else:
         with app.console.status("Fetching recent LinkedIn jobs and descriptions..."):
@@ -197,6 +198,10 @@ def linkedin_outreach(app, args) -> int:
             warnings.append(result.warning)
         keys = {job.key for job in result.jobs}
         jobs = [job for job in app.store.find_jobs(statuses=["new", "saved"]) if job.key in keys]
+        missing = sum(not job.description.strip() for job in jobs)
+        if missing:
+            warnings.append(f"Skipped {missing} LinkedIn listings without descriptions.")
+            jobs = [job for job in jobs if job.description.strip()]
     jobs = [job for job in jobs if _eligible(app.store, job)]
     metadata["result_window_fetch_times"] = sorted({tag_value(job, "linkedin-fetched-at:") for job in jobs
                                                   if tag_value(job, "linkedin-fetched-at:")})
