@@ -2668,8 +2668,43 @@ button.file:hover {
   font-size: var(--text-md);
 }
 
+.followup-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-bottom: 12px;
+}
+
+.followup-title h3 {
+  flex: 1 1 15rem;
+  margin: 0;
+}
+
+.due .step {
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow-wrap: anywhere;
+}
+
 .step + .step {
   margin-top: 12px;
+}
+
+.reminder-time {
+  display: inline-block;
+  padding: 3px 8px;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  border-radius: 6px;
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.reminder-time.overdue {
+  color: var(--gold);
+  background: var(--gold-soft);
 }
 
 /* People */

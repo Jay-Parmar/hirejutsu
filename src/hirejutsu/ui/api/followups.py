@@ -68,8 +68,11 @@ def for_job(request: Request) -> dict:
     due = followups.Due(job, [item for item in found if not item.replied],
                         all(item.kind == "applied" for item in found))
     name = load_applicant(app.config).name
-    followups.draft(followups.Todo([], [], [due], []), name, followups.found_addresses(app.config.reports_dir))
-    return reminders(due, settings, datetime.now().astimezone().date())
+    address = followups.found_addresses(app.config.reports_dir).get(job.id, "") if due.plain else ""
+    due.steps = [followups.step(due, item, name, address) for item in due.followups]
+    result = reminders(due, settings, datetime.now().astimezone().date())
+    result["unsigned"] = not name and any(step.get("text") for step in result["steps"])
+    return result
 
 
 @route("POST", "/api/followups/<int:id>/done")

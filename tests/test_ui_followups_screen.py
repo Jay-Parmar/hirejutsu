@@ -106,7 +106,7 @@ def copied(page, button) -> str:
 def test_followups_lists_what_to_do_today_in_order(page):
     expect(page.locator(".card h2")).to_have_text(["Apply", "Ask for a referral", "Follow up"])
     day = datetime.now().astimezone()
-    assert texts(page, ".head .sub span") == [f"{day:%A}, {day.day} {day:%B}", "3 things to do today"]
+    assert texts(page, ".head .sub span") == [f"{day:%A}, {day.day} {day:%B}", "4 things to do today"]
     assert page.locator('#nav a[aria-current="page"]').inner_text() == "Follow-ups"
     assert texts(card(page, "Apply"), "li") == ["#1 Platform Engineer at Razorpay"]
     expect(card(page, "Apply").get_by_role("link", name="Mark them on Today")).to_have_attribute("href", "#/today")
@@ -146,11 +146,47 @@ def notes(home, job_id: int) -> list[str]:
 
 
 def test_followed_up_notes_it_and_the_job_waits_for_an_answer(page, home):
-    card(page, "Follow up").get_by_role("button", name="Followed up").click()
-    expect(page.locator(".toast span")).to_have_text("Noted that you followed up on Backend Engineer at Acme")
+    email = page.get_by_role("group", name="jobs@acme.com")
+    email.get_by_role("button", name="Followed up").click()
+    expect(email).to_have_count(0)
+    expect(page.locator(".toast span")).to_have_text("Followed up with jobs@acme.com · Acme")
+    expect(page.locator(".head .sub span").last).to_have_text("3 things to do today")
+    page.get_by_role("group", name="Application").get_by_role("button", name="Followed up").click()
     expect(card(page, "Follow up")).to_have_count(0)
     expect(page.locator(".head .sub span").last).to_have_text("2 things to do today")
-    assert notes(home, 1) == ["Emailed jobs@acme.com", "Followed up"]
+    assert notes(home, 1) == ["Emailed jobs@acme.com", "Followed up with jobs@acme.com", "Followed up"]
+
+
+def test_snooze_then_record_a_reply_to_one_address(page, home, opened):
+    email = page.get_by_role("group", name="jobs@acme.com")
+    email.get_by_role("button", name="Snooze").click()
+    dialog = page.get_by_role("dialog", name="Snooze reminder")
+    dialog.get_by_role("button", name="Cancel").click()
+    assert notes(home, 1) == ["Emailed jobs@acme.com"]
+    email.get_by_role("button", name="Snooze").click()
+    until = (datetime.now().astimezone().date() + timedelta(days=7)).isoformat()
+    dialog.get_by_label("Remind me on").fill(until)
+    dialog.get_by_role("button", name="Save reminder").click()
+    expect(email).to_have_count(0)
+    page.get_by_role("link", name="All reminders").click()
+    expect(email).to_contain_text(f"Snoozed until {until}")
+    expect(email.locator(".draft")).to_have_count(0)
+    email.get_by_role("button", name="Reply received").click()
+    expect(email).to_have_count(0)
+    expect(page.get_by_role("group", name="Application")).to_be_visible()
+    assert notes(home, 1)[-2:] == [f"Snoozed jobs@acme.com until {until}", "Reply from jobs@acme.com"]
+    assert not opened
+
+
+def test_one_job_shows_the_followup_waiting_for_a_reply_after_refresh(page, home):
+    card(page, "Follow up").get_by_role("link", name="All reminders").click()
+    email = page.get_by_role("group", name="jobs@acme.com")
+    email.get_by_role("button", name="Followed up").click()
+    expect(email).to_contain_text("Waiting for a reply")
+    expect(email.get_by_role("button", name="Snooze")).to_have_count(0)
+    email.get_by_role("button", name="Reply received").click()
+    expect(email).to_have_count(0)
+    assert notes(home, 1)[-1] == "Reply from jobs@acme.com"
 
 
 def test_open_shows_the_job_on_its_site(page, opened):
