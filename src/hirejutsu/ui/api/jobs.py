@@ -9,6 +9,7 @@ from ...application_history import record_applied
 from ...commands.fit import resume_line, title_line, years_line
 from ...commands.track import TRACKED, changed_at, local, note_reason, place, tracked_jobs
 from ...daily import candidates, ranking_settings
+from ...destinations import manual_destination
 from ...errors import HirejutsuError
 from ...fill import NAMES, assisted, posting, saved_link
 from ...fit import OTHER, fits, resume_texts
@@ -22,15 +23,19 @@ from ...workday import hosted_job_link
 from ..routes import ApiError, NotFound, Request, route
 
 PAGE_SIZE = 50
+MANUAL_PORTALS = {"workable": "Workable", "smartrecruiters": "SmartRecruiters", "recruitee": "Recruitee"}
 
 
 @route("POST", "/api/jobs/record-applied")
 def add_application(request: Request) -> dict:
     """Record an application sent outside Hirejutsu. No forms are filled or submitted."""
+    selected = request.body.get("job_id")
+    if "job_id" in request.body and (type(selected) is not int or not 0 < selected < 10**18):
+        raise ApiError("Choose a saved job before logging this application.")
     job, recorded = record_applied(
         request.app.store, title=request.text("title"), company=request.text("company"),
         url=request.text("url"), note=request.text("note"),
-        applied_on=request.text("date"), channel=request.text("channel"),
+        applied_on=request.text("date"), channel=request.text("channel"), expected_id=selected,
     )
     return {"id": job.id, "recorded": recorded}
 
@@ -105,6 +110,7 @@ def details(request: Request) -> dict:
     link, found = form_link(request.app, job)
     active = job.closed_at is None and job.status in ("new", "saved")
     can_assist = active and found is not None and assisted(link, found)
+    manual = manual_destination(job.url) if active else None
     return {
         "id": job.id,
         "title": job.title,
@@ -114,6 +120,7 @@ def details(request: Request) -> dict:
         "closed": job.closed_at is not None,
         "can_prepare": active and applications.target_for(link) is not None,
         "can_assist": can_assist,
+        "manual_portal": MANUAL_PORTALS[manual[0]] if manual else "",
         "workday_revision": workday_revision(job) if can_assist and found[0] == "workday" else None,
         "since": local(job.status_at),
         "facts": facts(job),

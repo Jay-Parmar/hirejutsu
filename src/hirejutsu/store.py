@@ -606,16 +606,22 @@ class Store:
         return job.status in APPLIED or any(status in APPLIED for status, _, _ in self.history(job.id))
 
     def record_application(self, posting: Job, note: str | None = None, *, applied_at: datetime | None = None,
-                           channel: str = "manual") -> tuple[Job, bool]:
+                           channel: str = "manual", expected_id: int | None = None) -> tuple[Job, bool]:
         """Record a first application by URL once, even if two commands run at the same time."""
         with self._write():
             matches = self.application_matches(posting.url)
+            if expected_id is not None:
+                selected = next((job for job in matches if job.id == expected_id), None)
+                if not selected or selected.closed_at or selected.url != posting.url or not _same_role(selected, posting):
+                    raise HirejutsuError("This job changed. Reopen it before logging your application.")
             if matches and not any(_same_role(saved, posting) for saved in matches):
                 raise HirejutsuError(f"The title or company differs. Check job {matches[0].id} before marking it by ID.")
             for job in matches:
                 # A receipt still identifies the posting after a source changes its URL or a user resets it.
                 if self._has_application(job):
                     return job, False
+            if expected_id is not None:
+                matches = [selected]
             if len(matches) > 1:
                 ids = ", ".join(str(job.id) for job in matches)
                 raise DuplicateApplication(f"Several jobs match the link ({ids}). Mark the right job applied by ID.")

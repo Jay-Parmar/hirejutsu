@@ -5,6 +5,7 @@ import { setStatus } from "../mark.js";
 import { ask, badge, button, card, fill, h, head, linkify, table, toast } from "../parts.js";
 import { follow, running, start } from "../tasks.js";
 import { receipts } from "./receipts.js";
+import { recordButton } from "./record.js";
 import { progress } from "./run.js";
 import { fillWorkday, guidance } from "./workday.js";
 
@@ -23,7 +24,9 @@ export async function show(root, { params }) {
       root,
       h("p", { class: "back" }, h("a", { href: "#/today", onClick: goBack }, "Back")),
       head(job.title, job.company, job.closed && badge("Closed"), badge(job.status)),
-      actions(job, load, tools),
+      actions(job, load, tools, root),
+      job.manual_portal && h("p", { class: "more" },
+        `Complete the form on ${job.manual_portal}. After you submit, log the date here for follow-ups.`),
       job.workday_revision && h("p", { class: "more" }, guidance),
       h("div", { class: "columns" },
         made.element, details(job), timeline(job, load), receipts(job.receipts), score, fit, description(job)),
@@ -40,7 +43,7 @@ export async function show(root, { params }) {
 }
 
 // Open the job on its site, write files for it, fill its form, and give it any status.
-function actions(job, load, tools) {
+function actions(job, load, tools, root) {
   const options = job.statuses.map((status) => h("option", { selected: status === job.status }, status));
   const choice = h("select", {}, options);
   const set = async () => {
@@ -59,9 +62,11 @@ function actions(job, load, tools) {
     // A job whose link is not a web link has "#" for it and nothing to open.
     job.can_prepare && prepare,
     job.workday_revision && tools.form,
-    button("Open", () => open(job), { kind: job.can_prepare || job.workday_revision ? null : "primary",
+    button(job.manual_portal ? "Open " + job.manual_portal : "Open", () => open(job), {
+      kind: job.can_prepare || job.workday_revision ? null : "primary",
       disabled: job.url === "#", icon: "open" }),
     tools.tailor,
+    job.manual_portal && recordButton(root, job, load),
     job.can_assist && !job.workday_revision && tools.form,
     tools.prep,
     h("div", { class: "job-mark" }, h("label", {}, "Status", choice), button("Set status", set)),

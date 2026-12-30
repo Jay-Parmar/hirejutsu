@@ -314,6 +314,27 @@ def test_only_open_supported_unreviewed_jobs_offer_preparation(page, home, clien
     expect(prepare).to_have_count(0)
 
 
+def test_manual_handoff_keeps_the_posting_and_waits_for_confirmation(page, home):
+    url = "https://apply.workable.com/acme/j/ABC123/"
+    with Store(home / "hirejutsu.db") as store:
+        store.upsert_jobs([Job("workable", "ABC123", "Engineer", "Acme", url)], datetime.now(timezone.utc))
+        page.goto(page.url.split("#")[0] + "#/jobs/4")
+        expect(page.get_by_role("button", name="Open Workable")).to_be_visible()
+        expect(page.get_by_role("button", name="Fill application")).to_have_count(0)
+        page.get_by_role("button", name="Log submission").click()
+        dialog = page.get_by_role("dialog", name="Log an application")
+        expect(dialog.get_by_label("Public job URL")).to_have_value(url)
+        expect(dialog.get_by_label("Company")).to_have_value("Acme")
+        expect(dialog.get_by_label("Job title")).not_to_be_editable()
+        dialog.get_by_label("How you applied").select_option("career")
+        assert not store.receipts(4)
+        dialog.get_by_role("button", name="Save as applied").click()
+        expect(page.locator(".head .badge")).to_have_text("applied")
+        expect(page.get_by_role("button", name="Log submission")).to_have_count(0)
+        [receipt] = store.receipts(4)
+        assert receipt["channel"] == "career" and not receipt["confirmed"]
+
+
 def test_log_an_application_from_inbox_or_jobs_without_submitting_a_form(page, home, client):
     page.set_viewport_size({"width": 320, "height": 620})
     open_inbox(page, home)

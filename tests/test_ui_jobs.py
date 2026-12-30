@@ -144,6 +144,14 @@ def test_job_search_skips_descriptions(tmp_path):
         assert len(jobs) == total == 1
 
 
+@pytest.mark.parametrize("selected", [False, "1", 1, 999, None])
+def test_changed_or_unknown_selected_job_cannot_create_an_unrelated_receipt(client, selected):
+    body = {"title": "Engineer", "company": "Acme", "url": "https://apply.workable.com/acme/j/ABC123/",
+            "job_id": selected}
+    assert client.send("POST", "/api/jobs/record-applied", body).status == 400
+    assert ids(client, "/api/jobs") == [3, 2, 1]
+
+
 def test_log_a_job_application_once_and_preserve_its_original_note(client):
     path = "/api/jobs/record-applied"
     body = {"title": "Platform engineer", "company": "Example", "url": "https://example.org/jobs/42"}

@@ -33,7 +33,7 @@ def submission_time(value: str) -> datetime | None:
 
 
 def record_applied(store: Store, *, title: str, company: str, url: str, note: str | None = None,
-                   applied_on: str = "", channel: str = "") -> tuple[Job, bool]:
+                   applied_on: str = "", channel: str = "", expected_id: int | None = None) -> tuple[Job, bool]:
     """Return the saved job and whether this request added an application."""
     title, company = title.strip(), company.strip()
     if not title or not company or not title.isprintable() or not company.isprintable():
@@ -50,4 +50,4 @@ def record_applied(store: Store, *, title: str, company: str, url: str, note: st
         raise HirejutsuError("Choose a listed application channel or leave it blank.")
     posting = Job("manual", url_id(url), title, company, url)
     return store.record_application(posting, note or None, applied_at=submission_time(applied_on),
-                                    channel=channel or "manual")
+                                    channel=channel or "manual", expected_id=expected_id)
