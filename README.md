@@ -123,7 +123,8 @@ So far it has these screens:
   without searching again.
 - **Follow-ups**: the day's to-do list, as `followups` makes it: the picks to apply to, the people
   to ask, each follow-up due with its message to copy, and the applications that went to no reply.
-  Click **Followed up** once you sent one. Today's short to-do list links here.
+  Each recipient has **Followed up**, **Reply received** and **Snooze** controls.
+  Use **All reminders** to record an early or late reply.
 - **Run**: does what `hirejutsu run` does at the press of a button, and sends the new picks to your
   notify channels unless you untick that. It shows each source as it is fetched, then what each one
   found and how many were new, the sites being left alone after asking to slow down, the postings
@@ -955,7 +956,8 @@ It never sends anything.
 ```
 hirejutsu followups            # today's to-do list
 hirejutsu followups --open     # open the page when it is done
-hirejutsu followups done 42    # after you followed up
+hirejutsu followups list 42    # steps for just one job
+hirejutsu followups done 42 --step 15.0.0  # use the step ID from your list
 ```
 
 The list has, in this order:
@@ -971,11 +973,15 @@ The message goes to the address you emailed or the person you asked. For an appl
 check the status on the site where you applied and, when `outreach` found a hiring address for the
 job, adds an email to it. Messages are signed with the name in `applicant.yaml`.
 
-Each of these gets one follow-up. Once you have sent it, record it with
-`hirejutsu followups done <id>` and it waits for an answer. Jobs at interview, offer, rejected or
-skipped need no follow-up. An application with no answer `followups.no_reply_days` (21) days after
-you applied, and `after_days` working days after its follow-up was done or due, gets "No reply after
-21 days" in its history and leaves the list. Its status stays applied.
+Each address, referral request and application has a separate reminder. Use the command under
+that reminder after you follow up. [Record a reply or snooze one reminder](docs/follow-up-actions.md)
+without changing the job status or clearing another recipient. Jobs at interview, offer, rejected
+or skipped need no follow-up.
+
+An unanswered application can leave the list after `followups.no_reply_days` (21) days.
+The app waits at least `after_days` working days from the application's due date or follow-up,
+and from any later follow-up. A reply or an outstanding snooze prevents an automatic no-reply
+note. The job keeps its applied status.
 
 Today, Follow-ups and `hj agent tasks` use the same waiting periods. They preview applications that
 have reached the no-reply cutoff. Running `hj run` or `hj followups` records the notes.
@@ -1427,7 +1433,7 @@ ai:
 | `report` | rebuild a day's report files |
 | `review`, `applied`, `skip`, `save`, `status`, `note` | record what you did with a job |
 | `show`, `open`, `list`, `stats`, `export` | look back at tracked jobs |
-| `followups` (`todo`), `followups done <id>` | the day's to-do list with drafts for the follow-ups due, note a follow-up |
+| `followups` (`todo`), `followups list <id>` | today's drafts or [one job's follow-up actions](docs/follow-up-actions.md) |
 | `prep <id>` | write an interview prep pack for a job: your evidence for what it asks, the gaps and what to revise |
 | `outreach`, `outreach sent <id> <address>` | draft emails to recruiters about the day's picks, note who you emailed |
 | `referrals`, `referrals asked <id> <name>` | see who you know at the day's picks and draft referral asks, note who you asked |
