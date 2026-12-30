@@ -434,14 +434,18 @@ posting you can use **Fill Workday form** on the job or in **To fill**. The app 
 previous applications even when the link uses a different language or application step.
 
 The form opens in a separate browser profile. You control sign-in and submission.
+The filler pauses if visible account details conflict with your profile. Check the account
+yourself on steps that hide it. Confirmed answers belong to one tenant and career site.
+Recheck older answers saved against a hostname alone before using them again.
 
 1. A browser window opens on the job. Click Apply, then sign in or create your account there.
 2. If you choose **Autofill with Resume**, the app can attach your résumé to an empty résumé
    field. It preserves an existing upload. On subsequent steps it fills the empty fields it
    knows and shows what it left for you.
 3. Check the step, fill in the rest and click Save and Continue.
-4. At the Review step it stops filling and prints a summary. Check the application, click Submit
-   and close the window.
+4. At Review, check the application and decide whether to submit. Close the window when done.
+   For a saved job, choose **I submitted** only after submitting on Workday. **Continue later**
+   leaves the job open.
 
 What it fills:
 
@@ -454,6 +458,16 @@ What it fills:
   [confirmed answers](#confirmed-answers).
 - Voluntary Disclosures and Self Identify: only what you filled in under `gender`, `ethnicity`,
   `veteran_status` and `disability`.
+
+### Manual portals
+
+For recognized SmartRecruiters, Workable and Recruitee links, open the job in Hirejutsu.
+Use **Tailor resume** if needed, then open the employer's page and complete the form yourself.
+**Log submission** fills in the saved employer, title and link. Choose the date and channel,
+then save. A link change requires a fresh review.
+
+`hj agent job ID` returns a `manual` portal name on these open jobs. Recognized aliases share
+history across sources. Unknown query parameters stay part of the posting identity.
 
 ### The files it uploads
 
@@ -885,6 +899,11 @@ or leave it out if unknown. Logging never opens the URL or sends an application.
 recognizes supported job board links to the same posting. On other sites, use the original
 posting URL, including any job ID. Repeating the entry preserves the original note and history.
 If you need a new attempt or the link matches several jobs, use the job ID after checking the record.
+
+In **Insights**, unknown posting dates and channels have separate rows. **Resume versions**
+groups current attempts by the contents of the files you confirmed sending. Interviews and
+offers can both count for the same job. A saved plan by itself does not count as a sent file.
+Resetting an application keeps its receipts and requires a new review to confirm files again.
 
 Commands take job ids from the ID column, or today's pick numbers (the # column) with `-t`.
 
