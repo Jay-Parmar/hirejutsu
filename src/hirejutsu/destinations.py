@@ -58,9 +58,28 @@ def _target(url: SplitResult) -> tuple[str, str] | None:
 
 
 def manual_destination(link: str) -> tuple[str, str] | None:
-    """Recognize a hosted posting that the user completes on the employer's site."""
+    """Recognize a hosted posting that defaults to manual completion."""
     url = _public_link(link)
     return _manual(url) if url else None
+
+
+def board_host(host: str) -> bool:
+    """Exclude these hosts from the embedded Greenhouse fallback."""
+    return host in ("jobs.smartrecruiters.com", "apply.workable.com") or bool(RECRUITEE_HOST.fullmatch(host))
+
+
+def board_target(link: str, playbooks: object) -> tuple[str, str] | None:
+    """Only enable named boards. Use the posting ID without tracking parameters."""
+    if not isinstance(playbooks, dict) or not (posting := manual_destination(link)):
+        return None
+    portal, url = posting
+    boards = playbooks.get(portal)
+    parsed = urlsplit(url)
+    board = parsed.hostname.split(".")[0] if portal == "recruitee" else parsed.path.split("/")[1]
+    if not isinstance(boards, list) or board not in boards:
+        return None
+    suffix = {"smartrecruiters": "?oga=true", "workable": "apply/", "recruitee": "/c/new"}
+    return portal, url + suffix[portal]
 
 
 def _manual(url: SplitResult) -> tuple[str, str] | None:
