@@ -1,16 +1,16 @@
 """Inspect a hosted job without filling any controls."""
 
-from . import applications, browser, form_fixture
+from . import applications, board_application, browser, form_fixture
 from .agent_common import AgentError, job_id
 from .forms import WindowClosed, settle
 from .verified_application import Handoff
-from .workday import load_settings
 from .yamlfile import replace_file
 
 READERS = {
     "lever": applications.lever_application.LeverPage,
     "ashby": applications.ashby_application.AshbyPage,
     "greenhouse": applications.greenhouse_application.GreenhousePage,
+    **dict.fromkeys(board_application.NAMES, board_application.BoardPage),
 }
 
 
@@ -29,7 +29,7 @@ def capture(app, number: int) -> dict:
     if not target or target[0] not in READERS:
         raise AgentError("unsupported_portal")
     portal, url = target
-    with browser.open_window(load_settings(app.config), form=True) as window:
+    with browser.open_window(applications.browser_settings(app), form=True) as window:
         page = READERS[portal](window, url)
         page.goto(url)
         if not page.until(page.fields, applications.PORTALS[portal].FORM_WAIT):

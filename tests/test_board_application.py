@@ -7,8 +7,12 @@ import pytest
 
 from hirejutsu import board_application, browser, forms
 from hirejutsu.applicant import Applicant
+from hirejutsu.app import App
+from hirejutsu.agent_fixture import capture
+from hirejutsu.agent_common import AgentError
 from test_ashby_application import edge
 from test_board_targets import BOARDS, PAGES, POSTINGS
+from test_board_workflow import board_home, configure
 
 FIXTURES = Path(__file__).parent / "fixtures"
 RESUME = FIXTURES / "resume.pdf"
@@ -37,6 +41,24 @@ def window(edge, monkeypatch):
         yield window
     finally:
         context.close()
+
+
+@pytest.mark.parametrize("portal", BOARDS)
+def test_fixture_uses_the_same_board_allowlist(window, board_home, portal):
+    index = list(BOARDS).index(portal) + 1
+    window.context.route("**/*", lambda route: route.fulfill(content_type="text/html", body=FORMS[portal])
+                         if route.request.url == PAGES[portal] else route.abort())
+    app = App(board_home)
+    with app.store:
+        data = capture(app, index)
+        assert data["portal"] == portal
+        assert "resume" in [row["role"] for row in data["fields"]]
+        assert window.tab.locator("input[type=email]").input_value() == ""
+        assert window.tab.locator("input[type=file]").input_value() == ""
+    configure(board_home, {})
+    app = App(board_home)
+    with app.store, pytest.raises(AgentError, match="unsupported_portal"):
+        capture(app, index)
 
 
 def run(window, form, portal="workable", letter=None):
