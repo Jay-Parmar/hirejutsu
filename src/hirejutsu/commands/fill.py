@@ -14,6 +14,7 @@ from ..fill import (
 )
 from ..fit import fits, resume_texts
 from ..forms import UPLOADS, WindowClosed, dump_fields
+from ..form_fixture import load_pin
 from ..models import Job
 from ..resume import load_profile, read_text, resume_path
 from ..workday import load_settings
@@ -114,6 +115,7 @@ def fill_hosted(app, args, job: Job | None, details: Applicant, settings: dict, 
             app.store.recover_applications()
             if job:
                 job = applications.eligible_job(app, job.id)
+                load_pin(settings, app.home, job.id)
                 if applications.job_target(app, job) != target:
                     raise applications.ApplicationBlocked("plan_changed")
             elif app.store.application_conflict(0, url):

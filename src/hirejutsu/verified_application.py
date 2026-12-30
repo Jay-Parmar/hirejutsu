@@ -9,6 +9,7 @@ from pathlib import Path
 
 from . import browser
 from .applicant import Applicant
+from .form_fixture import describe, encode
 from .errors import HirejutsuError
 from .fill import ANYTHING_ELSE, COVER_LETTER, RESUME, contact, fill_form
 from .forms import PAUSE, Field, WindowClosed, best_option, dump_fields, fillable, place_option, settle, words
@@ -26,6 +27,11 @@ class VerifiedPage(browser.FormPage):
     identity_fields: set[str]
     form_selector = "form#application-form"
     resume_id: str | None = None
+    fixture: bytes | None = None
+
+    def check_fixture(self, fields: list[Field]) -> None:
+        if self.fixture is not None and self.fixture != encode(describe(self.system, fields)):
+            raise Handoff("form_changed")
 
     def matches(self, link: str) -> bool:
         """Check a page or form action against the chosen posting."""
@@ -111,6 +117,7 @@ class VerifiedPage(browser.FormPage):
     def checked_fields(self, *, complete: bool = False) -> list[Field]:
         """Check the pinned form and applicant again after the portal processes each write."""
         fields = self.fields()
+        self.check_fixture(fields)
         if not self.call(lambda tab: self.form.evaluate("form => form.isConnected")):
             raise Handoff("form_changed")
         current = identity(fields, self.identity_fields)
@@ -270,6 +277,7 @@ def fill_for_review(page: VerifiedPage, details: Applicant, resume: Path, letter
     settle(page)
     page.pin_form()
     fields = page.fields()
+    page.check_fixture(fields)
     original = identity(fields, page.identity_fields)
     if not original:
         return result("needs_user", "unrecognized_form")
@@ -350,6 +358,7 @@ def run(settings: dict, expected: str | None, details: Applicant, resume: Path, 
             return
         try:
             page = page_type(window, expected)
+            page.fixture = settings.get("fixture")
             page.goto(expected)
             outcome = fill_for_review(page, details, resume, letter, form_wait)
             if settings.get("dump_folder") and outcome["status"] in ("ready_for_review", "needs_input"):

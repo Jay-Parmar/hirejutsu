@@ -10,7 +10,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime
 from itertools import islice
 
-from .. import agent_jobs, agent_run, agent_schedule, agent_state, agent_tasks, agent_worker, doctor, writing
+from .. import agent_fixture, agent_jobs, agent_run, agent_schedule, agent_state, agent_tasks, agent_worker, doctor, writing
 from ..agent_common import AgentError, invoke, job_id, pagination
 from .applications import STAGES, fill_job, parse_cursor
 
@@ -24,6 +24,7 @@ def register(sub) -> None:
     parser.set_defaults(func=dispatch, action=inbox)
     commands = parser.add_subparsers(dest="operation", metavar="action")
     agent_run.register(commands)
+    agent_fixture.register(commands)
     agent_jobs.register(commands)
     agent_tasks.register(commands)
     agent_worker.register(commands)

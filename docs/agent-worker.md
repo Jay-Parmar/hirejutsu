@@ -139,3 +139,18 @@ jobs separately. Remaining destinations count as `manual`.
 Hidden or malformed hosts and the remaining picks count toward `other_manual`. The source
 breakdown also shows up to eight known sources. `outcomes` counts the latest saved form
 results matching the current destination. A successful handoff still requires the applicant to submit.
+
+## Capture a form for local tests
+
+`hj agent fixture 42` opens a supported saved posting, reads the verified form, then
+closes the window without filling or uploading. The printed file is relative to the
+profile. It keeps the portal, field order, known roles, types, required flags, option
+counts and length limits. Values, labels, unknown IDs, paths, links and page text stay
+out of it. Use `hirejutsu.form_fixture.replay(json.loads(path.read_bytes()))` to
+build empty test controls. A sample cannot reproduce page scripts or wording changes.
+
+`hj agent fixture 42 --pin` also saves a baseline for this job. Future fills of the
+saved posting stop on a different structure. A new capture reports `changed` without
+replacing that baseline. Inspect the new form before pinning again. Use
+`hj agent fixture 42 --unpin` to remove only this extra check. The normal verification
+of the employer, destination, controls and applicant still applies.

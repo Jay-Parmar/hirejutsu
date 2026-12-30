@@ -18,6 +18,7 @@ from .errors import HirejutsuError
 from .fill import OutdatedDocuments, saved_link, tailored_for
 from .fit import REQUIRED_WORDS, fits, resume_texts
 from .forms import UPLOADS
+from .form_fixture import load_pin
 from .models import Job
 from .resume import load_profile
 from .store import DuplicateApplication
@@ -199,6 +200,7 @@ def execute(app: App, job_id: int, handoff: Callable[[dict], None], *, dump_fold
                     if plan != current:
                         raise ApplicationBlocked("plan_changed")
                     settings = load_settings(app.config)
+                    load_pin(settings, app.home, job_id)
                     if dump_folder:
                         settings["dump_folder"] = dump_folder
                     folder = Path(staged.enter_context(TemporaryDirectory(
