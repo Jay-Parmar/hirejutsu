@@ -245,7 +245,9 @@ def test_a_workday_job_is_filled_step_by_step(client, windows, home):
         "Check the page, then click Save and Continue yourself",
         "Filled 1 field on 1 step. Check the Review step and submit it, then close the window",
     ]
-    assert task["result"] == {"summary": "Filled 1 field on 1 step."}
+    revision = client.get("/api/jobs/2")["workday_revision"]
+    assert revision
+    assert task["result"] == {"summary": "Filled 1 field on 1 step.", "workday_revision": revision}
     assert (windows.page.url, windows.page.value(1), windows.opened[0][1]) == (WORKDAY, "Asha", False)
 
 
