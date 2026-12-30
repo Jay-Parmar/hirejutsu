@@ -18,7 +18,7 @@ export async function show(root, { params }) {
   // they are, as a status or a note changes none of them.
   const load = async () => {
     const job = await get(`/api/jobs/${params.id}`);
-    if (!tools || tools.revision !== job.workday_revision) tools = makers(job, made);
+    if (!tools || tools.revision !== job.workday_revision) tools = makers(job, made, load);
     fill(
       root,
       h("p", { class: "back" }, h("a", { href: "#/today", onClick: goBack }, "Back")),
@@ -70,11 +70,14 @@ function actions(job, load, tools) {
 
 // The buttons that make something for the job: a resume and cover note tailored to it, its application form
 // filled in a browser window of its own, for a form hirejutsu fills, and its interview prep pack.
-function makers(job, made) {
+function makers(job, made, reload) {
   const tailor = button("Tailor resume", () => busy(tailor, () => tailorResume(job, made)), { icon: "tailor" });
   const workday = Boolean(job.workday_revision);
+  const assist = async () => {
+    if (await fillWorkday(job) && form.isConnected) await reload();
+  };
   const form = job.form ? button(workday ? "Fill Workday form" : "Fill application",
-    () => workday ? fillWorkday(job) : start(`/api/jobs/${job.id}/fill`),
+    workday ? assist : () => start(`/api/jobs/${job.id}/fill`),
     { icon: "fill", kind: workday ? "primary" : null, disabled: running() }) : null;
   if (form) form.title = `Assisted ${job.form} form. Check the account and destination before filling.`;
   const prep = button("Write prep pack", () => busy(prep, () => writePrep(job, made)), { icon: "prep" });

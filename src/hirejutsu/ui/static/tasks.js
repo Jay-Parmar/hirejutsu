@@ -20,6 +20,21 @@ export async function start(path, body = {}) {
   }
   // A short task can be done before the answer comes.
   update(data.task, !data.task.running);
+  return data.task;
+}
+
+// Wait for this task only. A newer task can replace it between polls.
+export async function finish(started) {
+  if (!started.running) return started;
+  let stop;
+  const result = await new Promise((resolve) => {
+    stop = follow((next) => {
+      if (next?.id !== started.id) resolve(null);
+      else if (!next.running) resolve(next);
+    });
+  });
+  stop();
+  return result;
 }
 
 // Call listen(task, ended) now and each time the task changes. task is null before the first one, and ended

@@ -1,6 +1,7 @@
 // Prepare today's picks and follow each form until it is yours to review.
 import { get, post } from "../api.js";
 import { icon } from "../icons.js";
+import { recordSubmission } from "../mark.js";
 import { button, copy, empty, fill, h, head, keys, monogram, outside, toast } from "../parts.js";
 import { follow, start } from "../tasks.js";
 import { recordButton } from "./record.js";
@@ -265,31 +266,6 @@ function controls(screen, item) {
     else actions.push(confirm);
   }
   return actions;
-}
-
-async function recordSubmission(item) {
-  const documents = [item.resume, item.cover_letter].filter(Boolean);
-  const files = h("input", { type: "checkbox" });
-  const heading = "Did you submit this application?";
-  const dialog = h("dialog", { class: "record-submission", "aria-label": heading },
-    h("h2", {}, heading),
-    h("p", {}, h("strong", {}, item.title), " at ", item.company),
-    h("p", {}, "This only updates your records. Leave the box clear if you changed any attachments."),
-    documents.length > 0 && h("label", {}, files, h("span", {}, "I sent these exact files",
-      h("strong", {}, documents.join(", ")))),
-    h("div", { class: "buttons" },
-      button("Continue later", () => dialog.close()),
-      button("Record submission", () => dialog.close("submitted"), { kind: "primary" })));
-  document.body.append(dialog);
-  dialog.showModal();
-  await new Promise((resolve) => dialog.addEventListener("close", resolve, { once: true }));
-  dialog.remove();
-  if (dialog.returnValue !== "submitted") return;
-  const body = { status: "applied" };
-  if (files.checked) body.confirm_plan = item.plan_revision;
-  await post(`/api/jobs/${item.id}/status`, body);
-  window.dispatchEvent(new Event("marked"));
-  toast(`${item.title} marked as applied`);
 }
 
 function action(screen, label, run, options) {

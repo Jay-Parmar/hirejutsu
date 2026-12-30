@@ -2,10 +2,14 @@
 
 import json
 import re
+from contextlib import nullcontext
 from datetime import date, datetime, timedelta, timezone
 from threading import Event
 
+from fakes import FakePage
+
 from hirejutsu import applications, lever_application
+from hirejutsu import browser as forms
 from hirejutsu.models import Job, Match
 from hirejutsu.store import Store
 from test_applications_command import home
@@ -18,6 +22,43 @@ def open_inbox(page, home):
         store.record_picks(date.today(), picks)
     page.get_by_role("link", name="Applications", exact=True).click()
     return page.locator(".applications .card")
+
+
+def test_workday_asks_after_review_and_only_records_the_confirmed_job(page, home, monkeypatch):
+    url = "https://acme.wd5.myworkdayjobs.com/External/job/Pune/Engineer_R1"
+    with Store(home / "hirejutsu.db") as store:
+        store.upsert_jobs([Job("workday", "acme:R1", "Platform Engineer", "Acme", url)], datetime.now(timezone.utc))
+        store.record_picks(date.today(), [Match(store.get_job(4), 0.8)])
+    windows = iter([FakePage(), FakePage(steps=["Review"]), FakePage(steps=["Review"])])
+    monkeypatch.setattr(forms, "open_window", lambda *args, **kwargs: nullcontext(next(windows)))
+    page.set_viewport_size({"width": 320, "height": 720})
+    page.get_by_role("link", name="Applications", exact=True).click()
+    start = page.get_by_role("button", name="Fill Workday form")
+    start.click()
+    expect(page.locator(".toast").last).to_contain_text("The window was closed")
+    expect(start).to_be_enabled()
+    dialog = page.get_by_role("dialog", name="Did you submit on Workday?")
+    expect(dialog).to_have_count(0)
+    with page.expect_request("**/api/jobs/4/fill") as fill:
+        start.click()
+    expect(dialog).to_contain_text("Platform Engineer at Acme · #4")
+    expect(dialog.get_by_role("checkbox")).to_have_count(0)
+    later = dialog.get_by_role("button", name="Continue later")
+    expect(later).to_be_focused()
+    assert dialog.evaluate("dialog => dialog.scrollWidth <= dialog.clientWidth")
+    later.click()
+    expect(start).to_be_enabled()
+    with Store(home / "hirejutsu.db") as store:
+        assert not store.receipts(4)
+    start.click()
+    with page.expect_request("**/api/jobs/4/status") as sent:
+        dialog.get_by_role("button", name="I submitted", exact=True).click()
+    revision = fill.value.post_data_json["workday_revision"]
+    assert sent.value.post_data_json == {"status": "applied", "workday_revision": revision}
+    expect(start).to_have_count(0)
+    with Store(home / "hirejutsu.db") as store:
+        assert len(store.receipts(4)) == 1
+        assert not store.receipts(1)
 
 
 def test_prepare_one_or_all_and_mark_only_after_review(page, home, monkeypatch):
