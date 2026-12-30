@@ -2977,6 +2977,28 @@ button.file:hover {
 
 /* Insights */
 
+.goal,
+.daily-goals label {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 5px;
+  margin: 10px 0;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.daily-goals input {
+  width: 6rem;
+}
+
+.goal progress {
+  grid-column: 1 / -1;
+  width: 100%;
+  height: 9px;
+  accent-color: var(--accent);
+}
+
 .resume-history {
   margin-top: 10px;
 }

@@ -15,6 +15,7 @@ from ...ranking import RANKING_DEFAULTS
 from ...skips import RECENT_DAYS, skip_reasons, suggestion
 from ...store import STATUSES
 from ..routes import Request, route
+from .goals import progress
 
 # How many of the companies you applied to most and of the reasons you skipped for stats names.
 TOP = 5
@@ -42,6 +43,7 @@ def stats(request: Request) -> dict:
     parts = ([row(group) for group in found if group.applications] for found in groups)
     top = Counter(company for company, _, _ in applied).most_common(TOP)
     return {
+        "goals": progress(request.app, store.picks(now.astimezone().date()), now),
         "statuses": [{"status": status, "jobs": counts.get(status, 0)} for status in STATUSES],
         "weeks": weekly_activity(applications, now),
         "applied": len(applied),

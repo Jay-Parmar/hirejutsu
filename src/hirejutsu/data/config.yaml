@@ -168,6 +168,11 @@ ranking:
   # currencies without converting them.
   salary_currency: ""
 
+# Optional daily goals shown on Today and Insights. Zero turns a goal off.
+goals:
+  reviews: 0
+  applications: 0
+
 # Learning from your applications. Once there are enough of them, they move the picks a little.
 learning:
   enabled: true

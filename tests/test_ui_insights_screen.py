@@ -159,6 +159,26 @@ def test_what_works_shows_the_response_rate_and_what_gets_answers(applied, page)
     assert [bar.evaluate("bar => bar.style.width") for bar in bars.all()] == ["50%", "40%"]
 
 
+def test_today_links_to_optional_daily_goals(page, home):
+    with Store(home / "hirejutsu.db") as store:
+        apply(store, "first", "lever", days=0)
+    page.get_by_role("link", name="Set daily goals").click()
+    goals = card(page, "Daily goals")
+    goals.get_by_role("button", name="Set goals").click()
+    goals.get_by_label("Picks reviewed").fill("5")
+    goals.get_by_label("Applications recorded").fill("2")
+    goals.get_by_role("button", name="Save goals").click()
+    expect(goals.get_by_role("progressbar", name="Applications recorded")).to_have_attribute("value", "1")
+    goals.get_by_role("link", name="Go to Today").click()
+    page.get_by_role("link", name="Daily goals · 0/5 reviewed · 1/2 applied").click()
+    goals.get_by_role("button", name="Edit goals").click()
+    goals.get_by_label("Picks reviewed").fill("")
+    goals.get_by_label("Applications recorded").fill("")
+    goals.get_by_role("button", name="Save goals").click()
+    expect(goals.get_by_role("button", name="Set goals")).to_be_visible()
+    expect(goals.get_by_role("progressbar")).to_have_count(0)
+
+
 def test_what_works_counts_the_applications_of_each_week(applied, page):
     show_insights(page)
     weeks = card(page, "Applications per week")

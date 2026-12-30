@@ -133,15 +133,60 @@ async function showWorks(root) {
     h(
       "div",
       { class: "columns" },
+      dailyGoals(data.goals),
       applications(data),
-      card("Jobs by status", table(STATUSES, data.statuses)),
       weeks(data),
+      card("Jobs by status", table(STATUSES, data.statuses)),
+      data.skips.length > 0 && skips(data),
       data.comparison.channels.length > 0 && channelOutcomes(data.comparison),
       data.resumes.length > 0 && resumeOutcomes(data.resumes, data.comparison),
       data.answers.length > 0 && answers(data),
-      data.skips.length > 0 && skips(data),
     ),
   );
+}
+
+function dailyGoals(goals) {
+  const fields = [["reviews", "Picks reviewed"], ["applications", "Applications recorded"]];
+  const panel = h("div", {});
+  const meter = ([key, label]) => {
+    const value = goals[key];
+    const target = goals.targets[key];
+    return h("div", { class: "goal" },
+      h("span", {}, label), h("strong", {}, value, target > 0 && ` / ${target}`),
+      target > 0 && h("progress", { value: Math.min(value, target), max: target, "aria-label": label }));
+  };
+  function draw() {
+    const active = Object.values(goals.targets).some(Boolean);
+    fill(panel, fields.map(meter), h("div", { class: "actions" },
+      button(active ? "Edit goals" : "Set goals", edit), h("a", { href: "#/today" }, "Go to Today")));
+  }
+  function edit() {
+    const boxes = fields.map(([key, label]) => h("label", {}, label,
+      h("input", { type: "number", name: key, min: 0, max: goals.maximum, step: 1, value: goals.targets[key] || "" })));
+    const save = h("button", { type: "submit", class: "primary" }, "Save goals");
+    const form = h("form", { class: "daily-goals" }, boxes,
+      h("p", { class: "about" }, "Leave a target blank to turn it off. Goals only track progress."),
+      h("div", { class: "actions" }, save, button("Cancel", draw)));
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (save.disabled) return;
+      const targets = Object.fromEntries([...new FormData(form)].map(([key, value]) => [key, Number(value)]));
+      const controls = [...form.elements];
+      controls.forEach((element) => { element.disabled = true; });
+      try {
+        const result = await post("/api/goals", targets);
+        goals.targets = result.targets;
+        draw();
+        toast("Daily goals saved");
+      } finally {
+        controls.forEach((element) => { element.disabled = false; });
+      }
+    });
+    fill(panel, form);
+    form.querySelector("input").focus();
+  }
+  draw();
+  return card("Daily goals", h("p", { class: "about" }, "Today's open picks and submissions across all jobs."), panel);
 }
 
 function comparison(first, rows, { days, minimum }) {

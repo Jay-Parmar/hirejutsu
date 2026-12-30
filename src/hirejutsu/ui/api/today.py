@@ -8,6 +8,7 @@ from ...models import Match
 from ...report import age, salary, source_label, web_link, where
 from ..routes import Request, route
 from .applications import STAGES, queue_index
+from .goals import progress
 
 
 @route("GET", "/api/today")
@@ -25,6 +26,7 @@ def today(request: Request) -> dict:
     return {
         "day": day.isoformat(),
         "date": f"{now:%A}, {now.day} {now:%B}",
+        "goals": progress(request.app, picks, now, active_only=True),
         "picks": [pick(number, match, day, stages.get(match.job.id)) for number, match in enumerate(picks, start=1)],
         "queue": {
             "counts": {"all": len(queue), **counts},

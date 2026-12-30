@@ -909,6 +909,12 @@ and **Resume versions** use the same response window as ranking. Each rate needs
 with known submission dates old enough to cover the whole window. Each job can reach both stages
 and counts once in the combined rate. A higher rate can also reflect which jobs you applied to.
 
+Set optional **Daily goals** in **Insights** for open picks reviewed and applications recorded.
+Today links to these targets and shows progress for your local day. A review is a decision on
+one of today's open picks, including saving or skipping it. Submissions include jobs outside
+today's picks and use the application date. Clear a target to turn it off. These settings never
+change your picks or submit applications.
+
 **Applications per week** shows eight local weeks starting on Monday. Each current attempt counts
 once on its submission date, if known, and once per outcome in the week it first reached that
 stage. An interview this week may come from a job submitted last month.

@@ -73,7 +73,7 @@ function draw(screen, data, reveal = false) {
   screen.items = rows.filter((_, index) => !visible[index].closed);
   const count = picks.length === 1 ? "1 pick" : `${picks.length} picks`;
   const closed = picks.length - active.length;
-  const intro = head("Today", data.date, count, closed > 0 && `${closed} closed`);
+  const intro = head("Today", data.date, count, closed > 0 && `${closed} closed`, goalLink(data.goals));
   const all = h("a", { href: "#/followups" }, "See the full list on Follow-ups");
   const tasks = todo.length > 0 && card("To do", h("ul", {}, todo.map((line) => h("li", {}, line))),
     h("p", { class: "more" }, all));
@@ -102,6 +102,15 @@ function draw(screen, data, reveal = false) {
     ) : list,
   );
   select(screen, screen.selected, reveal);
+}
+
+function goalLink(goals) {
+  const link = { href: "#/insights" };
+  if (!goals) return h("a", link, "Set daily goals");
+  const { reviews, applications } = goals.targets;
+  return h("a", link, "Daily goals",
+    reviews > 0 && ` · ${goals.reviews}/${reviews} reviewed`,
+    applications > 0 && ` · ${goals.applications}/${applications} applied`);
 }
 
 function applicationQueue({ counts, earlier }) {
