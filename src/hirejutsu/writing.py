@@ -80,10 +80,10 @@ def question_types(result: dict) -> list[str]:
     return kinds
 
 
-def _reviews(app, number: int | None, after: int, *, pending_only: bool):
+def _reviews(app, numbers: set[int] | None, after: int, *, pending_only: bool):
     bank = None
     check = agent_state.PlanCheck(app)
-    for job, record, session, drafted in app.store.writing_records(after, number):
+    for job, record, session, drafted in app.store.writing_records(after, numbers):
         questions = record["result"].get("questions", [])
         items = [q for q, kind in zip(questions, question_types(record["result"])) if kind == "writing"]
         if not items or check.changes(job, record["plan"]):
@@ -98,13 +98,13 @@ def _reviews(app, number: int | None, after: int, *, pending_only: bool):
                 continue
             token = revision([session, key])[:24]
             fields.append({"id": item["id"], "label": item["label"], "rev": token, "key": key,
-                           "limit": min(4000, item.get("max_length", 4000))})
+                           "limit": min(4000, item.get("max_length", 4000)), "approved": bool(drafted.get(key))})
         if fields:
             yield {"job": job.id, "context": context, "running": record["running"], "fields": fields}
 
 
 def review(app, number: int, *, internal: bool = False) -> dict:
-    data = next(_reviews(app, number, 0, pending_only=False), None)
+    data = next(_reviews(app, {number}, 0, pending_only=False), None)
     if not data:
         return {}
     rows = app.store.conn.execute("SELECT * FROM writing_drafts WHERE job_id = ?", (number,))
@@ -112,6 +112,8 @@ def review(app, number: int, *, internal: bool = False) -> dict:
     for field in data["fields"]:
         if row := saved.get(field["key"]):
             field.update(text=row["body"], evidence=json.loads(row["evidence"]), approved=bool(row["approved"]))
+        else:
+            del field["approved"]
         if not internal:
             del field["key"]
     return data
@@ -130,7 +132,8 @@ def register(sub) -> None:
 
 def pending(app, args) -> dict:
     result = {"jobs": []}
-    for data in _reviews(app, args.id, args.after, pending_only=True):
+    numbers = {args.id} if args.id is not None else None
+    for data in _reviews(app, numbers, args.after, pending_only=True):
         fields = data["fields"]
         if len(result["jobs"]) == PAGE:
             if not result.get("repeat_after_draft"):
@@ -164,17 +167,22 @@ def submit(app, args) -> dict:
 
 def save(app, batch: list[dict], *, approve: bool = False) -> None:
     """Reject the whole batch if any field or supporting facts changed."""
+    numbers = set()
+    for draft in batch:
+        if not isinstance(draft, dict) or set(draft) - {"job", "rev", "text", "evidence"}:
+            raise AgentError("invalid_draft")
+        job = draft.get("job")
+        if type(job) is not int or not 0 < job < 2**63:
+            raise AgentError("invalid_draft")
+        numbers.add(job)
     conn = app.store.conn
     with conn:
         conn.execute("BEGIN IMMEDIATE")
+        forms = {data["job"]: data for data in _reviews(app, numbers, 0, pending_only=False)}
         seen = set()
         for draft in batch:
-            if not isinstance(draft, dict) or set(draft) - {"job", "rev", "text", "evidence"}:
-                raise AgentError("invalid_draft")
-            job = draft.get("job")
-            if type(job) is not int or not 0 < job < 2**63:
-                raise AgentError("invalid_draft")
-            current = review(app, job, internal=True)
+            job = draft["job"]
+            current = forms.get(job, {})
             field = next((f for f in current.get("fields", []) if f["rev"] == draft.get("rev")), None)
             if not field or field.get("approved") or field["rev"] in seen:
                 raise AgentError("stale_question")

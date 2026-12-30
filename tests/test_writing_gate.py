@@ -7,7 +7,10 @@ from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import pytest
+
 from hirejutsu import agent_jobs, writing
+from hirejutsu.agent_common import AgentError
 from hirejutsu.app import App
 from hirejutsu.cli import main
 from hirejutsu.models import Job
@@ -69,6 +72,30 @@ def test_quiet_scan_batches_draft_checks_and_loads_examples_once(tmp_path):
         [job] = writing.pending(app, args)["jobs"]
         assert job["context"]["bullets"] == ["Built Python services."]
         assert job["fields"][0]["rev"] != page["jobs"][-1]["fields"][0]["rev"]
+
+
+def test_draft_batch_checks_all_forms_in_one_read_and_rejects_a_duplicate(tmp_path):
+    seed(tmp_path, [5] * 5)
+    bank = tmp_path / "resume.yaml"
+    bank.write_text("work:\n  - title: Developer\n    company: Acme\n    bullets: [Built Python APIs.]\n")
+    app = App(tmp_path)
+    with app.store as store:
+        page = writing.pending(app, SimpleNamespace(id=None, after=0, context=False))
+        batch = [{"job": job["job"], "rev": field["rev"], "text": "Private answer", "evidence": [1]}
+                 for job in reversed(page["jobs"]) for field in job["fields"]]
+        assert len(batch) == 25
+        with pytest.raises(AgentError, match="stale_question"):
+            writing.save(app, [*batch[:-1], batch[0]])
+        assert store.conn.execute("SELECT COUNT(*) FROM writing_drafts").fetchone()[0] == 0
+        queries = []
+        with patch.object(agent_jobs, "load_bank", wraps=agent_jobs.load_bank) as load:
+            store.conn.set_trace_callback(queries.append)
+            writing.save(app, batch)
+            store.conn.set_trace_callback(None)
+            load.assert_called_once_with(bank)
+            reads = [sql for sql in queries if sql.lstrip().startswith("SELECT")]
+            assert len(reads) == 1 and "body" not in reads[0]
+        assert store.conn.execute("SELECT COUNT(*) FROM writing_drafts WHERE approved = 0").fetchone()[0] == 25
 
 
 def test_only_new_writing_after_saving_a_draft(tmp_path, capsys, monkeypatch):
