@@ -41,6 +41,23 @@ def test_remembered_suggestion_needs_review_without_an_extra_writer(app, capsys)
     assert ANSWER.encode() not in (app.home / agent_worker.LOG).read_bytes()
 
 
+def test_search_replacements_under_the_same_highest_id_are_not_missed(home, capsys):
+    with Store(home / "hirejutsu.db") as store:
+        number = saved_searches.create(store, "private", query="Test", status="new", age="",
+                                       remote_only=False, open_only=True)
+        store.upsert_jobs([Job("demo", str(n), "Test", "Lab", f"https://example.org/{n}") for n in range(3)],
+                          datetime.now(timezone.utc))
+        store.set_status(5, "saved")
+        assert run(home, capsys, "worker")["search_alerts"] == [number]
+        before = run(home, capsys)
+        store.set_status(4, "saved")
+        store.set_status(5, "new")
+        assert run(home, capsys, "--since", before["rev"])["search_alerts"] == 1
+        assert run(home, capsys, "worker") == {"search_alerts": [number], "id": 2}
+        store.set_status(6, "saved")
+        assert run(home, capsys, "worker") is None
+
+
 def test_new_match_notifies_even_when_an_old_match_disappears(home, capsys):
     now = datetime.now(timezone.utc)
     with Store(home / "hirejutsu.db") as store:

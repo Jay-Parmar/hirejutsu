@@ -229,7 +229,10 @@ def snapshot(app: App, now: datetime) -> Snapshot:
     tasks, due_steps = agent_tasks.task_groups(app, now)
     pending = {item["job_id"]: item["questions"] for item in questions(app, 0, rows)}
     drafts = writing.ready_for_review(app) if pending else {}
-    searches = {str(search.id): [count, through]
-                for search, count, through in saved_searches.summaries(app.store, now) if count}
+    searches = {}
+    for search in saved_searches.saved(app.store):
+        matches = app.store.matching_ids(**search.filters(), now=now)
+        if matches:
+            searches[str(search.id)] = matches
     return Snapshot(now.date().isoformat(), check.profile_stamp(), groups, rows, tasks, pending, due_steps,
                     drafts, searches)

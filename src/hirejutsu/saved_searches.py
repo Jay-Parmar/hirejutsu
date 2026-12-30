@@ -49,12 +49,15 @@ def create(store: Store, name: str, *, query: str, status: str, age: str, remote
         return result.lastrowid
 
 
+def saved(store: Store) -> Iterator[SavedSearch]:
+    rows = store.conn.execute("SELECT * FROM saved_searches ORDER BY name COLLATE NOCASE").fetchall()
+    return (SavedSearch(**row) for row in rows)
+
+
 def summaries(store: Store, now: datetime | None = None) -> Iterator[tuple[SavedSearch, int, int]]:
     """Keep each count paired with the highest matching ID the user saw."""
     now = now or datetime.now(timezone.utc)
-    rows = store.conn.execute("SELECT * FROM saved_searches ORDER BY name COLLATE NOCASE").fetchall()
-    for row in rows:
-        search = SavedSearch(**row)
+    for search in saved(store):
         count, through = store.match_summary(**search.filters(), now=now)
         yield search, count, through
 

@@ -653,6 +653,11 @@ class Store:
         count, latest = self.conn.execute("SELECT COUNT(*), COALESCE(MAX(id), 0)" + where, params).fetchone()
         return count, latest
 
+    def matching_ids(self, **filters) -> list[int]:
+        """Read saved search membership without loading the postings."""
+        where, params, _ = self._job_filter(**filters)
+        return [row[0] for row in self.conn.execute("SELECT id" + where + " ORDER BY id", params)]
+
     def search_jobs(self, query: str, status: str, **options) -> tuple[list[Job], int | None]:
         """Find jobs, optionally skipping the count for agent lookups."""
         jobs, total, _ = self.search_window(query, status, **options)
