@@ -14,6 +14,7 @@ from .destinations import target_for, target_url
 from .errors import HirejutsuError
 from .linkedin_details import with_details
 from .models import Job, Match
+from .salary import salary_bounds
 
 APPLIED = ("applied", "interview", "offer", "rejected")
 STATUSES = ("new", "saved", "applied", "interview", "offer", "rejected", "skipped")
@@ -443,6 +444,7 @@ class Store:
     @staticmethod
     def _job_values(job: Job) -> dict:
         values = {name: getattr(job, name) for name in JOB_FIELDS}
+        values["salary_min"], values["salary_max"] = salary_bounds(job.salary_min, job.salary_max)
         values["posted_at"] = _to_text(job.posted_at)
         values["remote"] = None if job.remote is None else int(job.remote)
         values["tags"] = json.dumps(job.tags)

@@ -31,6 +31,16 @@ PERIOD = re.compile(
 PERIODS_PER_YEAR = {"hour": 2080, "day": 260, "week": 52, "fortnight": 26, "month": 12, "year": 1}
 
 
+def salary_bounds(low: float | None, high: float | None) -> tuple[float | None, float | None]:
+    """Reject malformed ranges before SQLite can turn flags into pay amounts."""
+    for value in (low, high):
+        if value is not None and (type(value) not in (int, float) or not 0 <= value < 2**63):
+            return None, None
+    if low and high and low > high:
+        return None, None
+    return low or None, high or None
+
+
 def parse_salary(text: str) -> dict:
     """Salary fields for a Job, or an empty dict when the text has no amount."""
     if lakhs := LAKH_PAY.search(text):

@@ -11,7 +11,7 @@ from datetime import datetime
 from .eligibility import max_notice_days, missing_language, work_places
 from .models import Job, Match, Profile
 from .resume import spellings, term_pattern
-from .salary import periods_per_year
+from .salary import periods_per_year, salary_bounds
 
 RANKING_DEFAULTS = {
     "top": 10,
@@ -384,11 +384,8 @@ def _listed_at(job: Job) -> datetime | None:
 
 def _yearly_salary(job: Job, currency: str) -> float | None:
     """The highest annual pay, or None if we cannot compare it to the requested minimum."""
-    low, high = job.salary_min, job.salary_max
-    # A boolean from a feed is a flag, even though Python treats it as an integer.
-    if type(high) not in (int, float) or not 0 < high < math.inf:
-        return None
-    if low is not None and (type(low) not in (int, float) or not 0 <= low <= high):
+    _, high = salary_bounds(job.salary_min, job.salary_max)
+    if high is None:
         return None
     currency = (currency or "").strip().upper()
     if currency and (job.salary_currency or "").strip().upper() != currency:
