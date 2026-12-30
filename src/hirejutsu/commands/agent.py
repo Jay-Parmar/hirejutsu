@@ -66,9 +66,10 @@ def dispatch(app, args) -> int:
     if args.operation == "fill":
         # Report the handoff immediately, while the browser is still open.
         return fill_job(app, args, brief=True)
-    level = logging.root.manager.disable
+    # Board loggers still need to record failed searches.
+    handlers = logging.root.handlers
     try:
-        logging.disable(logging.CRITICAL)
+        logging.root.handlers = [logging.NullHandler()]
         with open(os.devnull, "w") as sink, redirect_stdout(sink), redirect_stderr(sink):
             result = invoke(args.action, app, args)
             if args.operation in ("run", "prepare") and "error" not in result:
@@ -76,7 +77,7 @@ def dispatch(app, args) -> int:
                 if args.since and unchanged(result):
                     result = {}
     finally:
-        logging.disable(level)
+        logging.root.handlers = handlers
     if args.operation == "writing" and args.silent and result == {"jobs": []}:
         return 0
     if args.operation != "worker" or (result and not args.silent):

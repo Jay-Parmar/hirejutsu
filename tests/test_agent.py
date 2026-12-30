@@ -3,12 +3,16 @@
 import json
 import logging
 from datetime import date, datetime, timezone
+from unittest.mock import Mock
+
+import pytest
 
 from hirejutsu import applications, doctor, lever_application
 from hirejutsu.cli import main
 from hirejutsu.models import Job, Match
 from hirejutsu.store import Store
 from test_applications_command import home
+from test_jobspy_health import Frame, REFUSAL, source
 
 
 def run(home, capsys, *args, code=0):
@@ -193,6 +197,26 @@ def test_health_only_names_checks_and_restores_logging(home, capsys, monkeypatch
     monkeypatch.setattr(doctor, "run_checks", checks)
     assert run(home, capsys, "doctor", code=1) == {"fail": ["sources"], "warn": ["resume"]}
     assert logging.root.manager.disable == before
+
+
+@pytest.mark.parametrize("command", ["worker", "run"])
+def test_quiet_fetch_keeps_board_diagnostics(home, capsys, monkeypatch, command):
+    def refused(**kwargs):
+        logging.warning("private")
+        logging.getLogger("jobspy.indeed").error(REFUSAL)
+        return Frame()
+
+    scrape = Mock(side_effect=refused)
+    monkeypatch.setattr("hirejutsu.sources.boards._scrape", scrape)
+    monkeypatch.setattr("hirejutsu.commands.fetch.load_sources", lambda *args: [source(home)])
+    before = logging.root.handlers
+    result = run(home, capsys, command, "--fetch", code=1)
+    assert "secret" not in str(result)
+    assert logging.root.handlers is before
+    assert scrape.call_count == 1
+    with Store(home / "hirejutsu.db") as store:
+        assert store.last_fetches()[0]["outcome"] == "failed"
+        assert store.failed_sources() == ["indeed"]
 
 
 def test_invalid_config_never_prints_the_yaml(home, capsys):
