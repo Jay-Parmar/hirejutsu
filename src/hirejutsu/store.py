@@ -223,6 +223,9 @@ MIGRATIONS = [
         DELETE FROM status_undo WHERE job_id = NEW.job_id;
     END;
     """,
+    """
+    ALTER TABLE application_plans ADD COLUMN document_stamps TEXT;
+    """,
 ]
 
 
@@ -1036,7 +1039,12 @@ class Store:
         return any(posting_for(row["url"]) == target or
                    (row["plan"] and posting_for(json.loads(row["plan"]).get("url", "")) == target) for row in rows)
 
-    def prepare_application(self, job_id: int, plan: dict, *, snapshot: dict | None = None) -> dict:
+    def document_stamps(self, job_id: int) -> dict:
+        row = self.conn.execute("SELECT document_stamps FROM application_plans WHERE job_id = ?", (job_id,)).fetchone()
+        return json.loads(row[0]) if row and row[0] else {}
+
+    def prepare_application(self, job_id: int, plan: dict, *, snapshot: dict | None = None,
+                            document_stamps: dict | None = None) -> dict:
         """Save the plan. Preserve the last result when preparing the same plan again."""
         encoded = json.dumps(plan, sort_keys=True)
         with self.conn:
@@ -1049,7 +1057,7 @@ class Store:
                 """
                 INSERT INTO application_plans (job_id, plan, result)
                 SELECT id, ?, ? FROM jobs WHERE id = ?
-                ON CONFLICT (job_id) DO UPDATE SET plan = excluded.plan, result = excluded.result
+                ON CONFLICT (job_id) DO UPDATE SET plan = excluded.plan, result = excluded.result, document_stamps = NULL
                 WHERE application_plans.running = 0 AND application_plans.plan <> excluded.plan
                 """,
                 (encoded, json.dumps({"status": "prepared"}), job_id),
@@ -1059,6 +1067,11 @@ class Store:
                 raise HirejutsuError(f"No job with id {job_id}")
             if record["running"] and json.dumps(record["plan"], sort_keys=True) != encoded:
                 raise HirejutsuError(f"Application {job_id} is still running")
+            if document_stamps is not None:
+                self.conn.execute(
+                    "UPDATE application_plans SET document_stamps = ?1 WHERE job_id = ?2 AND document_stamps IS NOT ?1",
+                    (json.dumps(document_stamps, sort_keys=True), job_id),
+                )
             if snapshot is not None:
                 self.conn.execute(
                     """

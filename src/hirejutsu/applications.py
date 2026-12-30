@@ -38,9 +38,10 @@ class ApplicationBlocked(Exception):
 def prepare(app: App, job_id: int) -> dict:
     """Save a deterministic plan for the current posting, applicant, and files."""
     job = eligible_job(app, job_id)
-    plan, _ = make_plan(app, job)
+    stamps = {}
+    plan, _ = make_plan(app, job, stamps)
     try:
-        return app.store.prepare_application(job_id, plan, snapshot=posting_snapshot(job))
+        return app.store.prepare_application(job_id, plan, snapshot=posting_snapshot(job), document_stamps=stamps)
     except DuplicateApplication as exc:
         raise ApplicationBlocked("duplicate_application") from exc
 
@@ -77,7 +78,7 @@ def job_target(app: App, job: Job) -> tuple[str, str] | None:
         return None
 
 
-def make_plan(app: App, job: Job) -> tuple[dict, Applicant]:
+def make_plan(app: App, job: Job, stamps: dict | None = None) -> tuple[dict, Applicant]:
     destination = job_target(app, job)
     if destination is None:
         raise ApplicationBlocked("unsupported_portal")
@@ -110,8 +111,8 @@ def make_plan(app: App, job: Job) -> tuple[dict, Applicant]:
         "url": url,
         "posting_revision": revision([job.company, job.title, job.location, job.description]),
         "applicant_revision": applicant_revision,
-        "resume": attachment(resume),
-        "cover_letter": attachment(letter) if letter else None,
+        "resume": attachment(resume, stamps),
+        "cover_letter": attachment(letter, stamps) if letter else None,
     }
     return plan, details
 
@@ -120,9 +121,20 @@ def revision(data) -> str:
     return hashlib.sha256(json.dumps(data, sort_keys=True).encode("utf-8")).hexdigest()
 
 
-def attachment(path: Path) -> dict:
+def file_stamp(info: os.stat_result) -> list[int]:
+    return [info.st_size, info.st_mtime_ns, info.st_ino]
+
+
+def attachment(path: Path, stamps: dict | None = None) -> dict:
     path = path.resolve()
-    return {"path": str(path), "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+    with path.open("rb") as source:
+        before = file_stamp(os.fstat(source.fileno()))
+        checksum = hashlib.sha256(source.read()).hexdigest()
+        if before != file_stamp(os.fstat(source.fileno())):
+            raise ApplicationBlocked("plan_changed")
+    if stamps is not None:
+        stamps[str(path)] = before
+    return {"path": str(path), "sha256": checksum}
 
 
 def stage_file(folder: Path, file: dict) -> Path:
