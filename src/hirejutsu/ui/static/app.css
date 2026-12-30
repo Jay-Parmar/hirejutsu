@@ -799,9 +799,16 @@ dialog .buttons {
 
 dialog.log-application label,
 dialog.log-application input,
+dialog.log-application select,
 dialog.log-application textarea {
   min-width: 0;
   width: 100%;
+}
+
+dialog.log-application .submission {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(165px, 100%), 1fr));
+  gap: 12px;
 }
 
 dialog.log-application .buttons {

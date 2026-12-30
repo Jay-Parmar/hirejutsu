@@ -30,6 +30,7 @@ def add_application(request: Request) -> dict:
     job, recorded = record_applied(
         request.app.store, title=request.text("title"), company=request.text("company"),
         url=request.text("url"), note=request.text("note"),
+        applied_on=request.text("date"), channel=request.text("channel"),
     )
     return {"id": job.id, "recorded": recorded}
 

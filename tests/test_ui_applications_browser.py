@@ -2,7 +2,7 @@
 
 import json
 import re
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from threading import Event
 
 from hirejutsu import applications, lever_application
@@ -245,6 +245,7 @@ def test_log_an_application_from_inbox_or_jobs_without_submitting_a_form(page, h
     expect(dialog).to_have_count(0)
     assert client.get("/api/jobs?status=applied")["jobs"] == []
 
+    applied = date.today() - timedelta(days=8)
     for screen in ("Applications", "Jobs"):
         if screen == "Jobs":
             page.get_by_role("link", name="Jobs", exact=True).click()
@@ -253,6 +254,8 @@ def test_log_an_application_from_inbox_or_jobs_without_submitting_a_form(page, h
         dialog.get_by_label("Company").fill("Example")
         dialog.get_by_label("Job title").fill("Systems engineer")
         if screen == "Applications":
+            dialog.get_by_label("Applied on").fill(applied.isoformat())
+            dialog.get_by_label("How you applied").select_option("email")
             dialog.get_by_label("Public job URL").fill("https://careers.example.org/" + "x" * 2048)
             dialog.get_by_role("button", name="Save as applied").click()
             expect(dialog.get_by_role("alert")).to_contain_text("2048")
@@ -264,4 +267,5 @@ def test_log_an_application_from_inbox_or_jobs_without_submitting_a_form(page, h
         [job] = client.get("/api/jobs?status=applied")["jobs"]
         assert job["note"] == "Applications"
         with Store(home / "hirejutsu.db") as store:
-            assert len(store.receipts(job["id"])) == 1
+            [receipt] = store.receipts(job["id"])
+            assert receipt["channel"] == "email" and receipt["at"].astimezone().date() == applied

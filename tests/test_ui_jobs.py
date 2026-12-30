@@ -155,6 +155,7 @@ def test_log_a_job_application_once_and_preserve_its_original_note(client):
 
 
 @pytest.mark.parametrize("change", [{"title": None}, {"company": ""}, {"note": ["text"]},
+                                    {"channel": "invalid"}, {"date": "9999-12-31"}, {"date": 1},
                                     {"url": "file:///private"}, {"url": "https://example.org/?token=secret"}])
 def test_log_refuses_incomplete_or_private_links_without_changing_history(client, change):
     body = {"title": "Engineer", "company": "Example", "url": "https://example.org/jobs/42"}

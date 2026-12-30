@@ -8,16 +8,27 @@ export function recordButton(root) {
 
 function open(root) {
   const title = "Log an application";
+  const now = new Date();
+  const today = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
   const error = h("p", { role: "alert", class: "wrong" });
   const save = h("button", { type: "submit", class: "primary" }, "Save as applied");
   const cancel = button("Cancel", () => dialog.close());
   const form = h("form", { autocomplete: "off" },
     h("h2", {}, title),
-    h("p", {}, "Already submitted on a job site? This saves a local record for today. Nothing is sent to the employer."),
+    h("p", {}, "Save a submission for your records and follow-ups. Nothing is sent to the employer."),
     h("label", {}, "Company", h("input", { name: "company", required: true, autofocus: true })),
     h("label", {}, "Job title", h("input", { name: "title", required: true })),
     h("label", {}, "Public job URL", h("input", { type: "url", name: "url", required: true,
       placeholder: "Paste the full posting link" })),
+    h("div", { class: "submission" },
+      h("label", {}, "Applied on", h("input", { name: "date", type: "date", value: today, max: today, required: true })),
+      h("label", {}, "How you applied", h("select", { name: "channel" },
+        h("option", { value: "" }, "Unknown"),
+        h("option", { value: "career" }, "Career page"),
+        h("option", { value: "board" }, "Job board"),
+        h("option", { value: "referral" }, "Referral"),
+        h("option", { value: "email" }, "Email"),
+        h("option", { value: "other" }, "Other")))),
     h("label", {}, "Note (optional)", h("textarea", { name: "note", rows: 2 })),
     error, h("div", { class: "buttons" }, cancel, save));
   const dialog = h("dialog", { class: "log-application", "aria-label": title }, form);
