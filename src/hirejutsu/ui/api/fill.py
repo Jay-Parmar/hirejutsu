@@ -38,12 +38,12 @@ def fill_job(request: Request) -> dict:
     if "workday_revision" in request.body:
         if not found or found[0] != "workday" or request.text("workday_revision") != workday_revision(job):
             raise ApiError("This Workday job changed. Reopen the posting before filling it.")
+    if applications.job_target(request.app, job):
+        return fill_prepared(request)
     if found is None:
         if job.source == "workday":
             raise ApiError("Check the public link to this Workday job.")
         raise ApiError(f"{link} is not a job on Greenhouse, Lever, Ashby or Workday")
-    if applications.target_for(link):
-        return fill_prepared(request)
     if not assisted(link, found):
         raise ApiError(message("unsupported_portal"))
     return start_assisted(request, job, found[0], form_page(link, found[0]))

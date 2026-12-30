@@ -1,4 +1,4 @@
-"""fill command: your details in a Greenhouse, Lever, Ashby or Workday application form, in a browser window."""
+"""Fill a selected hosted application for review."""
 
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -8,6 +8,7 @@ from rich.markup import escape
 
 from .. import applications, browser
 from ..applicant import Applicant, applicant_path, load_applicant
+from ..destinations import manual_destination
 from ..errors import HirejutsuError
 from ..fill import (
     NAMES, OutdatedDocuments, assisted, fill_form, form_page, posting, saved_link, tailored_for, wait_for_form,
@@ -17,17 +18,16 @@ from ..forms import UPLOADS, WindowClosed, dump_fields
 from ..form_fixture import load_pin
 from ..models import Job
 from ..resume import load_profile, read_text, resume_path
-from ..workday import load_settings
 from .track import find_job, todays_picks
 from .workday import checked_link, fill_steps, resume_skills, saved_workday_job, show, wait_closed
 
 
 def register(sub) -> None:
     parser = sub.add_parser(
-        "fill", help="fill a Greenhouse, Lever, Ashby or Workday application in a browser window, you check and submit"
+        "fill", help="fill a supported application in a browser window, you check and submit"
     )
     parser.add_argument(
-        "job", metavar="JOB", help="the job's link on Greenhouse, Lever, Ashby or Workday, or the id of a saved job"
+        "job", metavar="JOB", help="a supported posting link or the id of a saved job"
     )
     parser.add_argument("-t", "--today", action="store_true", help="JOB is a number in today's picks (the # column)")
     parser.add_argument(
@@ -46,7 +46,7 @@ def fill(app, args) -> int:
         app.console.print(f"No details at {path} yet. Run 'hirejutsu applicant --edit' first.")
         return 1
     details = load_applicant(app.config)
-    settings = load_settings(app.config)
+    settings = applications.browser_settings(app)
     link, job = named(app, args)
     link = checked_link(link)
     found = posting(link)
@@ -57,13 +57,18 @@ def fill(app, args) -> int:
         job = job or saved
     else:
         job = job or saved_job(app, link, found)
-    target = applications.target_for(link)
+    target = applications.form_target(app, link)
     try:
         if job:
             applications.eligible_job(app, job.id)
-            target = target or applications.job_target(app, job)
+            saved = applications.job_target(app, job)
+            if target and target != saved:
+                raise applications.ApplicationBlocked("plan_changed")
+            target = saved
         if target:
             return fill_hosted(app, args, job, details, settings, target)
+        if manual_destination(link):
+            raise HirejutsuError("Complete this application manually. Check the board in config.yaml under playbooks.")
         if found is None:
             raise HirejutsuError(
                 f"{link} is not a job on Greenhouse, Lever, Ashby or Workday. "
@@ -122,9 +127,7 @@ def fill_hosted(app, args, job: Job | None, details: Applicant, settings: dict, 
                 raise applications.ApplicationBlocked("duplicate_application")
             if details != load_applicant(app.config):
                 raise applications.ApplicationBlocked("plan_changed")
-            missing_name = portal == "greenhouse" and not (details.first_name and details.last_name)
-            if not details.name or not details.email or missing_name:
-                raise applications.ApplicationBlocked("applicant_needs_name_and_email")
+            applications.check_identity(portal, details)
             resume, letter = choose_files(app, args, job, details)
             if not resume or resume.suffix.lower() not in UPLOADS:
                 raise applications.ApplicationBlocked("no_uploadable_resume")
@@ -152,7 +155,7 @@ def named(app, args) -> tuple[str, Job | None]:
 
 def saved_job(app, link: str, found: tuple[str, str] | None) -> Job | None:
     """Match the posting and actual form destination before using a saved job's documents."""
-    destination = applications.target_for(link)
+    destination = applications.form_target(app, link)
     if not destination and found and not assisted(link, found):
         return None
     expected = urlparse(link)
@@ -160,7 +163,7 @@ def saved_job(app, link: str, found: tuple[str, str] | None) -> Job | None:
     for job in app.store.find_jobs():
         if destination:
             # A tracking parameter must never hide an already reviewed hosted posting.
-            stored = applications.target_for(job.url)
+            stored = applications.form_target(app, job.url)
             if (not stored and job.source == destination[0] == "greenhouse"
                     and job.external_id == destination[1].rsplit("/", 1)[-1]):
                 stored = applications.job_target(app, job)

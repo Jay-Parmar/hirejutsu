@@ -21,7 +21,10 @@ from .models import Job
 from .tailor import FOLDER, binding_path, document_revision, file_digest
 from .workday import job_page
 
-NAMES = {"greenhouse": "Greenhouse", "lever": "Lever", "ashby": "Ashby", "workday": "Workday"}
+NAMES = {
+    "greenhouse": "Greenhouse", "lever": "Lever", "ashby": "Ashby", "workday": "Workday",
+    "smartrecruiters": "SmartRecruiters", "workable": "Workable", "recruitee": "Recruitee",
+}
 WORKDAY_HOSTS = (".myworkdayjobs.com", ".myworkdaysite.com")
 # Lever and Ashby show the form on a page of its own, after the job's link.
 FORM_PAGES = {"lever": "/apply", "ashby": "/application"}

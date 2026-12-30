@@ -11,7 +11,10 @@ import { fillWorkday, fillWorkdayLink, guidance } from "./workday.js";
 import { reviewAnswers } from "./writing.js";
 
 const PATH = "/api/applications";
-const PORTALS = { lever: "Lever", greenhouse: "Greenhouse", ashby: "Ashby", workday: "Workday" };
+const PORTALS = {
+  lever: "Lever", greenhouse: "Greenhouse", ashby: "Ashby", workday: "Workday",
+  smartrecruiters: "SmartRecruiters", workable: "Workable", recruitee: "Recruitee",
+};
 const FILTERS = [["all", "All"], ...STAGES];
 
 export async function show(root, { query }) {

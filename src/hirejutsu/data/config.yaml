@@ -11,6 +11,13 @@ resumes: []
 # Your details for forms and emails. Run "hirejutsu applicant --edit" to start them from your resume.
 applicant: applicant.yaml
 
+# Optional single-page forms. List only the exact boards you want to use.
+# These three portals stay manual by default. See docs/portal-playbooks.md.
+# playbooks:
+#   smartrecruiters: [Acme]
+#   workable: [acme]
+#   recruitee: [acme]
+
 # "hirejutsu tailor <id>" writes a resume and cover note for a job from your lines in resume.yaml.
 # Its settings, shown here with their defaults. Uncomment a line to change it.
 # tailor:

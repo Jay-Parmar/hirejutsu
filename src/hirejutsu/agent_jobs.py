@@ -130,7 +130,8 @@ def details(app: App, args) -> dict:
     else:
         data = summary(app, job)
         data["source"] = short(job.source, 32)
-        if not job.closed_at and job.status in ("new", "saved") and (manual := manual_destination(job.url)):
+        if ("portal" not in data and not job.closed_at and job.status in ("new", "saved")
+                and (manual := manual_destination(job.url))):
             data["manual"] = manual[0]
         if pay := salary(job):
             data["salary"] = short(pay, 64)

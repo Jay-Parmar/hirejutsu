@@ -24,7 +24,6 @@ from ...workday import hosted_job_link
 from ..routes import ApiError, NotFound, Request, route
 
 PAGE_SIZE = 50
-MANUAL_PORTALS = {"workable": "Workable", "smartrecruiters": "SmartRecruiters", "recruitee": "Recruitee"}
 
 
 @route("POST", "/api/jobs/record-applied")
@@ -177,7 +176,8 @@ def details(request: Request) -> dict:
     link, found = form_link(request.app, job)
     active = job.closed_at is None and job.status in ("new", "saved")
     can_assist = active and found is not None and assisted(link, found)
-    manual = manual_destination(job.url) if active else None
+    target = applications.job_target(request.app, job) if active else None
+    manual = manual_destination(job.url) if active and not target else None
     return {
         "id": job.id,
         "title": job.title,
@@ -185,9 +185,9 @@ def details(request: Request) -> dict:
         "url": web_link(job.url),
         "status": job.status,
         "closed": job.closed_at is not None,
-        "can_prepare": active and applications.target_for(link) is not None,
+        "can_prepare": target is not None,
         "can_assist": can_assist,
-        "manual_portal": MANUAL_PORTALS[manual[0]] if manual else "",
+        "manual_portal": NAMES[manual[0]] if manual else "",
         "prior_application": request.app.store.prior_application(job.url) if manual else None,
         "workday_revision": workday_revision(job) if can_assist and found[0] == "workday" else None,
         "since": local(job.status_at),
@@ -200,7 +200,7 @@ def details(request: Request) -> dict:
         "history": [{"at": local(at, "%Y-%m-%d %H:%M"), "status": status or "", "note": note}
                     for status, at, note in timeline(request.app.store.history(job.id))],
         "statuses": list(STATUSES),
-        "form": NAMES[found[0]] if found else "",
+        "form": NAMES[target[0]] if target else NAMES[found[0]] if found else "",
     }
 
 

@@ -32,7 +32,7 @@ def parse_cursor(value: str) -> int:
 
 
 def register(sub) -> None:
-    parser = sub.add_parser("applications", help="prepare and fill Lever, Greenhouse and Ashby forms with JSON results")
+    parser = sub.add_parser("applications", help="prepare and fill hosted application forms with JSON results")
     commands = parser.add_subparsers(dest="operation", required=True)
     prepare = commands.add_parser("prepare", help="prepare the documents for a saved job")
     selection = prepare.add_mutually_exclusive_group(required=True)

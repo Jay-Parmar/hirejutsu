@@ -10,10 +10,10 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Callable
 
-from . import ashby_application, greenhouse_application, lever_application, usage
+from . import ashby_application, board_application, greenhouse_application, lever_application, usage
 from .app import App
 from .applicant import Applicant, load_applicant
-from .destinations import target_for
+from .destinations import board_target, manual_destination, target_for
 from .errors import HirejutsuError
 from .fill import OutdatedDocuments, saved_link, tailored_for
 from .fit import REQUIRED_WORDS, fits, resume_texts
@@ -25,7 +25,10 @@ from .store import DuplicateApplication
 from .verified_application import Review
 from .workday import load_settings
 
-PORTALS = {"lever": lever_application, "greenhouse": greenhouse_application, "ashby": ashby_application}
+PORTALS = {
+    "lever": lever_application, "greenhouse": greenhouse_application, "ashby": ashby_application,
+    **dict.fromkeys(board_application.NAMES, board_application),
+}
 
 
 class ApplicationBlocked(Exception):
@@ -71,12 +74,33 @@ def eligible_job(app: App, job_id: int) -> Job:
     return job
 
 
+def form_target(app: App, link: str) -> tuple[str, str] | None:
+    return target_for(link) or board_target(link, app.config.get("playbooks"))
+
+
 def job_target(app: App, job: Job) -> tuple[str, str] | None:
-    """Only use a saved Greenhouse board when its link still identifies the same posting."""
+    """Match the saved posting before choosing its application page."""
     try:
-        return target_for(saved_link(app.config, job))
+        link = saved_link(app.config, job)
+        target = form_target(app, link)
+        if target and target[0] == job.source and job.source in ("smartrecruiters", "workable"):
+            # These feeds publish the posting ID in both the listing and the URL.
+            _, posting = manual_destination(link)
+            if posting.rstrip("/").rsplit("/", 1)[-1] != job.external_id:
+                return None
+        return target
     except (ValueError, HirejutsuError):
         return None
+
+
+def browser_settings(app: App) -> dict:
+    return {**load_settings(app.config), "playbooks": app.config.get("playbooks")}
+
+
+def check_identity(portal: str, details: Applicant) -> None:
+    split = portal in ("greenhouse", "smartrecruiters", "workable")
+    if not details.name or not details.email or (split and not (details.first_name and details.last_name)):
+        raise ApplicationBlocked("applicant_needs_name_and_email")
 
 
 def make_plan(app: App, job: Job, stamps: dict | None = None) -> tuple[dict, Applicant]:
@@ -85,9 +109,7 @@ def make_plan(app: App, job: Job, stamps: dict | None = None) -> tuple[dict, App
         raise ApplicationBlocked("unsupported_portal")
     portal, url = destination
     details = load_applicant(app.config)
-    missing_name_part = portal == "greenhouse" and not (details.first_name and details.last_name)
-    if not details.name or not details.email or missing_name_part:
-        raise ApplicationBlocked("applicant_needs_name_and_email")
+    check_identity(portal, details)
     try:
         applicant_revision = revision(asdict(details))
     except TypeError as exc:
@@ -199,7 +221,7 @@ def execute(app: App, job_id: int, handoff: Callable[[dict], None], *, dump_fold
                     current, details = make_plan(app, eligible_job(app, job_id))
                     if plan != current:
                         raise ApplicationBlocked("plan_changed")
-                    settings = load_settings(app.config)
+                    settings = browser_settings(app)
                     load_pin(settings, app.home, job_id)
                     if dump_folder:
                         settings["dump_folder"] = dump_folder
