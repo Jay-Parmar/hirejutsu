@@ -226,6 +226,9 @@ MIGRATIONS = [
     """
     ALTER TABLE application_plans ADD COLUMN document_stamps TEXT;
     """,
+    """
+    ALTER TABLE writing_drafts ADD COLUMN answer_revision TEXT;
+    """,
 ]
 
 
@@ -949,7 +952,8 @@ class Store:
         rows = self.conn.execute(
             f"""
             SELECT j.*, a.job_id, a.plan, a.result, a.running, a.session, a.document_stamps,
-                   (SELECT json_group_object(revision, approved) FROM writing_drafts WHERE job_id = j.id) AS drafts
+                   (SELECT json_group_object(revision, json_array(approved, answer_revision))
+                    FROM writing_drafts WHERE job_id = j.id) AS drafts
             FROM application_plans a JOIN jobs j ON j.id = a.job_id
             WHERE a.job_id > ? {selection} AND j.closed_at IS NULL AND j.status IN ('new', 'saved')
               AND json_extract(a.result, '$.status') = 'needs_input'

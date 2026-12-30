@@ -109,8 +109,10 @@ def _reviews(app, numbers: set[int] | None, after: int, *, pending_only: bool):
             if pending_only and key in drafted:
                 continue
             token = revision([session, key])[:24]
+            approved, answer_revision = drafted.get(key, (None, None))
             fields.append({"id": item["id"], "label": item["label"], "rev": token, "key": key,
-                           "limit": min(4000, item.get("max_length", 4000)), "approved": bool(drafted.get(key))})
+                           "limit": min(4000, item.get("max_length", 4000)),
+                           "approved": approved, "answer_revision": answer_revision})
         if fields:
             yield {"job": job.id, "context": context, "running": record["running"], "fields": fields}
 
@@ -122,6 +124,7 @@ def review(app, number: int, *, internal: bool = False) -> dict:
     rows = app.store.conn.execute("SELECT * FROM writing_drafts WHERE job_id = ?", (number,))
     saved = {row["revision"]: row for row in rows}
     for field in data["fields"]:
+        del field["answer_revision"]
         if row := saved.get(field["key"]):
             field.update(text=row["body"], evidence=json.loads(row["evidence"]), approved=bool(row["approved"]))
         else:
@@ -177,7 +180,7 @@ def submit(app, args) -> dict:
     return {"drafted": len(batch)}
 
 
-def save(app, batch: list[dict], *, approve: bool = False) -> None:
+def save(app, batch: list[dict], *, approve: bool = False) -> list[tuple[int, str]]:
     """Reject the whole batch if any field or supporting facts changed."""
     numbers = set()
     for draft in batch:
@@ -188,6 +191,7 @@ def save(app, batch: list[dict], *, approve: bool = False) -> None:
             raise AgentError("invalid_draft")
         numbers.add(job)
     conn = app.store.conn
+    saved = []
     with conn:
         conn.execute("BEGIN IMMEDIATE")
         forms = {data["job"]: data for data in _reviews(app, numbers, 0, pending_only=False)}
@@ -196,7 +200,7 @@ def save(app, batch: list[dict], *, approve: bool = False) -> None:
             job = draft["job"]
             current = forms.get(job, {})
             field = next((f for f in current.get("fields", []) if f["rev"] == draft.get("rev")), None)
-            if not field or field.get("approved") or field["rev"] in seen:
+            if not field or field["approved"] or (job, field["rev"]) in seen:
                 raise AgentError("stale_question")
             if approve and not current["running"]:
                 raise AgentError("browser_closed")
@@ -210,11 +214,31 @@ def save(app, batch: list[dict], *, approve: bool = False) -> None:
             count = len(current["context"]["bullets"])
             if not isinstance(evidence, list) or any(type(i) is not int or not 1 <= i <= count for i in evidence):
                 raise AgentError("invalid_evidence")
-            seen.add(field["rev"])
-            conn.execute("""
-                INSERT OR REPLACE INTO writing_drafts (job_id, field, revision, body, evidence, approved)
-                VALUES (?, ?, ?, ?, ?, ?)
-            """, (job, field["id"], field["key"], text, json.dumps(sorted(set(evidence))), int(approve)))
+            seen.add((job, field["rev"]))
+            sources = json.dumps(sorted(set(evidence)))
+            answer_revision = revision([text, sources])
+            if not approve and field["approved"] is not None:
+                retry = answer_revision == field["answer_revision"]
+                if field["answer_revision"] is None:
+                    # Drafts saved before answer revisions have no digest.
+                    retry = conn.execute("""
+                        SELECT 1 FROM writing_drafts WHERE job_id = ? AND revision = ? AND body = ? AND evidence = ?
+                    """, (job, field["key"], text, sources)).fetchone()
+                if not retry:
+                    raise AgentError("draft_conflict")
+                continue
+            written = conn.execute("""
+                INSERT INTO writing_drafts (job_id, field, revision, body, evidence, approved, answer_revision)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT (job_id, field) DO UPDATE SET
+                    revision = excluded.revision, body = excluded.body, answer_revision = excluded.answer_revision,
+                    evidence = excluded.evidence, approved = excluded.approved
+                WHERE writing_drafts.approved = 0
+            """, (job, field["id"], field["key"], text, sources, int(approve), answer_revision))
+            if not written.rowcount:
+                raise AgentError("stale_question")
+            saved.append((job, field["key"]))
+    return saved
 
 
 def apply_one(app, number: int, page) -> dict | None:

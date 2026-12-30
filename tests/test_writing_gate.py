@@ -96,6 +96,34 @@ def test_draft_batch_checks_all_forms_in_one_read_and_rejects_a_duplicate(tmp_pa
             reads = [sql for sql in queries if sql.lstrip().startswith("SELECT")]
             assert len(reads) == 1 and "body" not in reads[0]
         assert store.conn.execute("SELECT COUNT(*) FROM writing_drafts WHERE approved = 0").fetchone()[0] == 25
+        queries.clear()
+        store.conn.set_trace_callback(queries.append)
+        assert writing.save(app, batch) == []
+        store.conn.set_trace_callback(None)
+        assert len([sql for sql in queries if sql.lstrip().startswith("SELECT")]) == 1
+        assert all("body" not in sql for sql in queries)
+
+
+@pytest.mark.parametrize("legacy", [True, False])
+def test_retry_preserves_draft_and_conflicts_rollback_other_fields(tmp_path, legacy):
+    seed(tmp_path, [2])
+    (tmp_path / "resume.yaml").write_text(
+        "work:\n  - title: Developer\n    company: Acme\n    bullets: [Built Python APIs.]\n")
+    app = App(tmp_path)
+    with app.store as store:
+        first, other = writing.review(app, 1, internal=True)["fields"]
+        draft = {"job": 1, "rev": first["rev"], "text": "First answer", "evidence": [1]}
+        assert writing.save(app, [draft]) == [(1, first["key"])]
+        if legacy:
+            with store.conn:
+                store.conn.execute("UPDATE writing_drafts SET answer_revision = NULL")
+        assert writing.save(app, [{**draft, "text": " First answer ", "evidence": [1, 1]}]) == []
+        for edit in ({"text": "Another writer"}, {"evidence": []}):
+            with pytest.raises(AgentError, match="draft_conflict"):
+                writing.save(app, [{**draft, "rev": other["rev"]}, {**draft, **edit}])
+        saved, unsaved = writing.review(app, 1)["fields"]
+        assert saved["text"] == draft["text"] and saved["evidence"] == [1]
+        assert "text" not in unsaved
 
 
 def test_only_new_writing_after_saving_a_draft(tmp_path, capsys, monkeypatch):
