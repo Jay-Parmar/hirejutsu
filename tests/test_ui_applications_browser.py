@@ -24,6 +24,47 @@ def open_inbox(page, home):
     return page.locator(".applications .card")
 
 
+def test_today_links_to_a_single_pick_and_the_changed_queue(page, home, client):
+    client.post("/api/applications/1/prepare")
+    with Store(home / "hirejutsu.db") as store:
+        job = store.get_job(1)
+        job.title = "Senior Backend Engineer"
+        store.upsert_jobs([job], datetime.now(timezone.utc))
+        store.record_picks(date.today(), [Match(store.get_job(number), 0.8) for number in (1, 2, 3)])
+    page.reload()
+    stages = page.get_by_role("navigation", name="Application queue")
+    expect(stages.locator("a.changed strong")).to_have_text("1")
+    expect(stages.locator("a.review")).to_have_count(0)
+    expect(page.locator(".pick-title .stage")).to_have_text(["Plan changed", "To prepare", "Manual"])
+    page.locator(".pick-title .stage").nth(1).click()
+    expect(page.get_by_role("searchbox", name="Search applications")).to_have_value("#2")
+    expect(page.locator(".applications h2")).to_have_text("Frontend Engineer")
+    page.go_back()
+    stages.get_by_role("link", name="Changed").click()
+    expect(page.locator(".inbox-tools button[aria-pressed=true]")).to_contain_text("Changed")
+    expect(page.locator(".applications h2")).to_have_text("Senior Backend Engineer")
+    expect(page.get_by_role("button", name="Prepare again")).to_be_enabled()
+
+
+def test_today_can_resume_application_review_without_new_picks(page, home, client):
+    client.post("/api/applications/1/prepare")
+    with Store(home / "hirejutsu.db") as store:
+        assert store.claim_application(1, store.application(1)["plan"])
+        store.finish_application(1, {"status": "ready_for_review", "reason": "form_filled"})
+        store.release_application(1)
+    page.set_viewport_size({"width": 320, "height": 720})
+    page.reload()
+    expect(page.locator(".queue-heading")).to_contain_text("1 from earlier")
+    expect(page.locator(".resume-applications a")).to_have_attribute("href", "#/applications?q=%231")
+    expect(page.locator(".resume-applications .stage")).to_have_text("Ready for review")
+    assert page.locator("main").evaluate("main => main.scrollWidth <= main.clientWidth")
+    page.locator(".queue-stages a.review").click()
+    expect(page.locator(".applications h2")).to_have_text("Backend Engineer")
+    expect(page.get_by_role("button", name="Mark applied")).to_be_enabled()
+    with Store(home / "hirejutsu.db") as store:
+        assert not store.receipts(1)
+
+
 def test_workday_asks_after_review_and_only_records_the_confirmed_job(page, home, monkeypatch):
     url = "https://acme.wd5.myworkdayjobs.com/External/job/Pune/Engineer_R1"
     with Store(home / "hirejutsu.db") as store:
