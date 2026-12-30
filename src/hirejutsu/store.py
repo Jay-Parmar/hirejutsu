@@ -695,17 +695,23 @@ class Store:
         return dict(self.conn.execute("SELECT status, COUNT(*) FROM jobs GROUP BY status").fetchall())
 
     def application_sources(self) -> dict[int, tuple]:
-        """Alert time, pick date and score for each tracked application."""
+        """Attribution and the latest receipt for each tracked application."""
         rows = self.conn.execute(
             """
-            SELECT jobs.id, alerts.at, picks.day, picks.score FROM jobs
+            SELECT jobs.id, alerts.at, picks.day, picks.score, r.channel,
+                   CASE WHEN r.confirmed THEN r.attachments END AS files
+            FROM jobs
             LEFT JOIN alerts ON alerts.job_id = jobs.id
             LEFT JOIN picks ON picks.job_id = jobs.id
+            LEFT JOIN application_receipts r ON r.event_id = (
+                SELECT id FROM events WHERE job_id = jobs.id AND status = 'applied' ORDER BY id DESC LIMIT 1
+            )
             WHERE jobs.status IN ('applied', 'interview', 'offer', 'rejected')
             ORDER BY picks.day
             """
         )
-        return {row["id"]: (_to_datetime(row["at"]), row["day"], row["score"]) for row in rows}
+        return {row["id"]: (_to_datetime(row["at"]), row["day"], row["score"], row["channel"],
+                            json.loads(row["files"]).get("resume") if row["files"] else None) for row in rows}
 
     def applications(self) -> list[tuple[str, datetime, bool]]:
         """Company, application date and interview or offer for each current attempt."""

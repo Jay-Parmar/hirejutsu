@@ -28,6 +28,13 @@ FEW = 5
 CHANNEL_MIN = 10
 CAREER_PAGE = "career page"
 JOB_BOARD = "job board"
+UNKNOWN_TIMING = "posting date unknown"
+CHANNEL_LABELS = {
+    "manual": "channel unknown",
+    "referral": "by referral",
+    "email": "by email",
+    "other": "another channel",
+}
 # How soon after a job was posted you applied: the most days of each band, and its name.
 TIMING = [
     (1, "within a day of posting"),
@@ -59,12 +66,17 @@ class Application:
     alerted: bool = False
     # The job's score when it was picked. None when it never was.
     score: float | None = None
+    submitted_via: str | None = None
+    resume: dict | None = None
+    submission_known: bool = True
 
     @property
-    def days_after_posting(self) -> int:
-        """Days from when the job was posted, or first seen if that was earlier, to when you applied."""
-        posted = min(when for when in (self.job.posted_at, self.job.first_seen) if when)
-        return max(0, days_between(posted, self.applied))
+    def days_after_posting(self) -> int | None:
+        """Keep missing or contradictory publication dates out of timing comparisons."""
+        if not self.submission_known or not self.job.posted_at or days_between(self.job.posted_at, self.applied) < 0:
+            return None
+        posted = min(self.job.posted_at, self.job.first_seen or self.job.posted_at)
+        return days_between(posted, self.applied)
 
     @property
     def days_to_answer(self) -> int | None:
@@ -89,7 +101,7 @@ def load_applications(store: Store) -> list[Application]:
         attempt = current_attempt(history)
         if not any(status in APPLIED for status, _, _ in attempt):
             continue
-        alert, picked, score = sources.get(job.id, (None, None, None))
+        alert, picked, score, via, resume = sources[job.id]
         if len(attempt) < len(history):
             reset = attempt[0][1]
             if alert and alert <= reset:
@@ -97,7 +109,15 @@ def load_applications(store: Store) -> list[Application]:
             # A pick has no time of day, so a same-day reset makes its attribution uncertain.
             if picked and picked <= reset.astimezone().date().isoformat():
                 score = None
-        applications.append(application(job, attempt, alert is not None, score))
+        current = application(job, attempt, alert is not None, score)
+        if current.submission_known:
+            current.submitted_via = via
+            current.resume = resume
+        if alert and alert > current.applied:
+            current.alerted = False
+        if picked and picked > current.applied.astimezone().date().isoformat():
+            current.score = None
+        applications.append(current)
     return applications
 
 
@@ -113,12 +133,15 @@ def application(job: Job, history: list, alerted: bool = False, score: float | N
         emailed=any(note.startswith(EMAILED) for note in notes),
         alerted=alerted,
         score=score,
+        submission_known=any(status == "applied" for status, _, _ in history),
     )
 
 
 def channel(source: str) -> str:
-    """Career page for jobs from the company career page sources, job board for the rest."""
-    return CAREER_PAGE if source in ATSES else JOB_BOARD
+    """Use the reported channel when available, falling back to the posting source."""
+    if source in CHANNEL_LABELS:
+        return source
+    return CAREER_PAGE if source == "career" or source in ATSES else JOB_BOARD
 
 
 @dataclass
@@ -143,10 +166,13 @@ class Group:
 
 
 def channels(applications: list[Application]) -> dict[str, Group]:
-    """The applications made on career pages and on job boards, by channel."""
+    """Group applications by the channel used for this attempt."""
     groups = {name: Group(f"on a {name}", []) for name in (CAREER_PAGE, JOB_BOARD)}
     for application in applications:
-        groups[channel(application.job.source)].applications.append(application)
+        key = channel(application.submitted_via or application.job.source)
+        if key not in groups:
+            groups[key] = Group(CHANNEL_LABELS[key], [])
+        groups[key].applications.append(application)
     return groups
 
 
@@ -165,6 +191,10 @@ def by_timing(applications: list[Application]) -> list[Group]:
     groups = {name: Group(name, []) for _, name in TIMING}
     for application in applications:
         days = application.days_after_posting
+        if days is None:
+            label = UNKNOWN_TIMING if application.submission_known else "submission date unknown"
+            groups.setdefault(label, Group(label, [])).applications.append(application)
+            continue
         name = next(name for most, name in TIMING if most is None or days <= most)
         groups[name].applications.append(application)
     return list(groups.values())

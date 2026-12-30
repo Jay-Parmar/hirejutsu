@@ -149,7 +149,7 @@ def test_what_works_shows_the_response_rate_and_what_gets_answers(applied, page)
     assert [texts(row, "td") for row in answers.locator("tbody tr").all()] == [
         ["on a career page", "6", "3", "50%"],
         ["on a job board", "4", "1", "too few to tell"],
-        ["within a day of posting", "10", "4", "40%"],
+        ["posting date unknown", "10", "4", "40%"],
     ]
     expect(answers.locator("tbody")).to_have_count(2)
     # A group too small to tell has no bar.

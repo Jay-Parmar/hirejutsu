@@ -67,7 +67,7 @@ def test_stats_counts_referral_asks_recruiter_emails_and_alerts(tmp_path, capsys
 def test_stats_shows_the_answer_rate_by_how_soon_you_applied(tmp_path, capsys):
     with Store(tmp_path / "hirejutsu.db") as store:
         for number in range(5):
-            apply(store, f"soon{number}", answer="interview" if number < 4 else None)
+            apply(store, f"soon{number}", answer="interview" if number < 4 else None, posted_at=days_ago(10))
         for number in range(5):
             apply(store, f"late{number}", answer="rejected" if number < 1 else None, posted_at=days_ago(20))
     out = stats(tmp_path, capsys)

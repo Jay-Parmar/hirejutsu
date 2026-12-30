@@ -194,11 +194,27 @@ def test_applications_group_by_how_soon_after_posting_you_applied():
         applied_to("future", posted_at=days_ago(9)),
     ]
     assert counts(by_timing(applications)) == {
-        "within a day of posting": (3, 1),
+        "within a day of posting": (1, 1),
+        "posting date unknown": (2, 0),
         "2 to 3 days after posting": (2, 0),
         "4 to 7 days after posting": (1, 1),
         "8 or more days after posting": (1, 0),
     }
+
+
+def test_manual_channels_do_not_inflate_job_board_or_same_day_results(store):
+    store.upsert_jobs([job("a", "manual"), job("b", "lever"), job("c", "manual")], days_ago(1))
+    store.set_status(1, "applied", at=days_ago(10))
+    store.set_status(2, "applied", at=days_ago(10), channel="referral")
+    store.set_status(3, "applied", at=days_ago(10), channel="career")
+    store.record_picks(days_ago(1).date(), [Match(store.get_job(2), 0.91)])
+    store.record_alerts([2], days_ago(1))
+    apps = load_applications(store)
+    assert not any(app.alerted or app.score for app in apps)
+    groups = counts(by_channel(apps))
+    assert groups["channel unknown"] == groups["by referral"] == groups["on a career page"] == (1, 0)
+    assert groups["on a job board"] == (0, 0)
+    assert counts(by_timing(apps))["posting date unknown"] == (3, 0)
 
 
 def test_applications_group_by_the_score_the_job_was_picked_with():

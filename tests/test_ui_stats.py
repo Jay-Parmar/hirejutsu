@@ -104,7 +104,7 @@ def test_stats_shows_what_gets_answers_with_a_rate_for_groups_big_enough(client,
         {"label": "on a job board", "jobs": 4, "answers": 1, "rate": "too few to tell", "share": None},
         {"label": "with a referral ask", "jobs": 4, "answers": 1, "rate": "too few to tell", "share": None},
     ]
-    assert timing == [{"label": "within a day of posting", "jobs": 10, "answers": 4, "rate": "40%", "share": 0.4}]
+    assert timing == [{"label": "posting date unknown", "jobs": 10, "answers": 4, "rate": "40%", "share": 0.4}]
 
 
 def test_stats_shows_what_gets_answers_by_the_score_of_the_pick(client, store):
