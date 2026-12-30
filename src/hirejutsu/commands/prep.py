@@ -55,7 +55,7 @@ def build_pack(app, job: Job) -> prep.Pack:
     """The pack for a job, from your resume and bullets, the job's history and the people you know."""
     config = app.config
     profile = load_profile(config)
-    resumes = resume_texts(config, profile)
+    resumes = resume_texts(config, profile, strict=False)
     history = app.store.history(job.id)
     applied = prep.applied_on(history)
     best, files, basis = match_resume(app, job, applied, profile, resumes)

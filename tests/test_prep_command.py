@@ -130,6 +130,12 @@ def test_without_a_bank_the_evidence_comes_from_your_resume(home):
     assert "- Python (required)\n  - From your resume: Built payment APIs in Python on AWS\n" in saved(home)
 
 
+def test_prep_uses_the_main_resume_when_an_alternate_is_missing(home):
+    (home / "config.yaml").write_text("resume: resume.txt\nresumes: [missing.pdf]\n")
+    assert prep(home, "1") == 0
+    assert "Built payment APIs in Python on AWS" in saved(home)
+
+
 def test_the_checklist_names_the_resume_tailored_for_the_company(home):
     (home / "tailored").mkdir()
     (home / "tailored" / f"Asha_Rao_Resume_Acme_{day(11)}.docx").write_bytes(b"")
