@@ -186,11 +186,70 @@ def test_my_information_is_filled_from_the_details():
 
 def test_fields_that_have_a_value_are_kept():
     fields = my_information()
-    fields[3] = replace(fields[3], value="Priya")
+    fields[3] = replace(fields[3], value="ASHA")
     page = FakePage(fields)
     fill_step(page, "My Information", DETAILS)
-    assert page.value(4) == "Priya"
+    assert page.value(4) == "ASHA"
     assert "Given Name(s)" not in [label for label, _ in page.filled]
+
+
+@pytest.mark.parametrize("field", [
+    Field(20, ("email",), "Email", value="other@example.org"),
+    Field(20, (), "Email Address", value="other@example.org"),
+    Field(20, ("legalName--firstName",), "Given Name(s)", value="Priya"),
+    Field(20, ("legalNameSection_lastName",), "Family Name", value="Singh"),
+    Field(20, ("phone-number",), "Phone", value="9876543211"),
+])
+def test_a_conflicting_account_stops_before_any_field_is_filled(field):
+    page = FakePage([*my_information(), field])
+    with pytest.raises(HirejutsuError, match="Workday account") as error:
+        fill_step(page, "My Information", DETAILS)
+    assert page.filled == [] and field.value not in str(error.value)
+
+
+def test_matching_contact_details_allow_formatting_differences():
+    page = FakePage([
+        Field(1, ("email",), "Email", value=" ASHA@example.com "),
+        Field(2, ("phoneNumber",), "Phone Number", value="+91 98765-43210"),
+        Field(3, FIRST_NAME, "Given Name(s)"),
+    ])
+    fill_step(page, "My Information", DETAILS)
+    assert page.filled == [("Given Name(s)", "Asha")]
+
+
+@pytest.mark.parametrize("step", ["Autofill with Resume", "My Experience"])
+def test_account_mismatch_blocks_uploads_and_adding_entries(tmp_path, step):
+    fields = [resume_box(), Field(2, ("email",), "Email", value="other@example.org")]
+    page = FakePage(fields, entries={"Work Experience": work_entry()})
+    with pytest.raises(HirejutsuError, match="Workday account"):
+        fill_step(page, step, DETAILS, resume=tmp_path / "resume.pdf")
+    assert page.filled == [] and page.fields() == fields
+
+
+def test_account_is_checked_again_just_before_an_upload(tmp_path):
+    class ChangedAccount(FakePage):
+        def fields(self):
+            fields = super().fields()
+            self.items[2] = replace(self.items[2], value="other@example.org")
+            return fields
+
+    page = ChangedAccount([resume_box(), Field(2, ("email",), "Email", value=DETAILS.email)])
+    with pytest.raises(HirejutsuError, match="Workday account"):
+        fill_step(page, "Autofill with Resume", DETAILS, resume=tmp_path / "resume.pdf")
+    assert page.filled == []
+
+
+def test_a_different_account_after_refresh_stops_the_next_write():
+    class ChangedAccount(FakePage):
+        def fill(self, field, value):
+            result = super().fill(field, value)
+            self.items[3] = Field(3, ("email",), "Email", value="other@example.org")
+            return result
+
+    page = ChangedAccount([Field(1, FIRST_NAME, "First Name"), Field(2, (), "Last Name")])
+    with pytest.raises(HirejutsuError, match="Workday account"):
+        fill_step(page, "My Information", DETAILS)
+    assert page.filled == [("First Name", "Asha")]
 
 
 @pytest.mark.parametrize("ids", [("addressLine2",), ("addressSection_addressLine2",), ()])

@@ -182,8 +182,59 @@ def step_name(text: str) -> str:
     return STEP_NUMBER.sub("", text).strip()
 
 
+def require_applicant(fields: list[Field], details: Applicant) -> None:
+    """Stop on a conflicting account without logging contact details."""
+    for item in fields:
+        if item.entry or not item.value.strip() or item.kind not in ("text", "other"):
+            continue
+        ids = set(item.ids)
+        if ids & {"email", "emailAddress"} or re.fullmatch(r"e-?mail( address)?", item.label, re.I):
+            expected = details.email
+        elif ids & {"legalName--firstName", "legalNameSection_firstName"} or re.fullmatch(
+                r"(first|given) name(\(s\))?", item.label, re.I):
+            expected = details.first_name
+        elif ids & {"legalName--lastName", "legalNameSection_lastName"} or re.fullmatch(
+                r"(last|family) name(\(s\))?", item.label, re.I):
+            expected = details.last_name
+        elif ids & {"phoneNumber", "phone-number"} or item.label.casefold() == "phone number":
+            phone = re.sub(r"\D", "", details.phone)
+            code = re.sub(r"\D", "", details.phone_code)
+            if phone and re.sub(r"\D", "", item.value) in (phone, code + phone):
+                continue
+            expected = details.phone
+        else:
+            continue
+        if item.value.casefold().split() != expected.casefold().split():
+            raise HirejutsuError("The Workday account does not match your details. Check the account before filling.")
+
+
+class CheckedStep:
+    """Recheck a changing form before adding a row or writing to a control."""
+
+    def __init__(self, page, details: Applicant):
+        self.page = page
+        self.details = details
+
+    @property
+    def url(self) -> str:
+        return self.page.url
+
+    def fields(self) -> list[Field]:
+        fields = self.page.fields()
+        require_applicant(fields, self.details)
+        return fields
+
+    def fill(self, field: Field, value: str) -> bool:
+        return field in self.fields() and self.page.fill(field, value)
+
+    def add(self, section: str) -> bool:
+        self.fields()
+        return self.page.add(section)
+
+
 def fill_step(page, step: str, details: Applicant, skills: list[str] = (), resume: Path | None = None) -> Report:
     """Fill the empty fields hirejutsu knows on one step of the application."""
+    page = CheckedStep(page, details)
     report = Report(step)
     if step == "Autofill with Resume":
         fill_resume(page, resume, report)
