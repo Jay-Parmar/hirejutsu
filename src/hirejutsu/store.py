@@ -4,7 +4,7 @@ import json
 import re
 import sqlite3
 from contextlib import contextmanager
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from itertools import groupby
 from pathlib import Path, PureWindowsPath
 from typing import Iterable
@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 
 from .destinations import target_for, target_url
 from .errors import HirejutsuError
+from .linkedin_details import with_details
 from .models import Job, Match
 
 APPLIED = ("applied", "interview", "offer", "rejected")
@@ -349,14 +350,27 @@ class Store:
         with self._write():
             if self._posting_conflicts(jobs):
                 raise HirejutsuError("Cannot save conflicting posting IDs.")
-            return self._save_jobs(jobs, seen_at)
+            return self._save_jobs(self._refresh_summaries(jobs, seen_at), seen_at)
 
     def save_fetched(self, jobs: list[Job], seen_at: datetime) -> tuple[list[Job], int, set[str]]:
         """Keep the last copy of each job unless its ID points to two different postings."""
         with self._write():
             skipped = self._posting_conflicts(jobs)
-            unique = {job.key: job for job in jobs if job.key not in skipped}
+            unique = {job.key: job for job in self._refresh_summaries(jobs, seen_at) if job.key not in skipped}
             return list(unique.values()), self._save_jobs(unique.values(), seen_at), skipped
+
+    def _refresh_summaries(self, jobs: list[Job], seen_at: datetime) -> Iterable[Job]:
+        """An earlier search in this batch may have fetched the full posting."""
+        recent = {}
+        if any(job.source == "linkedin" and not job.description.strip() for job in jobs):
+            recent = self.recent_details("linkedin", seen_at - timedelta(hours=24))
+        batch = {}
+        for job in jobs:
+            if job.source == "linkedin":
+                previous = batch.get(job.key) or recent.get(job.key, (None, None))[0]
+                job = with_details(job, previous)
+                batch[job.key] = job
+            yield job
 
     def _save_jobs(self, jobs: Iterable[Job], seen_at: datetime) -> int:
         seen = _to_text(seen_at)
