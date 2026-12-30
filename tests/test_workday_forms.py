@@ -87,7 +87,7 @@ def test_workday_identity_keeps_tenant_site_and_full_requisition():
     assert job_identity(POSTING) == job_identity(RECRUITING.replace("en-US/recruiting/acme", "recruiting/acme/en-US"))
     for before, after in (("acme", "other"), ("wd5", "wd1"), ("External", "University"), ("JR123-1", "JR123")):
         assert job_identity(POSTING) != job_identity(RECRUITING.replace(before, after))
-    assert employer_board(RECRUITING) == "wd5.myworkdaysite.com/recruiting/acme"
+    assert employer_board(RECRUITING) == employer_board(POSTING) == "acme.wd5.myworkdayjobs.com/external"
     assert employer_board(RECRUITING) != employer_board(RECRUITING.replace("acme", "other"))
 
 

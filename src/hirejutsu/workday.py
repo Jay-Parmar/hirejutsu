@@ -67,7 +67,7 @@ def load_settings(config: Config) -> dict:
     return settings
 
 
-def _hosted_job(value: str) -> tuple[str, str]:
+def _hosted_job(value: str, *, allow_board: bool = False) -> tuple[str, str]:
     """The safe URL to open and the same job's identity across hosted Workday URL variants."""
     if not isinstance(value, str) or re.search(r"[\s\x00-\x1f\x7f\\]", value):
         return "", ""
@@ -85,7 +85,7 @@ def _hosted_job(value: str) -> tuple[str, str]:
     if parts and LOCALE.fullmatch(parts[0]):
         parts = parts[1:]
     if SITE_HOST.fullmatch(host):
-        if len(parts) < 5 or parts[0] != "recruiting" or not re.fullmatch(r"[a-z0-9-]+", parts[1]):
+        if len(parts) < 3 or parts[0] != "recruiting" or not re.fullmatch(r"[a-z0-9-]+", parts[1]):
             return "", ""
         board = f"{parts[1]}.{host.split('.')[0]}.myworkdayjobs.com"
         parts = parts[2:]
@@ -93,6 +93,8 @@ def _hosted_job(value: str) -> tuple[str, str]:
             parts = parts[1:]
     elif not JOBS_HOST.fullmatch(host):
         return "", ""
+    if allow_board and len(parts) == 1:
+        return "", f"{board}/{parts[0]}"
     if len(parts) < 3 or parts[1] != "job":
         return "", ""
     site, posting = parts[0], parts[2:]
@@ -118,6 +120,11 @@ def hosted_job_link(value: str) -> str:
 def job_identity(link: str) -> str:
     """The tenant, career site and posting of a supported job link, else empty."""
     return _hosted_job(link)[1]
+
+
+def career_site(link: str) -> str:
+    """The tenant and career site of a Workday board or posting."""
+    return _hosted_job(link, allow_board=True)[1].partition("/job/")[0]
 
 
 def require_job(link: str, expected: str) -> None:
