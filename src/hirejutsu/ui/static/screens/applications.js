@@ -3,6 +3,7 @@ import { get, post } from "../api.js";
 import { icon } from "../icons.js";
 import { recordSubmission } from "../mark.js";
 import { button, copy, empty, fill, h, head, keys, monogram, outside, toast } from "../parts.js";
+import { STAGES, STATES } from "../stages.js";
 import { follow, start } from "../tasks.js";
 import { recordButton } from "./record.js";
 import { progress } from "./run.js";
@@ -11,26 +12,7 @@ import { reviewAnswers } from "./writing.js";
 
 const PATH = "/api/applications";
 const PORTALS = { lever: "Lever", greenhouse: "Greenhouse", ashby: "Ashby", workday: "Workday" };
-const STATES = {
-  unsupported: "Unsupported",
-  assisted: "Assisted fill",
-  unprepared: "Not prepared",
-  prepared: "Prepared",
-  filling: "Filling",
-  needs_input: "Needs input",
-  needs_user: "Needs your attention",
-  blocked: "Blocked",
-  ready_for_review: "Ready for review",
-};
-
-const FILTERS = [
-  ["all", "All"],
-  ["prepare", "To prepare"],
-  ["fill", "To fill"],
-  ["attention", "Needs attention"],
-  ["review", "To review"],
-  ["manual", "Manual"],
-];
+const FILTERS = [["all", "All"], ...STAGES];
 
 export async function show(root, { query }) {
   const search = h("input", { type: "search", "aria-label": "Search applications", maxlength: 256,
