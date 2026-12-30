@@ -460,7 +460,7 @@ What it fills:
 - Voluntary Disclosures and Self Identify: only what you filled in under `gender`, `ethnicity`,
   `veteran_status` and `disability`.
 
-### Manual portals
+### Boards that default to manual
 
 For recognized SmartRecruiters, Workable and Recruitee links, open the job in Hirejutsu.
 Use **Tailor resume** if needed, then open the employer's page and complete the form yourself.
@@ -469,6 +469,9 @@ then save. A link change requires a fresh review.
 
 `hj agent job ID` returns a `manual` portal name on these open jobs. Recognized aliases share
 history across sources. Unknown query parameters stay part of the posting identity.
+
+For a board you trust, you can [enable an optional form playbook](docs/portal-playbooks.md).
+Only matching single-page forms can be filled. Review and submit each application yourself.
 
 ### The files it uploads
 
