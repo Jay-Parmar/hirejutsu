@@ -18,6 +18,7 @@ from .fit import OTHER, PART_WEIGHTS, REQUIRED, Fit
 from .followups import NO_REPLY
 from .models import Job
 from .outreach import EMAILED
+from .practice import Practice
 from .referrals import ASKED, Referrer, same_company, who
 from .report import web_link
 from .resume import spellings
@@ -98,6 +99,7 @@ class Pack:
     careers: str
     questions: list[str]
     checklist: list[str]
+    practice: Practice | None = None
 
 
 def evidence(job: Job, asked: list[tuple[str, str]], fit: Fit, bank: Bank) -> list[Evidence]:
@@ -287,7 +289,13 @@ def markdown(pack: Pack, day: date) -> str:
     job = pack.job
     lines = [f"# Interview prep: {job.title} at {job.company}", "",
              f"Made on {day.isoformat()} from what hirejutsu knows about the job and you.", ""]
-    lines += _job_lines(pack) + _evidence_lines(pack) + _gap_lines(pack)
+    lines += _job_lines(pack)
+    if pack.practice:
+        lines += ["## Interview practice", ""]
+        for session in pack.practice.sessions:
+            lines += [f"### {session.heading}", "", *(f"- {question}" for question in session.questions), ""]
+        lines += ["### Check your examples", "", *(f"- {text}" for text in pack.practice.reminders()), ""]
+    lines += _evidence_lines(pack) + _gap_lines(pack)
     lines += ["## Topics to revise", "", *(f"- {line}" for line in _topic_list(pack)), ""]
     lines += _company_lines(pack)
     lines += ["## Questions to ask them", ""]
@@ -403,7 +411,7 @@ def html_page(pack: Pack, day: date) -> str:
     heading = escape(f"Interview prep: {pack.job.title} at {pack.job.company}")
     checks = "".join(f'<li><label><input type="checkbox"> {reason_html(item)}</label></li>' for item in pack.checklist)
     parts = [
-        _job_html(pack), _evidence_html(pack), _gaps_html(pack),
+        _job_html(pack), _practice_html(pack.practice), _evidence_html(pack), _gaps_html(pack),
         "<h2>Topics to revise</h2>\n" + _list_html(_topic_list(pack)),
         _company_html(pack),
         "<h2>Questions to ask them</h2>\n" + _list_html(pack.questions, "ol"),
@@ -416,6 +424,16 @@ def html_page(pack: Pack, day: date) -> str:
         intro=f"Made on {day:%A}, {day.day} {day:%B %Y} from what hirejutsu knows about the job and you.",
         parts="\n".join(part for part in parts if part),
     )
+
+
+def _practice_html(practice: Practice | None) -> str:
+    if not practice:
+        return ""
+    parts = ["<h2>Interview practice</h2>"]
+    for session in practice.sessions:
+        parts.extend([f"<h3>{escape(session.heading)}</h3>", _list_html(session.questions, "ol")])
+    parts.extend(["<h3>Check your examples</h3>", _list_html(practice.reminders())])
+    return "\n".join(parts)
 
 
 def _post_html(pack: Pack) -> str:
