@@ -141,11 +141,8 @@ def field_cursor(value: str) -> tuple[int, str, int]:
         raise ArgumentTypeError("expected a question cursor") from None
 
 
-def open_fields(app, number: int | None, after):
-    start = max(number or 1, after[0] if after else 1)
-    for item in agent_state.questions(app, start - 1):
-        if number and number != item["job_id"]:
-            break
+def open_fields(forms, after):
+    for item in forms:
         fields = item["questions"]
         if after:
             fields = sorted(fields, key=lambda field: field["id"])
@@ -164,7 +161,18 @@ def questions(app, args) -> dict:
     start = (args.page - 1) * PREVIEW
     if args.id and args.after and args.after[0] not in (0, args.id):
         raise AgentError("cursor_job_mismatch")
-    entries = list(islice(open_fields(app, args.id, args.after), start, start + PREVIEW + 1))
+    if args.id:
+        form = app.store.open_form(args.id)
+        if not form:
+            return {"questions": []}
+        job, record = form
+        if agent_state.PlanCheck(app).changes(job, record["plan"]):
+            return {"questions": []}
+        forms = [{"job_id": args.id, "questions": record["result"].get("questions", [])}]
+    else:
+        after = max(0, args.after[0] - 1) if args.after else 0
+        forms = agent_state.questions(app, after)
+    entries = list(islice(open_fields(forms, args.after), start, start + PREVIEW + 1))
     grouped = {}
     for (number, _, _), field in entries[:PREVIEW]:
         key = (field["label"], field["kind"], tuple(field.get("options", ())),
@@ -184,7 +192,7 @@ def questions(app, args) -> dict:
         else:
             result["next"] = args.page + 1
     if args.context and entries and args.page == 1 and (not args.after or not args.after[0]):
-        result["context"] = agent_jobs.answer_context(app, args.id)
+        result["context"] = agent_jobs.examples_for(job, agent_jobs.answer_bank(app))
     return result
 
 

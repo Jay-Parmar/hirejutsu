@@ -46,6 +46,17 @@ def test_options_are_only_shared_on_request_and_separate_different_questions(hom
     assert {item["category"] for item in detailed["questions"]} == {"decision"}
 
 
+def test_single_job_questions_skip_unrelated_plans(home, capsys, monkeypatch):
+    with Store(home / "hirejutsu.db") as store:
+        for number in (1, 2):
+            record(store, number, [{"id": "q", "kind": "text", "label": "Why this role?", "value": "private"}])
+    monkeypatch.setattr(Store, "application_index", lambda *args: pytest.fail("Scanned unrelated plans"))
+    monkeypatch.setattr(Store, "application_questions", lambda *args: pytest.fail("Scanned unrelated questions"))
+    row, = run(home, capsys, "questions", "1", "--context")["questions"]
+    assert row == {"label": "Why this role?", "kind": "text", "category": "writing", "fields": [[1, "q"]]}
+    assert run(home, capsys, "questions", "3") == {"questions": []}
+
+
 def test_inbox_only_returns_actionable_ids_and_tracks_browser_ownership(home, capsys):
     with Store(home / "hirejutsu.db") as store:
         store.record_picks(date.today(), [Match(store.get_job(i), 0.9) for i in (1, 2, 3)])
