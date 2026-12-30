@@ -69,6 +69,7 @@ def test_run_now_fetches_picks_and_writes_the_reports_in_the_background(client, 
     assert [pick["number"] for pick in picks] == [1, 2, 3]
     assert sorted(pick["title"] for pick in picks) == ["Python Engineer 0", "Python Engineer 1", "Python Engineer 2"]
     assert picks[0]["source"] == "demo" and picks[0]["status"] == "new"
+    assert all(pick["stage"] is None for pick in picks)
     assert (home / "reports" / f"{date.today().isoformat()}.md").exists()
 
 

@@ -37,7 +37,7 @@ def today(request: Request) -> dict:
     }
 
 
-def pick(number: int, match: Match, day: date, stage: str | None) -> dict:
+def pick(number: int, match: Match, day: date, stage: str | None = None) -> dict:
     """One pick as the Today screen shows it."""
     job = match.job
     return {
