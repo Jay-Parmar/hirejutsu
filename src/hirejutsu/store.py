@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
 from itertools import groupby
 from pathlib import Path, PureWindowsPath
-from typing import Iterable
+from typing import Iterable, NamedTuple
 from urllib.parse import urlsplit
 
 from .destinations import manual_destination, posting_for, source_posting, target_for, target_url
@@ -276,6 +276,17 @@ MIGRATIONS = [
         seen INTEGER NOT NULL
     );
     """,
+    """
+    CREATE TABLE followup_actions (
+        event_id INTEGER PRIMARY KEY REFERENCES events (id) ON DELETE CASCADE,
+        origin_id INTEGER NOT NULL REFERENCES events (id) ON DELETE CASCADE,
+        recipient INTEGER NOT NULL CHECK (recipient >= 0),
+        action TEXT NOT NULL CHECK (action IN ('done', 'reply', 'snooze')),
+        until TEXT,
+        CHECK ((action = 'snooze') = (until IS NOT NULL))
+    );
+    CREATE INDEX followup_origin ON followup_actions (origin_id);
+    """,
 ]
 
 
@@ -328,6 +339,19 @@ class DuplicateApplication(HirejutsuError):
     """Another saved record owns this application."""
 
 
+class FollowupEvent(NamedTuple):
+    """A history entry with its stable ID and any recipient action."""
+
+    status: str | None
+    at: datetime
+    note: str
+    id: int
+    origin_id: int | None = None
+    recipient: int | None = None
+    action: str | None = None
+    until: date | None = None
+
+
 def _same_role(saved: Job, posting: Job) -> bool:
     return (saved.title.casefold().split() == posting.title.casefold().split()
             and saved.company.casefold().split() == posting.company.casefold().split())
@@ -336,7 +360,7 @@ def _same_role(saved: Job, posting: Job) -> bool:
 def current_attempt(history: list) -> list:
     """Keep the current application and the notes leading up to it."""
     start, applied = 0, False
-    for index, (status, _, _) in enumerate(history):
+    for index, (status, *_) in enumerate(history):
         if status == "skipped" or (applied and status in ("new", "saved")):
             start, applied = index, False
         elif status in APPLIED:
@@ -864,14 +888,42 @@ class Store:
             for number, row in enumerate(rows, 1)
         ]
 
-    def add_note(self, job_id: int, note: str, at: datetime | None = None) -> None:
+    def add_note(self, job_id: int, note: str, at: datetime | None = None) -> int:
         """Note something about a job without changing its status."""
         at = _to_text(at or datetime.now(timezone.utc))
-        with self.conn:
+        with self._write():
             cursor = self.conn.execute("UPDATE jobs SET note = ? WHERE id = ?", (note, job_id))
             if not cursor.rowcount:
                 raise HirejutsuError(f"No job with id {job_id}")
-            self.conn.execute("INSERT INTO events (job_id, at, note) VALUES (?, ?, ?)", (job_id, at, note))
+            return self.conn.execute(
+                "INSERT INTO events (job_id, at, note) VALUES (?, ?, ?)", (job_id, at, note)
+            ).lastrowid
+
+    def followup_events(self, job_id: int | None = None) -> dict[int, list[FollowupEvent]]:
+        """Read follow-up history for one job or for the daily list."""
+        sql = """
+            SELECT e.job_id, e.status, e.at, e.note, e.id, a.origin_id, a.recipient, a.action, a.until
+            FROM events e LEFT JOIN followup_actions a ON a.event_id = e.id
+        """
+        if job_id is not None:
+            sql += " WHERE e.job_id = ?"
+        found = {}
+        for row in self.conn.execute(sql + " ORDER BY e.id", () if job_id is None else (job_id,)):
+            found.setdefault(row["job_id"], []).append(FollowupEvent(
+                row["status"], _to_datetime(row["at"]), row["note"], row["id"], row["origin_id"],
+                row["recipient"], row["action"], date.fromisoformat(row["until"]) if row["until"] else None,
+            ))
+        return found
+
+    def add_followup_note(self, job_id: int, note: str, at: datetime, origin_id: int, recipient: int,
+                          action: str, until: date | None) -> None:
+        """Save the visible note and its target together."""
+        with self._write():
+            event_id = self.add_note(job_id, note, at)
+            self.conn.execute(
+                "INSERT INTO followup_actions (event_id, origin_id, recipient, action, until) VALUES (?, ?, ?, ?, ?)",
+                (event_id, origin_id, recipient, action, until.isoformat() if until else None),
+            )
 
     def history(self, job_id: int) -> list[tuple[str | None, datetime, str]]:
         """Changes in entry order. A backfilled application can predate the save that led to it."""
