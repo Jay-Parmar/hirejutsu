@@ -125,6 +125,24 @@ def test_profile_change_blocks_an_approved_answer_before_browser_access(app):
     assert writing.apply_one(app, 1, None) is None
 
 
+def test_stale_approval_and_review_are_rejected_before_opening_a_browser(app):
+    item = draft(app)
+    (app.home / "applicant.yaml").write_text("first_name: Asha\nemail: changed@example.org\n")
+    assert writing.review(app, 1) == {}
+    with pytest.raises(AgentError, match="stale_question"):
+        writing.save(app, [item], approve=True)
+    assert not app.store.conn.execute("SELECT * FROM writing_drafts").fetchall()
+
+
+def test_duplicate_and_invalid_fields_require_browser_review(app):
+    result = app.store.application(1)["result"]
+    question = result["questions"][0]
+    result["questions"] = [question, question]
+    assert writing.question_types(result) == ["browser", "browser"]
+    result.update(reason="invalid_fields", questions=[question])
+    assert writing.question_types(result) == ["browser"]
+
+
 def test_approval_cannot_be_replaced_while_the_form_is_settling(app):
     item = draft(app)
     writing.save(app, [item], approve=True)

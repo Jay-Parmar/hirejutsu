@@ -34,7 +34,7 @@ def register(sub) -> None:
     fill.add_argument("job_id", type=job_id, metavar="ID")
 
     queue = commands.add_parser("queue", help="page through job IDs in a stage")
-    queue.add_argument("stage", choices=("unprepared", "manual", *STAGES))
+    queue.add_argument("stage", choices=("unprepared", "manual", "assisted", *STAGES))
     pagination(queue, parse_cursor)
     queue.set_defaults(action=list_stage)
 
@@ -141,9 +141,9 @@ def field_cursor(value: str) -> tuple[int, str, int]:
         raise ArgumentTypeError("expected a question cursor") from None
 
 
-def open_fields(store, number: int | None, after):
+def open_fields(app, number: int | None, after):
     start = max(number or 1, after[0] if after else 1)
-    for item in store.application_questions(start - 1):
+    for item in agent_state.questions(app, start - 1):
         if number and number != item["job_id"]:
             break
         fields = item["questions"]
@@ -164,7 +164,7 @@ def questions(app, args) -> dict:
     start = (args.page - 1) * PREVIEW
     if args.id and args.after and args.after[0] not in (0, args.id):
         raise AgentError("cursor_job_mismatch")
-    entries = list(islice(open_fields(app.store, args.id, args.after), start, start + PREVIEW + 1))
+    entries = list(islice(open_fields(app, args.id, args.after), start, start + PREVIEW + 1))
     grouped = {}
     for (number, _, _), field in entries[:PREVIEW]:
         key = (field["label"], field["kind"], tuple(field.get("options", ())),

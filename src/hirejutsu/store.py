@@ -834,8 +834,8 @@ class Store:
         row = self.conn.execute("SELECT * FROM application_plans WHERE job_id = ?", (job_id,)).fetchone()
         return self._row_to_application(row) if row else None
 
-    def application_index(self, day: date) -> Iterable[sqlite3.Row]:
-        """Today's open picks and earlier active plans, without documents or questions."""
+    def application_index(self, day: date | None, after: int = 0) -> Iterable[sqlite3.Row]:
+        """Active plans and optionally one day's picks, without documents or questions."""
         return self.conn.execute(
             """
             WITH queued AS (
@@ -843,14 +843,20 @@ class Store:
                 UNION SELECT job_id FROM application_plans
             )
             SELECT j.id, j.source, j.external_id, j.title, j.company, j.location, j.remote, j.url,
-                   json_extract(a.plan, '$.portal') AS portal, json_extract(a.result, '$.status') AS stage
+                   a.running, json_extract(a.plan, '$.portal') AS portal,
+                   json_extract(a.plan, '$.url') AS destination,
+                   json_extract(a.plan, '$.posting_revision') AS posting_revision,
+                   CASE WHEN json_extract(a.plan, '$.posting_revision') IS NOT NULL
+                        THEN j.description END AS description,
+                   json_extract(a.plan, '$.applicant_revision') AS applicant_revision,
+                   json_extract(a.result, '$.status') AS stage, json_extract(a.result, '$.reason') AS reason
             FROM queued q JOIN jobs j ON j.id = q.job_id
             LEFT JOIN picks p ON p.job_id = j.id AND p.day = :day
             LEFT JOIN application_plans a ON a.job_id = j.id
-            WHERE a.running = 1 OR (j.closed_at IS NULL AND j.status IN ('new', 'saved'))
+            WHERE j.id > :after AND (a.running = 1 OR (j.closed_at IS NULL AND j.status IN ('new', 'saved')))
             ORDER BY p.rank IS NULL, p.rank, j.id
             """,
-            {"day": day.isoformat()},
+            {"day": day.isoformat() if day else None, "after": after},
         )
 
     def application_cards(self, day: date, ids: list[int]) -> list[tuple[Job, dict | None, float | None]]:

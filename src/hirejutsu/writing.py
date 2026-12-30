@@ -5,7 +5,7 @@ import re
 import sys
 from collections import Counter
 
-from . import agent_jobs
+from . import agent_jobs, agent_state
 from .agent_common import AgentError, job_id
 from .app import App
 from .applications import ApplicationBlocked, eligible_job, make_plan, revision
@@ -66,13 +66,27 @@ def category(item: dict) -> str:
     return "decision"
 
 
+def question_types(result: dict) -> list[str]:
+    """Only unique, unanswered required controls can receive a draft."""
+    questions = result.get("questions", [])
+    ids = Counter(q.get("id") for q in questions)
+    missing = result.get("status") == "needs_input" and result.get("reason") == "required_fields"
+    kinds = []
+    for field in questions:
+        kind = category(field)
+        if kind == "writing" and (not missing or ids[field["id"]] != 1):
+            kind = "browser"
+        kinds.append(kind)
+    return kinds
+
+
 def _reviews(app, number: int | None, after: int, *, pending_only: bool):
     bank = None
+    check = agent_state.PlanCheck(app)
     for job, record, session, drafted in app.store.writing_records(after, number):
         questions = record["result"].get("questions", [])
-        ids = Counter(q.get("id") for q in questions)
-        items = [q for q in questions if ids[q.get("id")] == 1 and writing_field(q)]
-        if not items:
+        items = [q for q, kind in zip(questions, question_types(record["result"])) if kind == "writing"]
+        if not items or check.changes(job, record["plan"]):
             continue
         if bank is None:
             bank = agent_jobs.answer_bank(app)

@@ -1,16 +1,13 @@
 """Prepare and review applications from the desktop."""
 
 import re
-from dataclasses import asdict
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
-from ... import applications, writing
+from ... import agent_state, applications, writing
 from ...app import App
-from ...applicant import load_applicant
 from ...errors import HirejutsuError
 from ...models import Job
-from ...workday import hosted_job_link
 from ..routes import ApiError, Request, route
 from ..tasks import Task
 from .jobs import find, workday_revision
@@ -21,6 +18,7 @@ STAGES = {
     "fill": ("prepared", "filling", "assisted"),
     "attention": ("needs_input", "needs_user", "blocked"),
     "review": ("ready_for_review",),
+    "changed": ("changed",),
     "manual": ("unsupported",),
 }
 
@@ -70,13 +68,22 @@ def open_picks(app: App) -> list[Job]:
             if match.job.status in ("new", "saved") and match.job.closed_at is None]
 
 
-def initial_stage(job: Job, destination: tuple[str, str] | None) -> tuple[str, str]:
-    """Workday is ready for assisted filling without a hosted application plan."""
-    if destination:
-        return destination[0], "unprepared"
-    if hosted_job_link(job.url):
-        return "workday", "assisted"
-    return "", "unsupported"
+def queue_index(app: App, today: date, term: str = "") -> list[dict]:
+    """Group the same active applications on Today and in the inbox."""
+    term = term.strip().casefold()
+    by_id = re.fullmatch(r"#([0-9]+)", term)
+    items = []
+    for item in agent_state.queue_index(app, today):
+        if by_id and item["id"] != int(by_id[1]):
+            continue
+        if term and not by_id:
+            place = item["location"] or ("Remote" if item["remote"] else "")
+            text = " ".join((item["title"], item["company"], place, item["portal"])).casefold()
+            if not all(word in text for word in term.split()):
+                continue
+        item["group"] = next((name for name, stages in STAGES.items() if item["stage"] in stages), "attention")
+        items.append(item)
+    return items
 
 
 @route("GET", "/api/applications")
@@ -91,65 +98,38 @@ def inbox(request: Request) -> dict:
     term = request.query.get("q", "")
     if len(term) > 256:
         raise ApiError("Search for up to 256 characters")
-    term = term.strip().casefold()
-    by_id = re.fullmatch(r"#([0-9]+)", term)
     today = datetime.now().astimezone().date()
     counts = dict.fromkeys(["all", *STAGES], 0)
-    selected = []
-    for item in app.store.application_index(today):
-        if by_id and item["id"] != int(by_id[1]):
-            continue
-        portal, status = item["portal"], item["stage"]
-        if not status:
-            job = Job(item["source"], item["external_id"], item["title"], item["company"], item["url"])
-            portal, status = initial_stage(job, applications.job_target(app, job))
-        if term and not by_id:
-            place = item["location"] or ("Remote" if item["remote"] else "")
-            text = " ".join((item["title"], item["company"], place, portal or "")).casefold()
-            if not all(word in text for word in term.split()):
-                continue
-        group = next((name for name, statuses in STAGES.items() if status in statuses), "attention")
+    selected = {}
+    for item in queue_index(app, today, term):
         counts["all"] += 1
-        counts[group] += 1
-        if stage in ("all", group):
-            selected.append(item["id"])
+        counts[item["group"]] += 1
+        if stage in ("all", item["group"]):
+            selected[item["id"]] = item
 
     pages = max(1, (len(selected) + PAGE_SIZE - 1) // PAGE_SIZE)
     number = min(int(page), pages)
     start = (number - 1) * PAGE_SIZE
-    cards = app.store.application_cards(today, selected[start:start + PAGE_SIZE])
-    applicant = None
-    if any(record for _, record, _ in cards):
-        try:
-            applicant = applications.revision(asdict(load_applicant(app.config)))
-        except (HirejutsuError, OSError, TypeError):
-            pass
+    cards = app.store.application_cards(today, list(selected)[start:start + PAGE_SIZE])
     return {
-        "items": [row(app, job, record, score, applicant) for job, record, score in cards],
+        "items": [row(app, job, record, score, selected[job.id]) for job, record, score in cards],
         "counts": counts, "page": number, "pages": pages, "page_size": PAGE_SIZE,
     }
 
 
-def row(app: App, job: Job, record: dict | None, score: float | None, applicant: str | None) -> dict:
+def row(app: App, job: Job, record: dict | None, score: float | None, item: dict) -> dict:
     plan = record["plan"] if record else {}
     result = record["result"] if record else {}
     destination = applications.job_target(app, job)
-    portal, status = initial_stage(job, destination)
-    portal = plan.get("portal") or portal
-    status = result.get("status", status)
-    reason = result.get("reason")
+    portal, status = item["portal"], item["stage"]
+    reason = item["reason"]
     resume, cover = plan.get("resume"), plan.get("cover_letter")
-    changed = []
+    changed = item.get("changed", [])
     comparison = []
-    if plan:
-        if not destination or plan.get("url") != destination[1]:
-            changed.append("destination")
-        if plan.get("posting_revision") != applications.revision([job.company, job.title, job.location, job.description]):
-            changed.append("posting")
-            if record.get("snapshot"):
-                comparison = posting_changes(record["snapshot"], applications.posting_snapshot(job))
-        if not applicant or plan.get("applicant_revision") != applicant:
-            changed.append("applicant")
+    if changed:
+        result = {}
+        if "posting" in changed and record and record.get("snapshot"):
+            comparison = posting_changes(record["snapshot"], applications.posting_snapshot(job))
     return {
         "id": job.id, "title": job.title, "company": job.company, "portal": portal, "status": status,
         "location": job.location or ("Remote" if job.remote else ""), "score": score,
@@ -158,13 +138,13 @@ def row(app: App, job: Job, record: dict | None, score: float | None, applicant:
         "posting_changes": comparison,
         "plan_revision": applications.revision(plan) if plan else None,
         "workday_revision": workday_revision(job) if status == "assisted" else None,
-        "reason": message(reason) if reason else "", "running": record["running"] if record else False,
+        "reason": message(reason) if reason else "", "running": item["running"],
         "resume": Path(resume["path"]).name if resume else None,
         "cover_letter": Path(cover["path"]).name if cover else None,
         "questions": [{key: field[key] for key in ("id", "label", "kind", "options", "max_length", "truncated")
                        if key in field} for field in result.get("questions", [])],
         "filled": result.get("filled", 0),
-        "question_types": [writing.category(field) for field in result.get("questions", [])],
+        "question_types": writing.question_types(result),
         "answer_sources": [{key: source[key] for key in ("label", "confirmed_on") if key in source}
                            for source in result.get("answer_sources", [])],
     }

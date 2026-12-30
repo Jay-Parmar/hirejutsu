@@ -9,12 +9,12 @@ from itertools import islice
 from pathlib import Path
 from sqlite3 import Error as DatabaseError
 
-from .. import applications
+from .. import agent_state, applications
 from ..errors import HirejutsuError
 
 ATTENTION_LIMIT = 10
 MAX_JOB_ID = 2**63 - 1
-STAGES = ("prepared", "filling", "needs_input", "needs_user", "blocked", "ready_for_review")
+STAGES = ("prepared", "filling", "needs_input", "needs_user", "blocked", "ready_for_review", "changed")
 
 
 def parse_job_id(value: str, minimum: int = 1) -> int:
@@ -150,7 +150,7 @@ def queue_page(rows) -> tuple[list[dict], int | None]:
 def show_status(app, args) -> int:
     try:
         if args.stage:
-            rows = app.store.application_statuses(args.after or 0)
+            rows = agent_state.statuses(app, args.after or 0)
             page, after = queue_page(row for row in rows if row["status"] == args.stage)
             output({"job_ids": [row["job_id"] for row in page], "next_after": after})
             return 0
@@ -158,11 +158,14 @@ def show_status(app, args) -> int:
             output(issue(None, "stage_required"))
             return 1
         if args.job_id is None:
-            output(summary(list(app.store.application_statuses())))
+            output(summary(agent_state.statuses(app)))
             return 0
         record = app.store.application(args.job_id)
         if record is None:
             return blocked(args.job_id, "not_prepared")
+        job = app.store.get_job(args.job_id)
+        if job and agent_state.PlanCheck(app).changes(job, record["plan"]):
+            record["result"] = {"status": "changed", "reason": "plan_changed"}
         output(view(record))
         return 0
     except (HirejutsuError, DatabaseError, OSError):
@@ -172,7 +175,7 @@ def show_status(app, args) -> int:
 
 def show_questions(app, args) -> int:
     try:
-        page, after = queue_page(app.store.application_questions(args.after))
+        page, after = queue_page(agent_state.questions(app, args.after))
     except (HirejutsuError, DatabaseError, OSError):
         output(issue(None, "storage_unavailable"))
         return 1
@@ -186,7 +189,7 @@ def summary(items: list[dict]) -> dict:
     prepared = [item["job_id"] for item in items if item["status"] == "prepared"]
     attention = [
         {"job_id": item["job_id"], "status": item["status"], "reason": item.get("reason", "")}
-        for item in items if item["status"] in {"needs_input", "needs_user", "blocked"}
+        for item in items if item["status"] in {"needs_input", "needs_user", "blocked", "changed"}
     ]
     return {"counts": dict(sorted(counts.items())), "running": running,
             "prepared": prepared[:ATTENTION_LIMIT], "attention": attention[:ATTENTION_LIMIT]}
