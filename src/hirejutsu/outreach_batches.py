@@ -50,7 +50,7 @@ def recent(config: Config) -> list[str]:
     return [name for _, _, name in sorted(batches, reverse=True)[:50]]
 
 
-def load(config: Config, batch: str) -> tuple[str, list[dict]]:
+def load(config: Config, batch: str) -> list[dict]:
     """Read only an intact, registered manifest from the configured reports folder."""
     if not BATCH.fullmatch(batch):
         raise ValueError("Invalid outreach batch")
@@ -66,7 +66,7 @@ def load(config: Config, batch: str) -> tuple[str, list[dict]]:
     manifest = json.loads(contents)
     if manifest["workflow"] != "linkedin-outreach" or manifest["drafts_only"] is not True:
         raise ValueError("Unknown export")
-    return digest, manifest["drafts"]
+    return manifest["drafts"]
 
 
 def email_matches(config: Config, batch: str, record: dict) -> bool:

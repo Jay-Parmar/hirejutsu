@@ -358,7 +358,7 @@ def test_only_original_exports_are_reviewable_by_the_profile_that_created_them(t
         outreach_batches.load(other, batch)
     with pytest.raises(ValueError):
         outreach_batches.load(cfg, "../" + batch)
-    _, records = outreach_batches.load(cfg, batch)
+    records = outreach_batches.load(cfg, batch)
     assert outreach_batches.email_matches(cfg, batch, records[0])
     assert not outreach_batches.email_matches(cfg, batch, {**records[0], "eml": "../elsewhere.eml"})
     files[4].write_bytes(b"changed")
