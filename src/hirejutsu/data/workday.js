@@ -104,16 +104,16 @@
     return page ? automationId(page) : '';
   }
 
-  function fields() {
-    unmark('data-hirejutsu-field');
+  function fields(snapshot) {
+    if (!snapshot) unmark('data-hirejutsu-field');
     const boxes = [...document.querySelectorAll(FIELD)].filter(
       // Workday hides a box called beecatcher that only robots fill in.
       (box) => !box.parentElement.closest(FIELD) && shown(box)
         && !has(box, '[data-automation-id="beecatcher"], input[type="password"], input[autocomplete="one-time-code"]')
         && !box.closest('form:has(input[type="password"], input[autocomplete="one-time-code"])'),
     );
-    return boxes.map((box, ref) => {
-      box.setAttribute('data-hirejutsu-field', ref);
+    const rows = boxes.map((box, ref) => {
+      if (!snapshot) box.setAttribute('data-hirejutsu-field', ref);
       const kind = kindOf(box);
       const title = titleOf(box);
       const ids = [box, ...box.querySelectorAll('[data-automation-id]')].map((element) => automationId(element).replace(/^formField-/, ''));
@@ -131,6 +131,19 @@
         options: kind === 'radio' || kind === 'checkboxes' ? choices(box).map((choice) => choice.text) : [],
       };
     });
+    // Signed-in addresses can be plain text outside the form. Keep them out of reports and dumps.
+    if (snapshot) {
+      const account = '#emailAddress, [data-automation-id="emailAddress"], [data-automation-id="accountButton"], '
+        + '[data-automation-id="formField-email"], [data-automation-id="formField-emailAddress"]';
+      for (const node of document.querySelectorAll(account)) {
+        if (!shown(node) || node.closest('form:has(input[type="password"], input[autocomplete="one-time-code"])')) continue;
+        const text = [node.innerText, node.value, node.getAttribute('aria-label')].join(' ');
+        for (const value of text.match(/[^\s<>()]+@[^\s<>()]+/g) || []) {
+          rows.push({ ref: -1, ids: ['emailAddress'], kind: 'other', value, options: [] });
+        }
+      }
+    }
+    return rows;
   }
 
   // The options of the open dropdown or search list, marked so one can be clicked.

@@ -214,6 +214,8 @@ class CheckedStep:
     def __init__(self, page, details: Applicant):
         self.page = page
         self.details = details
+        if hasattr(page, "expected_applicant"):
+            page.expected_applicant = details
 
     @property
     def url(self) -> str:

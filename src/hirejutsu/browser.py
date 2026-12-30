@@ -10,7 +10,7 @@ from importlib import resources
 
 from .errors import HirejutsuError
 from .forms import Field, WindowClosed, best_option, place_option
-from .workday import job_identity, require_job
+from .workday import job_identity, require_applicant, require_job
 
 CHANNELS = {"msedge": "msedge", "chrome": "chrome", "chromium": None}
 NAMES = {"msedge": "Microsoft Edge", "chrome": "Google Chrome", "chromium": "Chromium"}
@@ -137,9 +137,11 @@ class WorkdayPage(Tab):
 
     reader = "workday.js"
     expected_job = ""
+    expected_applicant = None
 
     def goto(self, url: str) -> None:
         self.expected_job = job_identity(url)
+        self.expected_applicant = None
         super().goto(url)
 
     @property
@@ -148,14 +150,23 @@ class WorkdayPage(Tab):
         tab = self.tab
         if self.expected_job:
             require_job(tab.url, self.expected_job)
+        if self.expected_applicant is not None:
+            # A popup can redraw the form between opening the menu and choosing a value.
+            require_applicant(self.fields(snapshot=True), self.expected_applicant)
+            if tab is not self.tab:
+                raise HirejutsuError("The Workday tab changed. Filling stopped.")
+            if self.expected_job:
+                require_job(tab.url, self.expected_job)
         return tab
 
     def step(self) -> str:
         return self.run("step") or ""
 
-    def fields(self) -> list[Field]:
-        rows = self.run("fields") or []
-        return [Field(**{**row, "ids": tuple(row["ids"]), "options": tuple(row["options"])}) for row in rows]
+    def fields(self, *, snapshot: bool = False) -> list[Field]:
+        rows = self.run("fields", snapshot)
+        if snapshot and rows is None:
+            raise HirejutsuError("Could not check the Workday account. Filling stopped.")
+        return [Field(**{**row, "ids": tuple(row["ids"]), "options": tuple(row["options"])}) for row in rows or []]
 
     def fill(self, field: Field, value: str) -> bool:
         """Put value in a field the way a person would. False when the page did not take it."""
