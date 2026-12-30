@@ -6,6 +6,7 @@ import secrets
 import sys
 import time
 from collections import Counter
+from dataclasses import asdict
 
 from . import agent_jobs, agent_state
 from .agent_common import AgentError, job_id
@@ -51,6 +52,7 @@ MANUAL = re.compile(
 PAGE = 5
 FIELDS_PER_JOB = 5
 CLAIM_SECONDS = 15 * 60
+CONTEXT_VERSION = 1
 
 
 def writing_field(item: dict) -> bool:
@@ -95,7 +97,7 @@ def question_types(result: dict) -> list[str]:
     return kinds
 
 
-def _reviews(app, numbers: set[int] | None, after: int, *, pending_only: bool):
+def _reviews(app, numbers: set[int] | None, after: int, *, pending_only: bool, updates: list | None = None):
     bank = None
     now = time.time()
     check = agent_state.PlanCheck(app)
@@ -106,7 +108,15 @@ def _reviews(app, numbers: set[int] | None, after: int, *, pending_only: bool):
             continue
         if bank is None:
             bank = agent_jobs.answer_bank(app)
-        context = agent_jobs.examples_for(job, bank)
+            # The order of skill groups affects which examples appear first.
+            bank_revision = revision([CONTEXT_VERSION, list(bank.skills), asdict(bank)])
+        context_revision = revision([bank_revision, job.company, job.title, job.description])
+        if context_revision == record["context_revision"]:
+            context = json.loads(record["context"])
+        else:
+            context = agent_jobs.examples_for(job, bank)
+            if updates is not None:
+                updates.append((job.id, context_revision, json.dumps(context)))
         fields = []
         for item in items:
             key = revision([record["plan"], job.url, job.description, job.title, job.location, item, context])[:24]
@@ -157,12 +167,14 @@ def register(sub) -> None:
 
 
 def pending(app, args) -> dict:
-    if not getattr(args, "claim", False):
-        return _page(app, args)
+    claim = getattr(args, "claim", False)
     with app.store.conn as conn:
-        conn.execute("BEGIN IMMEDIATE")
-        page = _page(app, args)
-        if page["jobs"]:
+        if claim:
+            conn.execute("BEGIN IMMEDIATE")
+        updates = []
+        page = _page(app, args, updates)
+        app.store.cache_writing_contexts(updates)
+        if claim and page["jobs"]:
             now = int(time.time())
             conn.execute("DELETE FROM writing_claims WHERE expires <= ?", (now,))
             for job in page["jobs"]:
@@ -185,10 +197,10 @@ def release_claims(app, page: dict) -> int:
         return released.rowcount
 
 
-def _page(app, args) -> dict:
+def _page(app, args, updates: list) -> dict:
     result = {"jobs": []}
     numbers = {args.id} if args.id is not None else None
-    for data in _reviews(app, numbers, args.after, pending_only=True):
+    for data in _reviews(app, numbers, args.after, pending_only=True, updates=updates):
         fields = data["fields"]
         if len(result["jobs"]) == PAGE:
             if not result.get("repeat_after_draft"):
@@ -236,7 +248,9 @@ def save(app, batch: list[dict], *, approve: bool = False) -> list[tuple[int, st
     saved = []
     with conn:
         conn.execute("BEGIN IMMEDIATE")
-        forms = {data["job"]: data for data in _reviews(app, numbers, 0, pending_only=False)}
+        updates = []
+        forms = {data["job"]: data for data in _reviews(app, numbers, 0, pending_only=False, updates=updates)}
+        app.store.cache_writing_contexts(updates)
         seen = set()
         for draft in batch:
             job = draft["job"]

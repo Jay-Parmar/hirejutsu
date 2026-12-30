@@ -14,6 +14,7 @@ import pytest
 from hirejutsu import agent_jobs, writing
 from hirejutsu.agent_common import AgentError
 from hirejutsu.app import App
+from hirejutsu.backup import snapshot_db
 from hirejutsu.cli import main
 from hirejutsu.models import Job
 from hirejutsu.store import Store
@@ -61,19 +62,62 @@ def test_quiet_scan_batches_draft_checks_and_loads_examples_once(tmp_path):
             page = writing.pending(app, args)
             writing.save(app, [{"job": job["job"], "rev": job["fields"][0]["rev"], "text": "Private answer"}
                                for job in page["jobs"]])
+    app = App(tmp_path)
+    with app.store as store:
         queries = []
-        with patch.object(agent_jobs, "load_bank", wraps=agent_jobs.load_bank) as load:
+        with (patch.object(agent_jobs, "load_bank", wraps=agent_jobs.load_bank) as load,
+              patch.object(agent_jobs, "examples_for", wraps=agent_jobs.examples_for) as build):
             store.conn.set_trace_callback(queries.append)
             assert writing.pending(app, args) == {"jobs": []}
             store.conn.set_trace_callback(None)
-            assert len(queries) <= 5
+            assert len(queries) == 1
             load.assert_called_once_with(bank)
+            build.assert_not_called()
             assert all("body" not in sql for sql in queries)
         bank.write_text(bank.read_text().replace("Built Python APIs.", "Built Python services."))
         args.id = 100
         [job] = writing.pending(app, args)["jobs"]
         assert job["context"]["bullets"] == ["Built Python services."]
         assert job["fields"][0]["rev"] != page["jobs"][-1]["fields"][0]["rev"]
+
+
+def test_open_questions_refresh_only_changed_context(tmp_path):
+    seed(tmp_path, [2, 2])
+    args = SimpleNamespace(id=None, after=0, context=True)
+    app = App(tmp_path)
+    with app.store as store:
+        first = writing.pending(app, args)
+        with patch.object(agent_jobs, "examples_for", wraps=agent_jobs.examples_for) as build:
+            assert writing.pending(app, args) == first
+            build.assert_not_called()
+            with store.conn:
+                store.conn.execute("UPDATE jobs SET description = 'Build Ruby apps.' WHERE id = 2")
+            one, two = writing.pending(app, args)["jobs"]
+            assert one == first["jobs"][0]
+            assert two["fields"][0]["rev"] != first["jobs"][1]["fields"][0]["rev"]
+            assert build.call_count == 1 and build.call_args.args[0].id == 2
+        with store.conn:
+            store.conn.execute("UPDATE jobs SET status = 'applied' WHERE id = 2")
+        assert store.conn.execute("SELECT COUNT(*) FROM writing_contexts").fetchone()[0] == 1
+
+
+def test_snapshot_discards_writing_cache_claims_and_drafts(tmp_path):
+    seed(tmp_path, [2])
+    (tmp_path / "resume.yaml").write_text(
+        "work:\n  - title: Developer\n    company: Acme\n    bullets: [Built Python cache marker.]\n")
+    app = App(tmp_path)
+    with app.store as store:
+        page = writing.pending(app, SimpleNamespace(id=1, after=0, context=True, claim=True))
+        field = page["jobs"][0]["fields"][0]
+        writing.save(app, [{"job": 1, "rev": field["rev"], "text": "Draft marker", "claim": field["claim"]}])
+        assert "cache marker" in store.conn.execute("SELECT context FROM writing_contexts").fetchone()[0]
+        assert store.conn.execute("SELECT COUNT(*) FROM writing_claims").fetchone()[0] == 1
+    path = tmp_path / "copy.db"
+    snapshot_db(tmp_path / "hirejutsu.db", path)
+    with Store(path) as copied:
+        for table in ("writing_contexts", "writing_claims", "writing_drafts"):
+            assert copied.conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0
+    assert b"cache marker" not in path.read_bytes() and b"Draft marker" not in path.read_bytes()
 
 
 def test_draft_batch_checks_all_forms_in_one_read_and_rejects_a_duplicate(tmp_path):

@@ -243,6 +243,19 @@ MIGRATIONS = [
         DELETE FROM writing_claims WHERE job_id = NEW.job_id;
     END;
     """,
+    """
+    CREATE TABLE writing_contexts (
+        job_id INTEGER PRIMARY KEY REFERENCES application_plans (job_id) ON DELETE CASCADE,
+        revision TEXT NOT NULL,
+        context TEXT NOT NULL CHECK (json_valid(context))
+    );
+    CREATE TRIGGER finish_writing_context AFTER UPDATE OF status ON jobs
+    WHEN NEW.status NOT IN ('new', 'saved')
+    BEGIN
+        DELETE FROM writing_claims WHERE job_id = NEW.id;
+        DELETE FROM writing_contexts WHERE job_id = NEW.id;
+    END;
+    """,
 ]
 
 
@@ -966,11 +979,13 @@ class Store:
         rows = self.conn.execute(
             f"""
             SELECT j.*, a.job_id, a.plan, a.result, a.running, a.session, a.document_stamps,
+                   c.revision AS context_revision, c.context AS writing_context,
                    (SELECT json_group_object(revision, json_array(approved, answer_revision))
                     FROM writing_drafts WHERE job_id = j.id) AS drafts,
                    (SELECT json_group_object(revision, json_array(claim_digest, expires))
                     FROM writing_claims WHERE job_id = j.id) AS claims
             FROM application_plans a JOIN jobs j ON j.id = a.job_id
+            LEFT JOIN writing_contexts c ON c.job_id = a.job_id
             WHERE a.job_id > ? {selection} AND j.closed_at IS NULL AND j.status IN ('new', 'saved')
               AND json_extract(a.result, '$.status') = 'needs_input'
               AND json_extract(a.result, '$.reason') = 'required_fields'
@@ -982,7 +997,17 @@ class Store:
             record = self._row_to_application(row)
             record["document_stamps"] = json.loads(row["document_stamps"] or "{}")
             record["claims"] = json.loads(row["claims"])
+            record["context_revision"] = row["context_revision"]
+            record["context"] = row["writing_context"]
             yield self._row_to_job(row), record, row["session"], json.loads(row["drafts"])
+
+    def cache_writing_contexts(self, updates: list[tuple[int, str, str]]) -> None:
+        if updates:
+            self.conn.executemany("""
+                INSERT OR REPLACE INTO writing_contexts (job_id, revision, context)
+                SELECT a.job_id, ?2, ?3 FROM application_plans a JOIN jobs j ON j.id = a.job_id
+                WHERE a.job_id = ?1 AND j.closed_at IS NULL AND j.status IN ('new', 'saved')
+            """, updates)
 
     def application_questions(self, after: int) -> Iterable[dict]:
         """Unanswered fields for open jobs in job ID order."""
