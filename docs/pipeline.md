@@ -41,3 +41,23 @@ Choose **Replies and follow-ups** to log a response. Company history links other
 roles with activity and shows recorded emails, referrals, replies and reminders.
 Names use the same matching rules as referrals, so check similar company names.
 Private notes and meeting details belong in your local profile.
+
+## Practice before a round
+
+Choose **Interview prep** on the timeline or **Interview practice** on a job.
+For example, `#/jobs/42?prep=1` opens practice for job 42. Select an upcoming
+round and check each question as you rehearse. Checks last for this visit.
+Without a scheduled date, the preview starts with role practice. The prompts
+use the saved job and round name. Practice runs offline.
+
+Check examples against the resume you sent. A matching confirmed file takes
+priority over other versions. If that file changed or went missing, Hirejutsu
+labels the fallback. Without a readable resume you can still rehearse the role
+questions. **Write prep pack** needs a readable resume. It saves Markdown and
+HTML reports with practice prompts for all upcoming rounds and opens the HTML
+report in your browser.
+
+For a local agent, `hj agent prep 42` reads only the next session for job 42.
+It returns prompts, matched skills and gaps without the meeting notes or contact
+history. Add `--context` only when up to three short resume excerpts are needed.
+Neither command writes reports, contacts a model or opens a browser.
