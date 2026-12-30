@@ -144,6 +144,17 @@ def test_show_prints_details_history_and_start_of_description(home, capsys):
     assert "line 41" not in out
 
 
+def test_show_orders_backdated_changes_and_notes_by_date(home, capsys):
+    with Store(home / "hirejutsu.db") as store:
+        store.set_status(1, "saved", "Saved a copy", at=NOW)
+        store.set_status(1, "applied", "Earlier submission", at=NOW - timedelta(days=5))
+    assert hj(home, "show", "1") == 0
+    out = capsys.readouterr().out
+    assert out.index("Earlier submission") < out.index("Saved a copy")
+    changes = out.split("History", 1)[1]
+    assert changes.index("applied") < changes.index("saved")
+
+
 def test_open_launches_the_browser(home, monkeypatch):
     opened = []
     monkeypatch.setattr(track, "open_url", opened.append)

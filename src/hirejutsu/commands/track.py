@@ -228,6 +228,11 @@ def receipt_line(item: dict) -> str:
                                    item["channel"], details]))
 
 
+def timeline(history: list) -> list:
+    """Display changes by date while keeping the entry order for status and follow-ups."""
+    return sorted(history, key=lambda event: event[1])
+
+
 def print_job(console, job: Job, history: list) -> None:
     console.print(Text(f"{job.title} at {job.company}", style=Style(bold=True, link=job.url)))
     current = f"{job.status} since {local(job.status_at)}" if job.status_at else job.status
@@ -251,6 +256,7 @@ def print_job(console, job: Job, history: list) -> None:
         if value:
             details.add_row(label, Text(value))
     console.print(details)
+    history = timeline(history)
     notes = [f"{local(at)}  {text}" for _, at, text in history if text]
     changes = [f"{local(at, '%Y-%m-%d %H:%M')}  {status}" for status, at, _ in history if status]
     print_section(console, "Notes", notes)

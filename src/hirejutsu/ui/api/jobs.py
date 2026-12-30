@@ -7,7 +7,7 @@ from ... import applications
 from ...app import App
 from ...application_history import record_applied
 from ...commands.fit import resume_line, title_line, years_line
-from ...commands.track import TRACKED, changed_at, local, note_reason, place, tracked_jobs
+from ...commands.track import TRACKED, changed_at, local, note_reason, place, timeline, tracked_jobs
 from ...daily import candidates, ranking_settings
 from ...destinations import manual_destination
 from ...errors import HirejutsuError
@@ -131,7 +131,7 @@ def details(request: Request) -> dict:
             for receipt in request.app.store.receipts(job.id)
         ],
         "history": [{"at": local(at, "%Y-%m-%d %H:%M"), "status": status or "", "note": note}
-                    for status, at, note in request.app.store.history(job.id)],
+                    for status, at, note in timeline(request.app.store.history(job.id))],
         "statuses": list(STATUSES),
         "form": NAMES[found[0]] if found else "",
     }

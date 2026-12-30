@@ -79,6 +79,17 @@ def test_a_job_has_its_history_and_notes_oldest_first(client):
     ]
 
 
+def test_backdated_submission_displays_before_later_notes_without_changing_state(home, client):
+    with Store(home / "hirejutsu.db") as store:
+        store.set_status(2, "saved", at=NOW)
+        store.add_note(2, "Saved a copy", at=NOW)
+        store.set_status(2, "applied", at=NOW - timedelta(days=5))
+    job = client.get("/api/jobs/2")
+    assert job["status"] == "applied"
+    assert [event["status"] for event in job["history"]] == ["applied", "saved", ""]
+    assert history(home, 2) == [("saved", ""), (None, "Saved a copy"), ("applied", "")]
+
+
 def test_a_job_distinguishes_unknown_pay_and_publication_from_first_seen(client):
     data = client.get("/api/jobs/2")
     facts = dict(data["facts"])
