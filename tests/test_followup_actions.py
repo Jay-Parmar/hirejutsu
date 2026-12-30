@@ -171,3 +171,14 @@ def test_reject_ambiguous_replayed_wrong_job_and_old_attempt_actions(store):
         record_action(store, 1, SETTINGS, "done", key, NOW)
     assert len(steps(store)) == 1
     assert steps(store)[0].waiting
+    with pytest.raises(HirejutsuError, match="Choose one"):
+        record_action(store, 1, SETTINGS, "done", None, NOW)
+
+
+def test_legacy_done_cannot_fall_through_to_an_application_after_the_contacts_reply(store):
+    for item in steps(store)[1:]:
+        record_action(store, 1, SETTINGS, "reply", item.key, NOW)
+    assert len(steps(store)) == 1
+    with pytest.raises(HirejutsuError, match="Choose one"):
+        record_action(store, 1, SETTINGS, "done", None, NOW)
+    assert steps(store)[0].waiting

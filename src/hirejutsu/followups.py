@@ -184,17 +184,20 @@ def record_action(store: Store, job_id: int, settings: dict, action: str, key: s
                   now: datetime, until: str = "") -> str:
     """Record one manual action against the latest view of a recipient."""
     with store._write():
-        items = for_job(store, job_id, settings)
+        history = store.followup_events(job_id).get(job_id, [])
+        items = open_followups(history, settings["after_days"], include_quiet=True)
         if key is None and action == "done":
-            # Older CLI commands have no step ID. Never guess between recipients.
-            if len(items) > 1:
+            # An old report can still point at this job after a reply or reapplication.
+            origins = [event for event in history if event.status == "applied" or
+                       event.note.startswith(EMAILED) or ASKED.fullmatch(event.note)]
+            if len(items) > 1 or len(origins) > 1 or any(event.action for event in history):
                 raise HirejutsuError(f"Choose one --step from hj followups list {job_id}.")
-            if not items and not store.history(job_id):
+            if not history:
                 store.add_note(job_id, FOLLOWED_UP, now)
                 return FOLLOWED_UP
             key = items[0].key if items else None
         item = next((item for item in items if item.key == key), None)
-        if not item or (not item.waiting and action != "reply"):
+        if not item or item.replied or (not item.waiting and action != "reply"):
             raise StaleFollowup(f"Follow-up changed. Refresh with hj followups list {job_id}.")
         target = item.who or "the hiring team"
         resume = None
