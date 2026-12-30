@@ -19,7 +19,7 @@ from uiclient import AppClient
 @pytest.fixture
 def app(home):
     instance = App(home)
-    with instance.store as db:
+    with instance.store as db, applications.runner_lock(home):
         plan = applications.prepare(instance, 1)["plan"]
         assert db.claim_application(1, plan)
         questions = [

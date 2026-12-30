@@ -12,7 +12,7 @@ from dataclasses import asdict
 from . import agent_jobs, agent_state
 from .agent_common import AgentError, job_id, positive
 from .app import App
-from .applications import ApplicationBlocked, eligible_job, make_plan, revision
+from .applications import ApplicationBlocked, eligible_job, make_plan, revision, runner_lock
 from .commands.applications import parse_cursor
 from .errors import HirejutsuError
 from .forms import CONSENT, QUESTIONS, settle
@@ -198,11 +198,21 @@ def ready_for_review(app) -> dict[str, list[str]]:
     return ready
 
 
+def _runner_active(app: App) -> bool:
+    """A crash can leave running set after the OS releases the lock."""
+    try:
+        with runner_lock(app.home):
+            return False
+    except ApplicationBlocked as exc:
+        return exc.reason == "runner_busy"
+
+
 def review(app, number: int, *, internal: bool = False) -> dict:
     data = next(_reviews(app, {number}, 0, pending_only=False), None)
     if not data:
         return {}
     del data["company"]
+    data["running"] = data["running"] and _runner_active(app)
     rows = app.store.conn.execute("SELECT * FROM writing_drafts WHERE job_id = ?", (number,))
     saved = {row["revision"]: row for row in rows}
     keys = [field["memory_key"] for field in data["fields"] if field["remembered"]]
@@ -222,7 +232,8 @@ def review(app, number: int, *, internal: bool = False) -> dict:
             field["can_remember"] = True
         field.pop("remembered")
         if row := saved.get(field["key"]):
-            field.update(text=row["body"], evidence=json.loads(row["evidence"]), approved=bool(row["approved"]))
+            field.update(text=row["body"], evidence=json.loads(row["evidence"]),
+                         approved=data["running"] and bool(row["approved"]))
         else:
             del field["approved"]
             if text := suggestions.get((memory_key, memory_rev)):
@@ -381,7 +392,7 @@ def save(app, batch: list[dict], *, approve: bool = False, remember: bool = Fals
                 raise AgentError("stale_question")
             if field["remembered"] and not approve:
                 raise AgentError("stale_question")
-            if approve and not current["running"]:
+            if approve and (not current["running"] or not _runner_active(app)):
                 raise AgentError("browser_closed")
             text = draft.get("text")
             if not isinstance(text, str) or not text.strip() or "\x00" in text:
@@ -452,7 +463,7 @@ def apply_one(app, number: int, page) -> dict | None:
                 raise Handoff("plan_changed")
             data = review(current, number, internal=True)
             field = next((item for item in data.get("fields", []) if item["key"] == row["revision"]), None)
-            if not field:
+            if not field or not field.get("approved"):
                 raise Handoff("form_changed")
             target = next(q for q in record["result"]["questions"] if q["id"] == field["id"])
     except (ApplicationBlocked, HirejutsuError, OSError):

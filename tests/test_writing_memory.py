@@ -12,6 +12,7 @@ from hirejutsu.backup import database_counts, snapshot_db
 from hirejutsu.errors import HirejutsuError
 from hirejutsu.models import Job
 from hirejutsu.store import Store
+from hirejutsu.verified_application import Handoff
 from test_applications_command import home
 from uiclient import AppClient
 
@@ -29,6 +30,12 @@ def app(home):
         yield instance
 
 
+@pytest.fixture
+def runner(app):
+    with applications.runner_lock(app.home):
+        yield
+
+
 def open_form(app, job, label=PROMPT, limit=4000):
     plan = applications.prepare(app, job)["plan"]
     assert app.store.claim_application(job, plan)
@@ -38,12 +45,44 @@ def open_form(app, job, label=PROMPT, limit=4000):
 
 
 def remember(app, text=ANSWER):
-    field = open_form(app, 1)
-    writing.save(app, [{"job": 1, "rev": field["rev"], "text": text}], approve=True, remember=True)
-    app.store.release_application(1)
+    with applications.runner_lock(app.home):
+        field = open_form(app, 1)
+        writing.save(app, [{"job": 1, "rev": field["rev"], "text": text}], approve=True, remember=True)
+        app.store.release_application(1)
 
 
-def test_only_explicit_applicant_opt_in_can_save_a_suggestion(app):
+@pytest.mark.parametrize("reuse", [False, True])
+def test_interrupted_runner_cannot_approve_or_save_an_answer(app, reuse):
+    path = "/api/applications/1/writing"
+    with AppClient(app.home) as client:
+        with applications.runner_lock(app.home):
+            field = open_form(app, 1)
+            assert client.get(path)["running"]
+        # A crash releases the OS lock without clearing the database flag.
+        answer = {"rev": field["rev"], "text": ANSWER, "remember": reuse}
+        response = client.send("POST", path, answer)
+        assert response.status == 400 and "Reopen" in response.json["error"]
+        assert not client.get(path)["running"]
+        assert app.store.application(1)["running"]
+        assert not app.store.conn.execute("SELECT 1 FROM writing_drafts").fetchone()
+        assert not app.store.conn.execute("SELECT 1 FROM writing_memory").fetchone()
+
+        with applications.runner_lock(app.home):
+            assert app.store.recover_applications() == 1
+            fresh = open_form(app, 1)
+            assert fresh["rev"] != field["rev"]
+            assert client.send("POST", path, answer).status == 400
+            assert not app.store.conn.execute("SELECT 1 FROM writing_memory").fetchone()
+            assert client.post(path, {**answer, "rev": fresh["rev"]}) == {"approved": True}
+
+        review = client.get(path)
+        assert not review["running"] and not review["fields"][0]["approved"]
+        assert review["fields"][0]["text"] == ANSWER
+        with pytest.raises(Handoff, match="form_changed"):
+            writing.apply_one(app, 1, None)
+
+
+def test_only_explicit_applicant_opt_in_can_save_a_suggestion(app, runner):
     field = open_form(app, 1)
     assert field["can_remember"] and "remembered" not in field
     item = {"job": 1, "rev": field["rev"], "text": ANSWER}
@@ -58,7 +97,7 @@ def test_only_explicit_applicant_opt_in_can_save_a_suggestion(app):
     assert app.store.conn.execute("SELECT COUNT(*) FROM writing_memory").fetchone()[0] == 0
 
 
-def test_remembered_answer_needs_a_new_approval_and_skips_writers(app):
+def test_remembered_answer_needs_a_new_approval_and_skips_writers(app, runner):
     field = open_form(app, 1)
     with AppClient(app.home) as client:
         path = "/api/applications/1/writing"
@@ -87,7 +126,7 @@ def test_remembered_answer_needs_a_new_approval_and_skips_writers(app):
     "Describe a project you would build here.", "Describe your experience and salary.",
     "Describe your work. I agree to the terms.", "How many years of experience do you have?",
 ])
-def test_company_specific_and_personal_questions_never_qualify(app, label):
+def test_company_specific_and_personal_questions_never_qualify(app, runner, label):
     field = open_form(app, 1, label)
     assert not field.get("can_remember")
     with pytest.raises(AgentError, match="cannot_remember|stale_question"):
@@ -99,7 +138,7 @@ def test_company_specific_and_personal_questions_never_qualify(app, label):
     "I am excited to join your team.", "I built something at ACME.", "Contact me on +1 222 333 4444.",
     "My visa status changed.", "Write to test@example.invalid.", "I agree to your terms.",
 ])
-def test_sensitive_answers_never_enter_memory(app, text):
+def test_sensitive_answers_never_enter_memory(app, runner, text):
     field = open_form(app, 1)
     with pytest.raises(AgentError, match="cannot_remember"):
         writing.save(app, [{"job": 1, "rev": field["rev"], "text": text}], approve=True, remember=True)
