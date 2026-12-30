@@ -8,6 +8,7 @@ from unittest.mock import Mock
 import pytest
 
 from hirejutsu import applications, doctor, lever_application
+from hirejutsu.app import App
 from hirejutsu.cli import main
 from hirejutsu.models import Job, Match
 from hirejutsu.store import Store
@@ -55,6 +56,20 @@ def test_single_job_questions_skip_unrelated_plans(home, capsys, monkeypatch):
     row, = run(home, capsys, "questions", "1", "--context")["questions"]
     assert row == {"label": "Why this role?", "kind": "text", "category": "writing", "fields": [[1, "q"]]}
     assert run(home, capsys, "questions", "3") == {"questions": []}
+
+
+def test_targeted_questions_check_the_saved_resume_in_the_same_read(home, capsys, monkeypatch):
+    app = App(home)
+    with app.store as store:
+        plan = applications.prepare(app, 1)["plan"]
+        assert store.claim_application(1, plan)
+        store.finish_application(1, {"status": "needs_input", "reason": "required_fields",
+                                     "questions": [{"id": "q", "kind": "text", "label": "Why this role?"}]})
+        store.release_application(1)
+    monkeypatch.setattr(Store, "document_stamps", lambda *args: pytest.fail("Extra read for document metadata"))
+    assert run(home, capsys, "questions", "1")["questions"]
+    (home / "resume.pdf").write_bytes(b"replacement")
+    assert run(home, capsys, "questions", "1", "--context") == {"questions": []}
 
 
 def test_question_categories_use_the_whole_form_before_grouping_or_paging(home, capsys):

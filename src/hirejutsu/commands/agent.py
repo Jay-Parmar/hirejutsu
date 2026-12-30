@@ -166,8 +166,8 @@ def questions(app, args) -> dict:
         form = app.store.open_form(args.id)
         if not form:
             return {"questions": []}
-        job, record = form
-        if agent_state.PlanCheck(app).changes(job, record["plan"]):
+        job, record, stamps = form
+        if agent_state.PlanCheck(app).changes(job, record["plan"], stamps):
             return {"questions": []}
         fields = record["result"].get("questions", [])
         if args.context:

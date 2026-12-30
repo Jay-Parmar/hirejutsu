@@ -922,18 +922,20 @@ class Store:
             yield {"job_id": row["job_id"], "running": bool(row["running"]),
                    "status": result["status"], "reason": result.get("reason", "")}
 
-    def open_form(self, number: int) -> tuple[Job, dict] | None:
+    def open_form(self, number: int) -> tuple[Job, dict, dict] | None:
         """Read one job and its unanswered form together."""
         row = self.conn.execute(
             """
-            SELECT j.*, a.job_id, a.plan, a.result, a.running
+            SELECT j.*, a.job_id, a.plan, a.result, a.running, a.document_stamps
             FROM application_plans a JOIN jobs j ON j.id = a.job_id
             WHERE a.job_id = ? AND j.closed_at IS NULL AND j.status IN ('new', 'saved')
               AND json_extract(a.result, '$.status') = 'needs_input'
             """,
             (number,),
         ).fetchone()
-        return (self._row_to_job(row), self._row_to_application(row)) if row else None
+        if row:
+            return self._row_to_job(row), self._row_to_application(row), json.loads(row["document_stamps"] or "{}")
+        return None
 
     def writing_records(self, after: int, numbers: set[int] | None) -> Iterable[tuple[Job, dict, int, dict]]:
         """Stream open forms and saved draft keys without reading the answer text."""
