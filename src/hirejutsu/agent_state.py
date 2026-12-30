@@ -217,13 +217,19 @@ class Snapshot:
     tasks: dict
     pending: dict
     due_steps: dict
+    drafts: dict
+    searches: dict
 
 
 def snapshot(app: App, now: datetime) -> Snapshot:
-    from . import agent_tasks
+    from . import agent_tasks, saved_searches, writing
 
     check = PlanCheck(app)
     groups, rows = stages(app, now.date(), check=check)
     tasks, due_steps = agent_tasks.task_groups(app, now)
     pending = {item["job_id"]: item["questions"] for item in questions(app, 0, rows)}
-    return Snapshot(now.date().isoformat(), check.profile_stamp(), groups, rows, tasks, pending, due_steps)
+    drafts = writing.ready_for_review(app) if pending else {}
+    searches = {str(search.id): [count, through]
+                for search, count, through in saved_searches.summaries(app.store, now) if count}
+    return Snapshot(now.date().isoformat(), check.profile_stamp(), groups, rows, tasks, pending, due_steps,
+                    drafts, searches)

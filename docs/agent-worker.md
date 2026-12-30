@@ -36,6 +36,8 @@ rebuild from `hj agent` and resume from the returned `next_after`.
 | `assisted` | Leave the Workday sign-in, step changes, review and submission to the applicant. |
 | `applied`, `skipped`, `closed`, `removed` | Stop working on those IDs. |
 | `due`, `ask`, `quiet` | New task IDs. A `clear_` prefix means they left that group. |
+| `drafts_ready` | Job IDs with new suggestions. Leave approval to the applicant in Applications. |
+| `search_alerts` | Saved search IDs with new matches. Use `hj agent searches ID --after 0` for job IDs. |
 | `day` | The local calendar day changed. |
 | `profile_changed` | Check the saved profile and documents. Use `hj agent prepare ID` to rebuild a changed plan deliberately. |
 | `interrupted` | A runner stopped. Review its last result before retrying. |
@@ -60,6 +62,10 @@ Posted filters exclude unknown dates. Keep the same filters and pass `next_after
 until it disappears. This works even if you save or skip every job on the previous page.
 
 ## Ask for writing only
+
+Use [shared writing queues](writing.md) for concurrent writers, local dispatch and
+optional suggestions from approved answers. The inbox reports counts of pending
+suggestions and searches with new matches. Worker events list the affected IDs only.
 
 Run this check locally after a form requests input. In PowerShell 7, an empty successful
 check returns before you start an agent. Errors still print a code and exit nonzero.

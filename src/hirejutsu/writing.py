@@ -183,6 +183,21 @@ def _reviews(app, numbers: set[int] | None, after: int, *, pending_only: bool, u
                    "running": record["running"], "fields": fields}
 
 
+def ready_for_review(app) -> dict[str, list[str]]:
+    """Fingerprint only suggestions still valid for an open question."""
+    if not app.store.conn.execute(
+        "SELECT 1 FROM writing_drafts WHERE approved = 0 UNION ALL SELECT 1 FROM writing_memory LIMIT 1"
+    ).fetchone():
+        return {}
+    ready = {}
+    for data in _reviews(app, None, 0, pending_only=False):
+        items = [agent_state.digest([field["key"], field["answer_revision"], field["memory_rev"]])
+                 for field in data["fields"] if field["approved"] == 0 or field["remembered"]]
+        if items:
+            ready[str(data["job"])] = sorted(items)
+    return ready
+
+
 def review(app, number: int, *, internal: bool = False) -> dict:
     data = next(_reviews(app, {number}, 0, pending_only=False), None)
     if not data:

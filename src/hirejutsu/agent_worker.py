@@ -48,7 +48,7 @@ def checkpoint(app: App) -> dict:
             row = rows.get(number, {})
             jobs[str(number)] = [stage, agent_state.digest([row, state.pending.get(number)])]
     return {"day": state.day, "profile": state.profile, "jobs": jobs, "tasks": state.tasks,
-            "due_steps": state.due_steps}
+            "due_steps": state.due_steps, "drafts": state.drafts, "searches": state.searches}
 
 
 def departures(app: App, numbers: list[int]) -> dict[int, str]:
@@ -74,6 +74,13 @@ def differences(app: App, before: dict, after: dict):
     reasons = departures(app, gone)
     for number in gone:
         yield reasons.get(number, "removed"), number
+    for key, drafts in after.get("drafts", {}).items():
+        if set(drafts).difference(before.get("drafts", {}).get(key, ())):
+            yield "drafts_ready", int(key)
+    for key, (count, through) in after.get("searches", {}).items():
+        old_count, old_through = before.get("searches", {}).get(key, (0, 0))
+        if through > old_through or count > old_count:
+            yield "search_alerts", int(key)
     old = before.get("tasks", {})
     for kind in sorted(old.keys() | after["tasks"].keys()):
         previous = set(old.get(kind, ()))

@@ -1,0 +1,61 @@
+"""Worker alerts refer to public row IDs only."""
+
+from datetime import datetime, timezone
+
+from hirejutsu import agent_worker, saved_searches, writing
+from hirejutsu.models import Job
+from hirejutsu.store import Store
+from test_agent_worker import run
+from test_applications_command import home
+from test_writing_memory import ANSWER, app, open_form, remember
+
+
+def test_draft_is_reported_once_and_invalidated_by_a_profile_change(app, capsys):
+    field = open_form(app, 1)
+    app.store.release_application(1)
+    home = app.home
+    first = run(home, capsys)
+    assert run(home, capsys, "worker") == {"id": 1, "needs_input": [1]}
+    draft = [{"job": 1, "rev": field["rev"], "text": "A private suggestion."}]
+    writing.save(app, draft)
+    inbox = run(home, capsys, "--since", first["rev"])
+    assert inbox["drafts_ready"] == 1
+    assert run(home, capsys, "--since", inbox["rev"]) == {}
+    assert run(home, capsys, "worker") == {"id": 2, "drafts_ready": [1]}
+    writing.save(app, draft)
+    assert run(home, capsys, "worker") is None
+    (home / "applicant.yaml").write_text("first_name: New\n", encoding="utf8")
+    assert "drafts_ready" not in run(home, capsys)
+    assert "drafts_ready" not in run(home, capsys, "worker")
+    assert b"private" not in (home / agent_worker.LOG).read_bytes()
+
+
+def test_remembered_suggestion_needs_review_without_an_extra_writer(app, capsys):
+    remember(app)
+    # Closing the first window invalidates its one-time approval.
+    assert run(app.home, capsys, "worker")["drafts_ready"] == [1]
+    open_form(app, 2)
+    app.store.release_application(2)
+    assert run(app.home, capsys, "worker")["drafts_ready"] == [2]
+    assert run(app.home, capsys, "worker") is None
+    assert ANSWER.encode() not in (app.home / agent_worker.LOG).read_bytes()
+
+
+def test_new_match_notifies_even_when_an_old_match_disappears(home, capsys):
+    now = datetime.now(timezone.utc)
+    with Store(home / "hirejutsu.db") as store:
+        number = saved_searches.create(store, "private", query="Test", status="new", age="",
+                                       remote_only=False, open_only=True)
+        assert run(home, capsys, "worker") is None
+        for n in range(2):
+            key = str(n)
+            store.upsert_jobs([Job("demo", key, "Test", "Lab", f"https://example.org/{key}")], now)
+            if n:
+                store.set_status(previous, "skipped")
+            previous = store.conn.execute("SELECT MAX(id) FROM jobs").fetchone()[0]
+            assert run(home, capsys, "worker") == {"search_alerts": [number], "id": n + 1}
+            assert run(home, capsys)["search_alerts"] == 1
+            assert run(home, capsys, "worker") is None
+        saved_searches.mark_seen(store, number, previous)
+        assert run(home, capsys, "worker") is None
+        assert b"private" not in (home / agent_worker.LOG).read_bytes()
