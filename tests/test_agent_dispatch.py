@@ -41,7 +41,7 @@ def test_local_writer_stays_idle_after_first_draft(app, capsys, monkeypatch):
     assert dispatch(app.home, capsys, WRITER, "--context") == {"drafted": 1}
     saved, = writing.review(app, 1)["fields"]
     assert saved["text"] == "A suggestion." and not saved["approved"]
-    monkeypatch.setattr(agent_dispatch.subprocess, "Popen", lambda *a, **kw: pytest.fail("started writer"))
+    monkeypatch.setattr(agent_dispatch, "writer_process", lambda *a, **kw: pytest.fail("started writer"))
     assert dispatch(app.home, capsys, WRITER) is None
 
 
@@ -76,6 +76,42 @@ def test_timeout_covers_a_writer_that_never_reads_a_large_request(app, capsys, m
     result = dispatch(app.home, capsys, "import time; time.sleep(10)", "--timeout", "1", code=1)
     assert time.monotonic() - start < 5
     assert result == {"error": "writer_timeout"}
+    assert_released(app)
+
+
+@pytest.mark.parametrize("noisy, error", [(False, "writer_timeout"), (True, "drafts_too_large")])
+def test_failed_wrapper_does_not_leave_a_writer_running(app, capsys, noisy, error):
+    started = app.home / "started"
+    survived = app.home / "survived"
+    child = f"""
+import pathlib, time
+pathlib.Path({str(started)!r}).touch()
+if {noisy}:
+    print("x" * 5000, flush=True)
+time.sleep(2)
+pathlib.Path({str(survived)!r}).touch()
+"""
+    wrapper = f"""
+import subprocess, sys
+subprocess.Popen([sys.executable, "-c", {child!r}])
+"""
+    result = dispatch(app.home, capsys, wrapper, "--timeout", "1", "--max-bytes", "1024", code=1)
+    assert result == {"error": error}
+    assert started.exists()
+    assert_released(app)
+    time.sleep(2.2)
+    assert not survived.exists()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows job assignment")
+def test_writer_cannot_start_outside_the_job(app, capsys, monkeypatch):
+    from hirejutsu import _writer_windows
+
+    marker = app.home / "started"
+    monkeypatch.setattr(_writer_windows.kernel, "AssignProcessToJobObject", lambda job, process: False)
+    script = f"import pathlib; pathlib.Path({str(marker)!r}).touch()"
+    assert dispatch(app.home, capsys, script, code=1) == {"error": "writer_unavailable"}
+    assert not marker.exists()
     assert_released(app)
 
 

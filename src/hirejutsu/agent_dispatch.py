@@ -2,10 +2,13 @@
 
 import argparse
 import json
+import os
+import signal
 import subprocess
 import tempfile
 import threading
 import time
+from contextlib import contextmanager, suppress
 
 from . import writing
 from .agent_common import AgentError, job_id, positive
@@ -68,43 +71,63 @@ def drafts(raw: bytes, refs: dict) -> list[dict]:
     return batch
 
 
+@contextmanager
+def writer_process(command, source, sink):
+    """Stop the writer and its children on timeout or overflow."""
+    if os.name == "nt":
+        from ._writer_windows import writer_process as windows_writer
+        with windows_writer(command, source, sink) as wait:
+            yield wait
+        return
+
+    writer = subprocess.Popen(command, stdin=source, stdout=sink, stderr=subprocess.DEVNULL,
+                              start_new_session=True)
+    try:
+        yield writer.wait
+    finally:
+        # Before wait reaps the session leader its group ID cannot be reused.
+        if writer.returncode is None:
+            with suppress(ProcessLookupError):
+                os.killpg(writer.pid, signal.SIGKILL)
+            writer.wait()
+
+
 def run_writer(command, source, budget: int, timeout: int) -> bytes:
     """Read a bounded reply and wait for exit under one deadline."""
-    try:
-        writer = subprocess.Popen(command, stdin=source, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-    except OSError:
-        raise AgentError("writer_unavailable") from None
+    read_fd, write_fd = os.pipe()
     raw = None
 
     def read_reply():
         nonlocal raw
-        with writer.stdout as output:
+        with os.fdopen(read_fd, "rb") as output:
             try:
                 raw = output.read(budget + 1)
             except OSError:
                 return
 
+    reader = threading.Thread(target=read_reply, daemon=True)
     try:
-        deadline = time.monotonic() + timeout
-        # A descendant can keep stdout open even after the writer exits.
-        reader = threading.Thread(target=read_reply, daemon=True)
-        reader.start()
-        reader.join(max(0, deadline - time.monotonic()))
-        if reader.is_alive():
-            raise AgentError("writer_timeout")
-        if raw is None:
-            raise AgentError("writer_failed")
-        if len(raw) > budget:
-            raise AgentError("drafts_too_large")
-        if writer.wait(timeout=max(0, deadline - time.monotonic())):
-            raise AgentError("writer_failed")
-        return raw
+        with os.fdopen(write_fd, "wb") as sink, writer_process(command, source, sink) as wait:
+            sink.close()
+            deadline = time.monotonic() + timeout
+            reader.start()
+            reader.join(max(0, deadline - time.monotonic()))
+            if reader.is_alive():
+                raise AgentError("writer_timeout")
+            if raw is None:
+                raise AgentError("writer_failed")
+            if len(raw) > budget:
+                raise AgentError("drafts_too_large")
+            if wait(timeout=max(0, deadline - time.monotonic())):
+                raise AgentError("writer_failed")
+            return raw
     except subprocess.TimeoutExpired:
         raise AgentError("writer_timeout") from None
+    except OSError:
+        raise AgentError("writer_unavailable") from None
     finally:
-        if writer.poll() is None:
-            writer.kill()
-            writer.wait()
+        if reader.ident is None:
+            os.close(read_fd)
 
 
 def dispatch(app, args) -> dict:
