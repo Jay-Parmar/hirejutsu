@@ -65,7 +65,7 @@ def prepare(job: Job, rounds: list[dict], fit: Fit | None, basis: str) -> Practi
     for item in rounds or [{"round": "Role practice", "starts_at": ""}]:
         prompts = questions(item["round"], job, topic)
         if missing:
-            prompts.append(f"What have you tried with {missing[0]}, and what would you still need to learn?")
+            prompts.append(f"What have you tried with {missing[0][:48]}, and what would you still need to learn?")
         sessions.append(Session(item["round"], item["starts_at"], prompts))
     return Practice(sessions, basis, examples, missing)
 

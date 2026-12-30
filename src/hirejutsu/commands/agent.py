@@ -14,8 +14,9 @@ from .. import (
     agent_dispatch, agent_fixture, agent_jobs, agent_run, agent_schedule, agent_state,
     agent_tasks, agent_worker, doctor, writing,
 )
-from ..agent_common import AgentError, invoke, job_id, pagination
+from ..agent_common import AgentError, invoke, job_id, pagination, short
 from .applications import STAGES, fill_job, parse_cursor
+from .prep import preview
 
 PREVIEW = 5
 PAGE_SIZE = 20
@@ -48,6 +49,11 @@ def register(sub) -> None:
     pagination(pending, field_cursor)
     pending.add_argument("--context", action="store_true", help="include matching bullets for one job")
     pending.set_defaults(action=questions)
+
+    prep = commands.add_parser("prep", help="read practice prompts for one job without writing reports")
+    prep.add_argument("id", type=job_id)
+    prep.add_argument("--context", action="store_true", help="include up to three short resume examples")
+    prep.set_defaults(action=practice)
 
     check = commands.add_parser("doctor", help="list only failed checks and warnings")
     check.set_defaults(action=health)
@@ -123,6 +129,25 @@ def inbox(app, args) -> dict:
         data["search_alerts"] = len(state.searches)
     if state.tasks:
         data["tasks"] = {key: len(ids) for key, ids in state.tasks.items()}
+    return data
+
+
+def practice(app, args) -> dict:
+    job = app.store.get_job(args.id)
+    if not job:
+        raise AgentError("unknown_job")
+    result = preview(app, job)
+    session = result.sessions[0]
+    data = {"id": job.id, "basis": result.basis, "questions": session.questions}
+    if session.starts_at:
+        data.update(round=short(session.name, 64), starts_at=session.starts_at)
+    if result.gaps:
+        data["gaps"] = [short(name, 40) for name in result.gaps]
+    if result.examples:
+        if args.context:
+            data["examples"] = [[short(name, 40), short(line, 100)] for name, line in result.examples]
+        else:
+            data["shown"] = [short(name, 40) for name, _ in result.examples]
     return data
 
 
