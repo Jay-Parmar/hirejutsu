@@ -923,6 +923,12 @@ stage. An interview this week may come from a job submitted last month.
 A saved plan alone does not count. Expand **All confirmed submissions** to include recent
 applications and late responses. Resetting a job preserves receipts and starts a fresh review.
 
+**Skill gaps** compares open saved jobs and today's open new picks with your main resume and
+**Extra skills** in Settings. It groups known spellings and counts each posting once per skill.
+The top eight skills are ordered by required mentions, then total mentions, excluding optional
+ones. Expand a skill to check examples. Section headings are estimates and missing wording does
+not establish whether you have a skill. This comparison uses local files and never edits them.
+
 Commands take job ids from the ID column, or today's pick numbers (the # column) with `-t`.
 
 ```

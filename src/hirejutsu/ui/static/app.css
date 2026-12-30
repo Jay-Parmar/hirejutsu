@@ -3003,6 +3003,11 @@ button.file:hover {
   margin-top: 10px;
 }
 
+.gap-examples {
+  overflow-wrap: anywhere;
+}
+
+.gap-examples summary,
 .resume-history summary {
   width: fit-content;
   color: var(--accent);

@@ -126,6 +126,7 @@ function tabs(current) {
 // What works: how your applications went, by status, by week and by what gets answers, and why you skip jobs.
 async function showWorks(root) {
   const data = await get("/api/stats");
+  const gaps = h("div", { "aria-live": "polite" }, h("p", {}, "Checking your shortlist..."));
   fill(
     root,
     head("Insights", data.applied === 1 ? "1 application" : `${data.applied} applications`),
@@ -137,12 +138,43 @@ async function showWorks(root) {
       applications(data),
       weeks(data),
       card("Jobs by status", table(STATUSES, data.statuses)),
-      data.skips.length > 0 && skips(data),
+      card("Skill gaps", gaps),
       data.comparison.channels.length > 0 && channelOutcomes(data.comparison),
       data.resumes.length > 0 && resumeOutcomes(data.resumes, data.comparison),
       data.answers.length > 0 && answers(data),
+      data.skips.length > 0 && skips(data),
     ),
   );
+  showGaps(gaps);
+}
+
+// A long shortlist or an unreadable resume should not delay the weekly results.
+async function showGaps(panel) {
+  const data = await get("/api/skill-gaps", { quiet: true }).catch(() => ({ problem: "Could not check the shortlist." }));
+  if (data.problem) {
+    fill(panel, h("p", { class: "none" }, data.problem, " ", h("a", { href: "#/insights?part=resume" }, "Review resume")));
+    return;
+  }
+  if (!data.jobs) {
+    fill(panel, h("p", { class: "none" }, "Save a ", h("a", { href: "#/jobs" }, "job"),
+      " or make today's picks to compare skills."));
+    return;
+  }
+  const examples = (row) => h("details", { class: "gap-examples" }, h("summary", {}, row.skill),
+    h("ul", {}, row.examples.map((job) => h("li", {},
+      h("a", { href: `#/jobs/${job.id}` }, `${job.title} at ${job.company}`)))));
+  const jobs = data.jobs === 1 ? "1 open job" : `${data.jobs} open jobs`;
+  fill(panel,
+    h("p", { class: "about" }, `Checked ${jobs} from saved jobs and today's picks against your main resume and `,
+      h("a", { href: "#/settings" }, "Extra skills"), ". Optional mentions are excluded."),
+    data.skills.length ? [
+      table([
+        ["Skill", examples],
+        ["Jobs", (row) => row.jobs, "number"],
+        ["Required", (row) => row.required, "number"],
+      ], data.skills),
+      h("p", { class: "more" }, "Expand a skill to check the wording in example jobs. Required counts come from headings."),
+    ] : h("p", { class: "more" }, "No missing skills detected in the available text."));
 }
 
 function dailyGoals(goals) {

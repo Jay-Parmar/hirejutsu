@@ -225,6 +225,23 @@ def test_skip_reasons_come_with_a_setting_to_try(page, home):
     expect(page.locator("h1")).to_have_text("Settings")
 
 
+def test_skill_gaps_link_to_jobs_without_inserting_posting_markup(page, home):
+    with Store(home / "hirejutsu.db") as store:
+        found = Job("lever", "one", "<b>Engineer</b>", "Acme", "https://x/one",
+                    description="Required:\nPython and K8s")
+        store.upsert_jobs([found], NOW)
+        store.set_status(1, "saved")
+    show_insights(page)
+    gaps = card(page, "Skill gaps")
+    expect(gaps.locator("summary")).to_have_text("Kubernetes")
+    gaps.locator("summary").click()
+    link = gaps.get_by_role("link", name="<b>Engineer</b> at Acme")
+    expect(link).to_have_attribute("href", "#/jobs/1")
+    expect(link.locator("b")).to_have_count(0)
+    link.click()
+    expect(page.locator("h1")).to_have_text("<b>Engineer</b>")
+
+
 def show_resume(page):
     show_insights(page)
     page.get_by_role("link", name="Your resume").click()
