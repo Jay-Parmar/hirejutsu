@@ -48,7 +48,7 @@ export function linkedin(data, load, screen) {
   update();
   return [
     h("div", { class: "linkedin-tools" }, batch, search, pending, count),
-    h("p", { class: "intro" }, "Review the exported .eml in your mail app. Copying text leaves out the file. ",
+    h("p", { class: "intro" }, "Review the exported .eml in your mail app. Copy email omits the file and the attachment sentence. ",
       "Mark a message as sent only after you send it yourself."),
     list,
   ];

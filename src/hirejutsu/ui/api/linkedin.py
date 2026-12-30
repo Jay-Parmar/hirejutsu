@@ -51,9 +51,13 @@ def _contacts(store: Store) -> tuple[dict, dict]:
 
 def _review(record: dict, sent: dict, previous: str) -> dict:
     address = record["email"]
+    text = record["body"]
+    if record["resume_attached"]:
+        text = text.replace(outreach.ATTACHED_REFERRAL, outreach.REFERRAL, 1)
     return {
         "id": record["eml_sha256"], "job_id": record["job_id"], "title": record["title"],
         "to": address, "name": record["name"], "subject": record["subject"], "text": record["body"],
+        "copy_text": text,
         "source": _source(record["contact_source_url"]),
         "origin": "Job post" if record["confidence"] == "stated" else "Public recruiting page",
         "evidence": record["company_evidence"],

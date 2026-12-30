@@ -71,6 +71,8 @@ def test_review_groups_by_company_and_omits_profile_paths(files, client, tmp_pat
     assert len(rows) == 4
     jobs = next(row for row in rows if row["job_id"] == 1 and row["to"] == "jobs@acme.com")
     assert jobs["resume"] == "private-copy.pdf"
+    assert outreach.ATTACHED_REFERRAL in jobs["text"]
+    assert outreach.REFERRAL in jobs["copy_text"] and "I've attached" not in jobs["copy_text"]
     assert jobs["origin"] == "Job post"
     assert jobs["source"] == "https://linkedin.com/jobs/view/44"
     assert jobs["previous"] and not jobs["sent"]
@@ -78,6 +80,7 @@ def test_review_groups_by_company_and_omits_profile_paths(files, client, tmp_pat
     assert hr["source"] == "https://acme.com/jobs"
     assert hr["others"] == ["jobs@acme.com"]
     assert hr["resume"] == ""
+    assert hr["copy_text"] == hr["text"]
     assert "Confirm" in hr["evidence"]
     outreach.save_linkedin_drafts([], Config({}, tmp_path), NOW)
     assert client.get(PATH)["companies"] == []

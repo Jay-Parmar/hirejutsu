@@ -158,7 +158,7 @@ export function copyable(text) {
 
 // A message for you to send: who it goes to and its subject when it has them, then its text, a button that copies
 // it, named like "Copy email", and the buttons in actions.
-export function draft({ to = "", subject = "", text }, name, ...actions) {
+export function draft({ to = "", subject = "", text, copy_text = text }, name, ...actions) {
   const lines = [to && ["To", to], subject && ["Subject", subject]].filter(Boolean);
   const facts = lines.flatMap(([label, value]) => [h("dt", {}, label), h("dd", {}, copyable(value))]);
   return h(
@@ -166,7 +166,7 @@ export function draft({ to = "", subject = "", text }, name, ...actions) {
     { class: "draft" },
     facts.length > 0 && h("dl", {}, facts),
     h("pre", {}, text),
-    h("div", { class: "actions" }, button(`Copy ${name}`, () => copy(text)), actions),
+    h("div", { class: "actions" }, button(`Copy ${name}`, () => copy(copy_text)), actions),
   );
 }
 

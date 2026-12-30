@@ -42,6 +42,7 @@ ROLE_WORDS = {"role", "roles", "position", "positions"}
 # How the note that you emailed someone about a job starts.
 EMAILED = "Emailed "
 REFERRAL = "Please refer me for this role or any other opportunities you think would be a good fit for me."
+ATTACHED_REFERRAL = "I've attached my resume. " + REFERRAL
 
 
 @dataclass
@@ -297,7 +298,7 @@ def save_linkedin_drafts(drafts: list[Draft], config: Config, now: datetime,
             include = verified and attachment is not None
             email = item
             if include and item.body.endswith(REFERRAL):
-                email = replace(item, body=item.body[:-len(REFERRAL)] + "I've attached my resume. " + REFERRAL)
+                email = replace(item, body=item.body[:-len(REFERRAL)] + ATTACHED_REFERRAL)
             message = _unsent_email(email, contact, applicant, now, details, attachment if include else None)
             email_path = folder / relative
             email_path.parent.mkdir(exist_ok=True)
