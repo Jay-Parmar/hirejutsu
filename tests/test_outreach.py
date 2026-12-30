@@ -293,6 +293,31 @@ def test_linkedin_exports_one_unsent_email_per_published_recipient_with_resume(t
     assert "[jane@acme.com](emails/001-Acme-jane-acme-com.eml)" in paths[1].read_text(encoding="utf-8")
 
 
+@pytest.mark.parametrize("evidence", ["configured", "listing", "neither"])
+def test_search_hits_alone_do_not_receive_resume_attachments(tmp_path, evidence):
+    resume = tmp_path / "resume.pdf"
+    resume.write_bytes(b"%PDF-1.7 example")
+    link = "https://www.linkedin.com/jobs/view/123"
+    description = "Apply at https://acme.com/jobs" if evidence == "listing" else ""
+    sites = {"Acme": "https://acme.com/"} if evidence == "configured" else {}
+    config = Config({"linkedin_outreach": {"company_sites": sites}}, tmp_path)
+    email = draft(pick("linkedin", url=link, description=description), contacts=[
+        Contact("jobs@acme.com", "https://acme.com/jobs", "site"),
+        Contact("careers@acme.example", "https://acme.example/team", "site"),
+    ])
+    paths = outreach.save_linkedin_drafts([email], config, NOW, resume_path=resume)
+    manifest = json.loads(paths[2].read_text(encoding="utf-8"))
+    for path, record, expected in zip(paths[4:], manifest["drafts"], (evidence != "neither", False), strict=True):
+        message = BytesParser(policy=policy.default).parsebytes(path.read_bytes())
+        assert bool(list(message.iter_attachments())) is expected
+        assert record["resume_attached"] is expected
+        assert bool(record["resume_path"]) is expected
+        assert ("I've attached my resume" in record["body"]) is expected
+        assert ("Confirm the company domain" in record["company_evidence"]) is not expected
+    for path in paths[:2]:
+        assert "No resume attached. Confirm the company domain" in path.read_text(encoding="utf-8")
+
+
 def test_linkedin_exports_drop_guesses_invalid_addresses_and_duplicate_contacts(tmp_path):
     contacts = [Contact("jobs@acme.com", "job post", "stated"),
                 Contact("JOBS@ACME.COM", "https://acme.com/careers", "site"),
