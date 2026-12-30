@@ -229,6 +229,20 @@ MIGRATIONS = [
     """
     ALTER TABLE writing_drafts ADD COLUMN answer_revision TEXT;
     """,
+    """
+    CREATE TABLE writing_claims (
+        job_id INTEGER NOT NULL REFERENCES application_plans (job_id) ON DELETE CASCADE,
+        field TEXT NOT NULL,
+        revision TEXT NOT NULL,
+        claim_digest TEXT NOT NULL,
+        expires INTEGER NOT NULL,
+        PRIMARY KEY (job_id, field)
+    );
+    CREATE TRIGGER reset_claims AFTER UPDATE OF session, plan ON application_plans
+    BEGIN
+        DELETE FROM writing_claims WHERE job_id = NEW.job_id;
+    END;
+    """,
 ]
 
 
@@ -953,7 +967,9 @@ class Store:
             f"""
             SELECT j.*, a.job_id, a.plan, a.result, a.running, a.session, a.document_stamps,
                    (SELECT json_group_object(revision, json_array(approved, answer_revision))
-                    FROM writing_drafts WHERE job_id = j.id) AS drafts
+                    FROM writing_drafts WHERE job_id = j.id) AS drafts,
+                   (SELECT json_group_object(revision, json_array(claim_digest, expires))
+                    FROM writing_claims WHERE job_id = j.id) AS claims
             FROM application_plans a JOIN jobs j ON j.id = a.job_id
             WHERE a.job_id > ? {selection} AND j.closed_at IS NULL AND j.status IN ('new', 'saved')
               AND json_extract(a.result, '$.status') = 'needs_input'
@@ -965,6 +981,7 @@ class Store:
         for row in rows:
             record = self._row_to_application(row)
             record["document_stamps"] = json.loads(row["document_stamps"] or "{}")
+            record["claims"] = json.loads(row["claims"])
             yield self._row_to_job(row), record, row["session"], json.loads(row["drafts"])
 
     def application_questions(self, after: int) -> Iterable[dict]:

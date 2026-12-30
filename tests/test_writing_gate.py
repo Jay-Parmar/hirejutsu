@@ -3,7 +3,9 @@
 import io
 import json
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+from threading import Barrier
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -140,6 +142,72 @@ def test_only_new_writing_after_saving_a_draft(tmp_path, capsys, monkeypatch):
     assert agent(tmp_path, capsys, "writing", "--silent") is None
     with Store(tmp_path / "hirejutsu.db") as db:
         assert db.conn.execute("SELECT approved FROM writing_drafts").fetchone()[0] == 0
+
+
+def test_concurrent_writers_reserve_disjoint_pages(tmp_path):
+    seed(tmp_path, [1] * 9)
+    start = Barrier(2)
+
+    def claim():
+        app = App(tmp_path)
+        with app.store:
+            start.wait(timeout=5)
+            page = writing.pending(app, SimpleNamespace(id=None, after=0, context=False, claim=True))
+            return {job["job"] for job in page["jobs"]}
+
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        first, other = [future.result() for future in [workers.submit(claim), workers.submit(claim)]]
+    assert sorted([len(first), len(other)]) == [4, 5]
+    assert first.isdisjoint(other) and first | other == set(range(1, 10))
+
+
+def test_expired_claim_cannot_write_or_release_a_new_claim(tmp_path, capsys, monkeypatch):
+    seed(tmp_path, [1])
+    now = 100000
+    monkeypatch.setattr(writing, "time", SimpleNamespace(time=lambda: now))
+    page = agent(tmp_path, capsys, "writing", "--claim")
+    field = page["jobs"][0]["fields"][0]
+    assert agent(tmp_path, capsys, "writing", "--silent") is None
+    assert agent(tmp_path, capsys, "writing", "--claim") == {"jobs": []}
+    app = App(tmp_path)
+    with app.store:
+        assert "claim" not in str(writing.review(app, 1))
+        draft = {"job": 1, "rev": field["rev"], "text": "Draft"}
+        with pytest.raises(AgentError, match="stale_claim"):
+            writing.save(app, [draft])
+        stale = {**draft, "claim": field["claim"]}
+        now += writing.CLAIM_SECONDS
+        with pytest.raises(AgentError, match="stale_claim"):
+            writing.save(app, [stale])
+        next_page = agent(tmp_path, capsys, "writing", "--claim")
+        assert writing.release_claims(app, page) == 0
+        with pytest.raises(AgentError, match="stale_claim"):
+            writing.save(app, [stale])
+        new = {**draft, "claim": next_page["jobs"][0]["fields"][0]["claim"]}
+        monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps([new])))
+        assert agent(tmp_path, capsys, "draft") == {"drafted": 1}
+        assert writing.release_claims(app, next_page) == 0
+        assert writing.save(app, [new]) == []
+        assert writing.review(app, 1)["fields"][0]["approved"] is False
+
+
+def test_failed_batch_keeps_all_claims_until_release(tmp_path):
+    seed(tmp_path, [6])
+    app = App(tmp_path)
+    with app.store:
+        args = SimpleNamespace(id=1, after=0, context=False, claim=True)
+        page = writing.pending(app, args)
+        other = writing.pending(app, args)
+        [last] = other["jobs"][0]["fields"]
+        assert last["id"] == "q5"
+        first = page["jobs"][0]["fields"][0]
+        draft = {"job": 1, "rev": first["rev"], "text": "Answer", "claim": first["claim"]}
+        with pytest.raises(AgentError, match="stale_claim"):
+            writing.save(app, [draft, {**draft, "rev": last["rev"]}])
+        assert writing.release_claims(app, page) == 5
+        assert writing.release_claims(app, page) == 0
+        assert writing.release_claims(app, other) == 1
+        assert all("text" not in field for field in writing.review(app, 1)["fields"])
 
 
 def test_repeat_oversized_forms_before_advancing_the_job_cursor(tmp_path, capsys, monkeypatch):

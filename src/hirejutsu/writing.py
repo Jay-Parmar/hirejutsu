@@ -2,7 +2,9 @@
 
 import json
 import re
+import secrets
 import sys
+import time
 from collections import Counter
 
 from . import agent_jobs, agent_state
@@ -48,6 +50,7 @@ MANUAL = re.compile(
 )
 PAGE = 5
 FIELDS_PER_JOB = 5
+CLAIM_SECONDS = 15 * 60
 
 
 def writing_field(item: dict) -> bool:
@@ -94,6 +97,7 @@ def question_types(result: dict) -> list[str]:
 
 def _reviews(app, numbers: set[int] | None, after: int, *, pending_only: bool):
     bank = None
+    now = time.time()
     check = agent_state.PlanCheck(app)
     for job, record, session, drafted in app.store.writing_records(after, numbers):
         questions = record["result"].get("questions", [])
@@ -109,10 +113,15 @@ def _reviews(app, numbers: set[int] | None, after: int, *, pending_only: bool):
             if pending_only and key in drafted:
                 continue
             token = revision([session, key])[:24]
+            claim_digest, expires = record["claims"].get(token, (None, 0))
+            if expires <= now:
+                claim_digest = None
+            if pending_only and claim_digest:
+                continue
             approved, answer_revision = drafted.get(key, (None, None))
             fields.append({"id": item["id"], "label": item["label"], "rev": token, "key": key,
                            "limit": min(4000, item.get("max_length", 4000)),
-                           "approved": approved, "answer_revision": answer_revision})
+                           "approved": approved, "answer_revision": answer_revision, "claim_digest": claim_digest})
         if fields:
             yield {"job": job.id, "context": context, "running": record["running"], "fields": fields}
 
@@ -125,6 +134,7 @@ def review(app, number: int, *, internal: bool = False) -> dict:
     saved = {row["revision"]: row for row in rows}
     for field in data["fields"]:
         del field["answer_revision"]
+        del field["claim_digest"]
         if row := saved.get(field["key"]):
             field.update(text=row["body"], evidence=json.loads(row["evidence"]), approved=bool(row["approved"]))
         else:
@@ -138,6 +148,7 @@ def register(sub) -> None:
     work = sub.add_parser("writing", help="unwritten custom questions, five applications at a time")
     work.add_argument("id", nargs="?", type=job_id)
     work.add_argument("--context", action="store_true", help="include supporting resume bullets")
+    work.add_argument("--claim", action="store_true", help="reserve returned questions for 15 minutes")
     work.add_argument("--silent", action="store_true", help="print nothing when no questions need writing")
     work.add_argument("--after", type=parse_cursor, default=0)
     work.set_defaults(action=pending)
@@ -146,6 +157,35 @@ def register(sub) -> None:
 
 
 def pending(app, args) -> dict:
+    if not getattr(args, "claim", False):
+        return _page(app, args)
+    with app.store.conn as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        page = _page(app, args)
+        if page["jobs"]:
+            now = int(time.time())
+            conn.execute("DELETE FROM writing_claims WHERE expires <= ?", (now,))
+            for job in page["jobs"]:
+                for field in job["fields"]:
+                    field["claim"] = secrets.token_urlsafe(16)
+                    conn.execute("""
+                        INSERT OR REPLACE INTO writing_claims (job_id, field, revision, claim_digest, expires)
+                        VALUES (?, ?, ?, ?, ?)
+                    """, (job["job"], field["id"], field["rev"], revision(field["claim"]), now + CLAIM_SECONDS))
+        return page
+
+
+def release_claims(app, page: dict) -> int:
+    """Return unused questions to the queue after a writer stops."""
+    with app.store.conn as conn:
+        released = conn.executemany("""
+            DELETE FROM writing_claims WHERE job_id = ? AND field = ? AND revision = ? AND claim_digest = ?
+        """, ((job["job"], field["id"], field["rev"], revision(field["claim"]))
+              for job in page["jobs"] for field in job["fields"] if "claim" in field))
+        return released.rowcount
+
+
+def _page(app, args) -> dict:
     result = {"jobs": []}
     numbers = {args.id} if args.id is not None else None
     for data in _reviews(app, numbers, args.after, pending_only=True):
@@ -184,7 +224,9 @@ def save(app, batch: list[dict], *, approve: bool = False) -> list[tuple[int, st
     """Reject the whole batch if any field or supporting facts changed."""
     numbers = set()
     for draft in batch:
-        if not isinstance(draft, dict) or set(draft) - {"job", "rev", "text", "evidence"}:
+        if not isinstance(draft, dict) or set(draft) - {"job", "rev", "text", "evidence", "claim"}:
+            raise AgentError("invalid_draft")
+        if "claim" in draft and not isinstance(draft["claim"], str):
             raise AgentError("invalid_draft")
         job = draft.get("job")
         if type(job) is not int or not 0 < job < 2**63:
@@ -227,6 +269,9 @@ def save(app, batch: list[dict], *, approve: bool = False) -> list[tuple[int, st
                 if not retry:
                     raise AgentError("draft_conflict")
                 continue
+            claim = revision(draft["claim"]) if "claim" in draft else None
+            if not approve and claim != field["claim_digest"]:
+                raise AgentError("stale_claim")
             written = conn.execute("""
                 INSERT INTO writing_drafts (job_id, field, revision, body, evidence, approved, answer_revision)
                 VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -237,6 +282,7 @@ def save(app, batch: list[dict], *, approve: bool = False) -> list[tuple[int, st
             """, (job, field["id"], field["key"], text, sources, int(approve), answer_revision))
             if not written.rowcount:
                 raise AgentError("stale_question")
+            conn.execute("DELETE FROM writing_claims WHERE job_id = ? AND field = ?", (job, field["id"]))
             saved.append((job, field["key"]))
     return saved
 

@@ -3,6 +3,7 @@
 import io
 import json
 import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -130,6 +131,17 @@ def test_reject_stale_or_oversized_drafts_atomically(app):
     app.store.release_application(1)
     with pytest.raises(AgentError, match="browser_closed"):
         writing.save(app, [item], approve=True)
+
+
+def test_applicant_can_answer_during_an_active_claim(app):
+    page = writing.pending(app, SimpleNamespace(id=1, after=0, context=False, claim=True))
+    [field] = page["jobs"][0]["fields"]
+    item = draft(app)
+    writing.save(app, [item], approve=True)
+    assert writing.release_claims(app, page) == 0
+    with pytest.raises(AgentError, match="stale_question"):
+        writing.save(app, [{**item, "text": "Replacement", "claim": field["claim"]}])
+    assert writing.review(app, 1)["fields"][0]["text"] == item["text"]
 
 
 def test_profile_change_blocks_an_approved_answer_before_browser_access(app):
