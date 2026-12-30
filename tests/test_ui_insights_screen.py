@@ -209,6 +209,9 @@ def test_equal_windows_keep_the_full_resume_history_available(page, home):
     versions.get_by_text("All confirmed submissions").click()
     expect(versions.locator("details table")).to_be_visible()
     assert texts(versions, "details td") == ["one.pdf aaaaaaaa", "1", "0", "1", "0"]
+    page.set_viewport_size({"width": 390, "height": 844})
+    for table in page.locator(".insight-table .table").all():
+        assert table.evaluate("el => el.scrollWidth <= el.clientWidth")
 
 
 def test_skip_reasons_come_with_a_setting_to_try(page, home):

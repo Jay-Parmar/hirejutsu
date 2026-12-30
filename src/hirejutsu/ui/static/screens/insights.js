@@ -245,14 +245,14 @@ function channelOutcomes(data) {
     ? `Ranking needs ${data.channel_minimum} qualifying jobs each on career pages and job boards. ` +
       "A channel earns a boost if its interview or offer rate is positive and at least twice the other rate."
     : "Learning is off. These results have no effect on picks.";
-  return h("div", { class: "wide" }, card("Interviews and offers",
+  return h("div", { class: "wide insight-table" }, card("Interviews and offers",
     comparison(["Applied", (row) => row.label], data.channels, data),
     h("p", { class: "more" }, note)));
 }
 
 function resumeOutcomes(rows, data) {
   const file = ["Resume", (row) => [row.name, " ", h("code", {}, row.version)]];
-  return h("div", { class: "wide" }, card("Resume versions",
+  return h("div", { class: "wide insight-table" }, card("Resume versions",
     h("p", {}, "Only files you confirmed sending count. Identical files share a row, even after a rename."),
     comparison(file, rows, data),
     h("details", { class: "resume-history" }, h("summary", {}, "All confirmed submissions"),
@@ -317,7 +317,7 @@ function weeks(data) {
     ["Offers", (week) => week.offer, "number"],
     ["Rejections", (week) => week.rejected, "number"],
   ];
-  return h("div", { class: "wide" }, card("Applications per week",
+  return h("div", { class: "wide insight-table weekly" }, card("Applications per week",
     h("p", { class: "about" }, "Weeks start on Monday. Each outcome appears in the week you first recorded it, " +
       "even if you applied earlier."),
     table(columns, data.weeks)));
