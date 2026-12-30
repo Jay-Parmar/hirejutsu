@@ -104,15 +104,13 @@ def preview(app, job: Job) -> practice.Practice:
 
 
 def submitted_resume(folder: Path, resumes: dict[Path, str], file: dict | None) -> dict[Path, str]:
-    """Read only the resume matching the confirmed filename and content."""
+    """Match the confirmed bytes even when a backup renamed a configured resume."""
     if not file:
         return {}
     name = file["name"]
     if Path(name).name != name:
         return {}
     for path in [*resumes, folder / name]:
-        if path.name != name:
-            continue
         try:
             if sha256(path.read_bytes()).hexdigest() == file["sha256"]:
                 return {path: resumes[path] if path in resumes else read_version(path)}

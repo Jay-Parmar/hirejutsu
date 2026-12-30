@@ -6,6 +6,7 @@ from docx import Document
 from hirejutsu import applications
 from hirejutsu.cli import main
 from hirejutsu.commands import report as report_command
+from hirejutsu.commands.prep import submitted_resume
 from hirejutsu.models import Job, Match
 from hirejutsu.store import Store
 
@@ -172,6 +173,20 @@ def test_confirmed_resume_wins_over_another_role_at_the_same_company(home):
     assert prep(home, "1") == 0
     assert "(unconfirmed)" in saved(home)
     assert "Review the submitted cover letter" not in saved(home)
+
+
+def test_confirmed_resume_can_share_bytes_but_cannot_select_an_unlisted_path(tmp_path):
+    folder = tmp_path / "tailored"
+    folder.mkdir()
+    original = tmp_path / "backend.txt"
+    original.write_text("Python")
+    file = {"name": original.name, "sha256": applications.attachment(original)["sha256"]}
+    copy = tmp_path / "copy.txt"
+    copy.write_bytes(original.read_bytes())
+    original.write_text("Changed")
+    resumes = {original: "Changed", copy: "Python"}
+    assert submitted_resume(folder, resumes, file) == {copy: "Python"}
+    assert submitted_resume(folder, {}, {**file, "name": "../copy.txt"}) == {}
 
 
 def test_prep_takes_todays_pick_numbers(home):
