@@ -20,6 +20,7 @@ APPLIED = ("applied", "interview", "offer", "rejected")
 STATUSES = ("new", "saved", "applied", "interview", "offer", "rejected", "skipped")
 # Jobs you are still going for. Their history notes it when their posting is taken down or comes back.
 ACTIVE = ("saved", "applied", "interview")
+AGE_WINDOWS = {"posted24": timedelta(days=1), "seen24": timedelta(days=1), "posted7": timedelta(days=7)}
 
 JOB_FIELDS = (
     "source", "external_id", "title", "company", "url", "location", "remote", "description",
@@ -491,17 +492,18 @@ class Store:
 
     def search_jobs(
         self, query: str, status: str, *, limit: int, offset: int,
-        window: tuple[datetime, datetime] | None = None, by_posted: bool = False,
+        age: str = "", now: datetime | None = None,
         remote_only: bool = False, open_only: bool = False,
     ) -> tuple[list[Job], int]:
         """A page and total, filtering and sorting by first seen or the actual posting time."""
         where = " FROM jobs WHERE 1 = 1"
         params = []
-        timestamp = "posted_at" if by_posted else "first_seen"
-        if window:
+        timestamp = "posted_at" if age.startswith("posted") else "first_seen"
+        if age:
+            now = now or datetime.now(timezone.utc)
             # Timestamps and bounds are stored in UTC. BETWEEN also excludes missing dates.
             where += f" AND {timestamp} BETWEEN ? AND ?"
-            params.extend(_to_text(bound) for bound in window)
+            params.extend((_to_text(now - AGE_WINDOWS[age]), _to_text(now)))
         if remote_only:
             where += " AND remote = 1"
         if open_only:

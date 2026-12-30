@@ -1,7 +1,7 @@
 """Compact job queries against a temporary database."""
 
 import json
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
@@ -63,6 +63,22 @@ def test_lists_are_paged_and_ids_keep_the_same_order(home, capsys, command, orde
     assert closed["closed"] and "portal" not in closed
     if command == "today":
         assert first["jobs"][0]["score"] == 0.83
+
+
+def test_search_windows_distinguish_posting_from_discovery(home, capsys):
+    now = datetime.now(timezone.utc)
+    with Store(home / "hirejutsu.db") as store:
+        for number, hours in [(1, 1), (2, 3), (3, 25), (4, 170), (5, -1), (6, 2), (7, 4)]:
+            job = store.get_job(number)
+            job.posted_at = now - timedelta(hours=hours)
+            job.remote = None if number == 6 else True
+            store.upsert_jobs([job], now)
+        store.record_listings("lever", {"Acme": {job.key for job in store.find_jobs()[:-1]}}, now)
+    args = ("search", "--ids", "--remote", "--open", "--age")
+    assert run(home, capsys, *args, "posted24") == {"ids": [1, 2]}
+    assert run(home, capsys, *args, "posted7", "--status", "new") == {"ids": [2, 3]}
+    assert run(home, capsys, *args, "seen24") == {"ids": [5, 4, 3, 2, 1]}
+    assert run(home, capsys, *args, "posted7", "#7") == {"ids": []}
 
 
 def test_only_requested_fields_are_returned(home, capsys):

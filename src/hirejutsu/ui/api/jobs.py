@@ -1,7 +1,7 @@
 """Search, track and inspect jobs."""
 
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
 from ... import applications
 from ...app import App
@@ -16,12 +16,11 @@ from ...models import Job
 from ...ranking import breakdown
 from ...report import salary, source_label, web_link
 from ...resume import load_profile
-from ...store import STATUSES
+from ...store import AGE_WINDOWS, STATUSES
 from ...workday import hosted_job_link
 from ..routes import ApiError, NotFound, Request, route
 
 PAGE_SIZE = 50
-AGE_WINDOWS = {"posted24": timedelta(hours=24), "seen24": timedelta(hours=24), "posted7": timedelta(days=7)}
 
 
 @route("POST", "/api/jobs/record-applied")
@@ -64,10 +63,9 @@ def search(request: Request, status: str, query: str) -> dict:
         if request.query.get(flag, "") not in ("", "1"):
             raise ApiError(f"Use {flag}=1 or leave it empty")
     page = int(value)
-    now = datetime.now(timezone.utc)
     jobs, total = request.app.store.search_jobs(
         query, status, limit=PAGE_SIZE, offset=(page - 1) * PAGE_SIZE,
-        window=(now - AGE_WINDOWS[age], now) if age else None, by_posted=age.startswith("posted"),
+        age=age, now=datetime.now(timezone.utc),
         remote_only=request.query.get("remote") == "1", open_only=request.query.get("open") == "1",
     )
     return {

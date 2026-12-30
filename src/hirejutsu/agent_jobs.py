@@ -13,7 +13,7 @@ from .fit import OPTIONAL, fits, resume_texts
 from .models import Job
 from .report import salary
 from .resume import load_profile
-from .store import STATUSES
+from .store import AGE_WINDOWS, STATUSES
 
 PAGE_SIZE = 5
 CHUNK = 800
@@ -27,6 +27,9 @@ def register(sub) -> None:
     parser = sub.add_parser("search", help="find postings by title, company, place or #ID")
     parser.add_argument("text", nargs="?", default="")
     parser.add_argument("--status", choices=STATUSES, default="")
+    parser.add_argument("--age", choices=AGE_WINDOWS, default="", help="posted in 24h or 7 days, or first seen in 24h")
+    parser.add_argument("--remote", action="store_true", help="only confirmed remote jobs")
+    parser.add_argument("--open", action="store_true", help="exclude closed postings")
     pagination(parser)
     parser.set_defaults(action=search)
 
@@ -71,7 +74,10 @@ def page(app: App, args, jobs: list[Job], total: int) -> dict:
 def search(app: App, args) -> dict:
     if len(args.text) > 256:
         raise AgentError("query_too_long")
-    jobs, total = app.store.search_jobs(args.text, args.status, limit=PAGE_SIZE, offset=(args.page - 1) * PAGE_SIZE)
+    jobs, total = app.store.search_jobs(
+        args.text, args.status, limit=PAGE_SIZE, offset=(args.page - 1) * PAGE_SIZE,
+        age=args.age, remote_only=args.remote, open_only=args.open,
+    )
     return page(app, args, jobs, total)
 
 
