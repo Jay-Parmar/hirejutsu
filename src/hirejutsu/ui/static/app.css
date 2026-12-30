@@ -2632,6 +2632,112 @@ button.file:hover {
   margin-bottom: 16px;
 }
 
+.linkedin-tools,
+.linkedin-tools label,
+.linkedin-review h2 {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.linkedin-tools {
+  margin-bottom: 8px;
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+
+.linkedin-tools select {
+  max-width: 100%;
+}
+
+.linkedin-tools input[type="search"] {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.linkedin-tools label {
+  gap: 6px;
+  cursor: pointer;
+}
+
+.linkedin-review h2 span:last-child {
+  margin-left: auto;
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+
+.linkedin-review .recipient {
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+
+.linkedin-review summary {
+  display: grid;
+  grid-template-columns: 10px minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 6px 12px;
+  padding: 4px 0;
+  cursor: pointer;
+  font-size: var(--text-sm);
+}
+
+.linkedin-review summary::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border: solid var(--muted);
+  border-width: 0 2px 2px 0;
+  transform: rotate(-45deg);
+}
+
+.linkedin-review details[open] summary::before {
+  transform: rotate(45deg);
+}
+
+.linkedin-review summary:hover strong {
+  color: var(--accent);
+}
+
+.linkedin-review .ready,
+.linkedin-review .check {
+  justify-self: end;
+  padding: 4px 9px;
+  border-radius: var(--radius);
+  background: var(--good-soft);
+  color: var(--good);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+.linkedin-review .origin {
+  margin: 8px 0 14px;
+  color: var(--muted);
+}
+
+.linkedin-review .previous,
+.linkedin-review .check {
+  background: var(--gold-soft);
+  color: var(--gold);
+}
+
+.linkedin-review .previous {
+  grid-column: 2 / -1;
+  padding: 6px 10px;
+  border-radius: var(--radius);
+}
+
+@media (max-width: 760px) {
+  .linkedin-review summary {
+    grid-template-columns: 10px minmax(0, 1fr);
+  }
+
+  .linkedin-review .recipient summary span {
+    grid-column: 2;
+    justify-self: start;
+  }
+}
+
 .looker {
   display: flex;
   flex-wrap: wrap;

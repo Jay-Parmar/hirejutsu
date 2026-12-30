@@ -3,11 +3,13 @@
 import { get, post } from "../api.js";
 import { ask, badge, button, card, copyable, draft, empty, fill, h, head, linkify, outside, toast } from "../parts.js";
 import { follow, running, start } from "../tasks.js";
+import { linkedin } from "./linkedin.js";
 
 // The parts of the screen: its key in the address, the name of its button, the route of its data and what shows it.
 const PARTS = [
   { key: "referrals", name: "Referrals", path: "/api/referrals", show: referrals },
   { key: "recruiters", name: "Recruiter emails", path: "/api/outreach", show: recruiters },
+  { key: "linkedin", name: "LinkedIn drafts", path: "/api/outreach/linkedin", show: linkedin },
 ];
 
 export async function show(root, { query }) {
@@ -32,7 +34,8 @@ export async function show(root, { query }) {
 async function load(screen) {
   const part = screen.part;
   const mine = ++screen.asked;
-  const data = await get(part.path);
+  const batch = part.key === "linkedin" && screen.linkedin?.batch;
+  const data = await get(batch ? part.path + "?batch=" + encodeURIComponent(batch) : part.path);
   if (mine !== screen.asked) return;
   screen.look = null;
   const shown = part.show(data, () => load(screen), screen);
