@@ -868,11 +868,14 @@ Once you have applied to enough jobs, the answers you got move the picks a littl
 
 - A company that answered none of your applications, when 3 or more of them are at least 30 days
   old, loses 0.1 from its jobs' scores, and the reason says "No answer to 3 applications here".
-- When career pages or job boards answer you at least twice as often as the other, with 10 or
-  more applications to each, their jobs gain 0.05 and the reason gives both answer rates.
+- Once career pages and job boards each have at least 10 applications with a known submission
+  date at least 30 days ago, compare their interview or offer rates within the first 30 days.
+  A job reaching both counts once. Rejections still count as answers, but never earn a boost.
+  A channel with a positive rate at least twice the other's gains 0.05. The pick shows both
+  counts and rates.
 
-Until then the picks stay as they are. The `learning` section of the config changes the numbers,
-and `enabled: false` turns it off. `hirejutsu stats` shows the answer rates behind it.
+Set `learning.wait_days` to change the response window or `learning.enabled: false` to turn off
+score changes. The answer rates in `hirejutsu stats` include rejections and recent applications.
 
 ## Tracking applications
 

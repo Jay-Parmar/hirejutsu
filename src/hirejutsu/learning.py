@@ -1,6 +1,6 @@
-"""Learning from your own applications: which ways of applying get answers, and moving the picks by it."""
+"""Learn from recorded applications and explain changes to daily picks."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
 from .companies import ATSES
@@ -24,7 +24,7 @@ ANSWERS = ("interview", "offer", "rejected")
 NOTE_DAYS = 3
 # Fewer applications than this are too few to tell anything from their answer rate.
 FEW = 5
-# Career pages and job boards each need this many applications before their answer rates move the picks.
+# Each channel needs this many complete response windows before its results affect picks.
 CHANNEL_MIN = 10
 CAREER_PAGE = "career page"
 JOB_BOARD = "job board"
@@ -69,7 +69,8 @@ class Application:
     submitted_via: str | None = None
     resume: dict | None = None
     submission_known: bool = True
-    milestones: frozenset[str] = frozenset()
+    # First recorded time for each outcome on this attempt.
+    milestones: dict[str, datetime] = field(default_factory=dict)
 
     @property
     def days_after_posting(self) -> int | None:
@@ -125,7 +126,11 @@ def load_applications(store: Store) -> list[Application]:
 def application(job: Job, history: list, alerted: bool = False, score: float | None = None) -> Application:
     """What the history of a job you applied to says about the application."""
     applied = next(at for status, at, _ in history if status in APPLIED)
-    answered = next((at for status, at, _ in history if status in ANSWERS), None)
+    milestones = {}
+    for status, at, _ in history:
+        if status in ANSWERS and at >= applied:
+            milestones[status] = min(milestones.get(status, at), at)
+    answered = min(milestones.values(), default=None)
     until = applied + timedelta(days=NOTE_DAYS)
     notes = [note for _, at, note in history if note and at <= until]
     return Application(
@@ -135,8 +140,37 @@ def application(job: Job, history: list, alerted: bool = False, score: float | N
         alerted=alerted,
         score=score,
         submission_known=any(status == "applied" for status, _, _ in history),
-        milestones=frozenset(status for status, _, _ in history if status in ANSWERS),
+        milestones=milestones,
     )
+
+
+@dataclass
+class Outcomes:
+    """Results for applications with a full response window."""
+
+    mature: int = 0
+    interviews: int = 0
+    offers: int = 0
+    positive: int = 0
+
+    @property
+    def rate(self) -> float:
+        return self.positive / self.mature if self.mature else 0.0
+
+
+def outcomes(applications: list[Application], now: datetime, wait_days: int) -> Outcomes:
+    """Give every submission the same time to reach an interview or offer."""
+    window = timedelta(days=wait_days)
+    result = Outcomes()
+    for item in applications:
+        if not item.submission_known or now - item.applied < window:
+            continue
+        reached = {status for status, at in item.milestones.items() if item.applied <= at <= item.applied + window}
+        result.mature += 1
+        result.interviews += "interview" in reached
+        result.offers += "offer" in reached
+        result.positive += bool({"interview", "offer"} & reached)
+    return result
 
 
 def resume_outcomes(applications: list[Application]) -> list[dict]:
@@ -242,7 +276,7 @@ class Lessons:
         self.settings = settings
         # How many applications went unanswered, by company key, at companies that answered none.
         self.ignored = ignored or {}
-        # The channel that answers you more often and the reason to show for it, or None.
+        # The channel with a higher interview or offer rate and the reason to show.
         self.better = better
 
     def __bool__(self) -> bool:
@@ -275,7 +309,8 @@ def load_lessons(store: Store, config: Config, now: datetime) -> Lessons:
     if not settings["enabled"]:
         return Lessons(settings)
     applications = load_applications(store)
-    return Lessons(settings, ignored_companies(applications, settings, now), better_channel(applications))
+    return Lessons(settings, ignored_companies(applications, settings, now),
+                   better_channel(applications, now, settings["wait_days"]))
 
 
 def ignored_companies(applications: list[Application], settings: dict, now: datetime) -> dict[str, int]:
@@ -288,18 +323,21 @@ def ignored_companies(applications: list[Application], settings: dict, now: date
             companies.setdefault(key, []).append(application)
     ignored = {}
     for key, found in companies.items():
-        waited = [application for application in found if application.applied <= cutoff]
+        waited = [item for item in found if item.submission_known and item.applied <= cutoff]
         if len(waited) >= settings["min_ignored"] and not any(application.answered for application in found):
             ignored[key] = len(waited)
     return ignored
 
 
-def better_channel(applications: list[Application]) -> tuple[str, str] | None:
-    """The channel that answers you at least twice as often as the other, and why, once both have CHANNEL_MIN."""
-    groups = channels(applications)
+def better_channel(applications: list[Application], now: datetime, wait_days: int) -> tuple[str, str] | None:
+    """Boost a channel when its interview or offer rate is at least twice the other's."""
+    groups = {key: outcomes(group.applications, now, wait_days) for key, group in channels(applications).items()}
     for name, other in ((CAREER_PAGE, JOB_BOARD), (JOB_BOARD, CAREER_PAGE)):
         best, rest = groups[name], groups[other]
-        enough = min(len(best.applications), len(rest.applications)) >= CHANNEL_MIN
-        if enough and best.answers and best.rate >= 2 * rest.rate:
-            return name, f"{name.capitalize()}s answered {best.rate:.0%} of your applications, {other}s {rest.rate:.0%}"
+        enough = min(best.mature, rest.mature) >= CHANNEL_MIN
+        if enough and best.positive and best.positive * rest.mature >= 2 * rest.positive * best.mature:
+            reason = (f"Interview or offer within {wait_days} days on {name}s "
+                      f"{best.positive}/{best.mature} ({best.rate:.0%}), "
+                      f"{other}s {rest.positive}/{rest.mature} ({rest.rate:.0%})")
+            return name, reason
     return None

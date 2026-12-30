@@ -9,6 +9,8 @@ from hirejutsu.learning import (
     LEARNING_DEFAULTS,
     Application,
     Lessons,
+    Outcomes,
+    application,
     answer_days,
     better_channel,
     by_channel,
@@ -17,6 +19,7 @@ from hirejutsu.learning import (
     channel,
     ignored_companies,
     load_applications,
+    outcomes,
 )
 from hirejutsu.models import Job, Match
 from hirejutsu.outreach import sent_note
@@ -276,26 +279,49 @@ def test_the_matches_stay_as_they_are_when_nothing_was_learned():
     assert Lessons(LEARNING_DEFAULTS).rerank(matches) is matches
 
 
-def several(source, count, answers):
-    """count applications to jobs from source, of which the first answers got an answer."""
-    return [applied_to(f"{source}{n}", source, answer_after=3 if n < answers else None) for n in range(count)]
+def several(source, count, positives, days=40):
+    return [Application(job(f"{source}{n}", source), days_ago(days),
+                        milestones={"interview": days_ago(days - 3)} if n < positives else {})
+            for n in range(count)]
 
 
-def test_the_channel_that_answers_twice_as_often_is_better():
-    assert better_channel(several("greenhouse", 10, 4) + several("remoteok", 12, 2)) == (
-        "career page", "Career pages answered 40% of your applications, job boards 17%")
-    assert better_channel(several("greenhouse", 10, 1) + several("remoteok", 10, 3))[0] == "job board"
+def test_boost_only_when_the_positive_rate_is_at_least_double():
+    assert better_channel(several("greenhouse", 10, 4) + several("remoteok", 12, 2), NOW, 30) == (
+        "career page", "Interview or offer within 30 days on career pages 4/10 (40%), job boards 2/12 (17%)")
+    assert better_channel(several("greenhouse", 10, 1) + several("remoteok", 10, 2), NOW, 30)[0] == "job board"
 
 
 @pytest.mark.parametrize("pages, page_answers, boards, board_answers",
                          [(9, 4, 10, 1), (10, 4, 9, 1), (10, 3, 10, 2), (10, 0, 10, 0)])
 def test_no_channel_is_better_with_too_few_applications_or_close_rates(pages, page_answers, boards, board_answers):
     applications = several("greenhouse", pages, page_answers) + several("remoteok", boards, board_answers)
-    assert better_channel(applications) is None
+    assert better_channel(applications, NOW, 30) is None
+
+
+def test_a_quick_answer_still_needs_a_complete_response_window():
+    recent = several("remoteok", 10, 8, days=29)
+    pages = several("greenhouse", 10, 3)
+    assert better_channel(recent + pages, NOW, 30) is None
+    assert better_channel(recent + pages, NOW + timedelta(days=1), 30)[0] == "job board"
+    assert better_channel(recent + pages, NOW, 7)[0] == "job board"
+    assert better_channel(recent + several("remoteok", 10, 1) + pages, NOW, 30)[0] == "career page"
+
+
+def test_first_valid_milestones_count_once_with_equal_follow_up():
+    history = [("applied", days_ago(45), ""), ("interview", days_ago(46), ""),
+               ("offer", days_ago(15), ""), ("interview", days_ago(14), ""),
+               ("interview", days_ago(20), ""), ("rejected", days_ago(13), "")]
+    both = application(job("both"), history)
+    late = application(job("late"), [history[0], history[3]])
+    rejected = application(job("rejected"), [history[0], ("rejected", days_ago(40), "")])
+    undated = application(job("undated"), [("offer", days_ago(60), "")])
+    assert both.answered == days_ago(20)
+    assert outcomes([both, late, rejected, undated], NOW, 30) == Outcomes(mature=3, interviews=1, offers=1, positive=1)
+    assert outcomes([both, late], NOW, 31) == Outcomes(mature=2, interviews=2, offers=1, positive=2)
 
 
 def test_jobs_from_the_better_channel_gain_the_boost():
-    reason = "Job boards answered 30% of your applications, career pages 10%"
+    reason = "Interview or offer within 30 days on job boards 3/10 (30%), career pages 1/10 (10%)"
     matches = [Match(job("a", "greenhouse"), 0.6), Match(job("b", "remoteok"), 0.58, ["Remote"])]
     moved = Lessons(LEARNING_DEFAULTS, better=("job board", reason)).rerank(matches)
     assert [(match.job.external_id, match.score) for match in moved] == [("b", 0.63), ("a", 0.6)]
