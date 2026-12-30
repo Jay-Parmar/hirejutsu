@@ -297,6 +297,12 @@ MIGRATIONS = [
     );
     CREATE INDEX interviews_due ON interview_rounds (starts_at) WHERE cancelled_by IS NULL;
     """,
+    """
+    CREATE TRIGGER reset_writing_context AFTER UPDATE OF plan ON application_plans
+    BEGIN
+        DELETE FROM writing_contexts WHERE job_id = NEW.job_id;
+    END;
+    """,
 ]
 
 
@@ -1130,16 +1136,21 @@ class Store:
             record["document_stamps"] = json.loads(row["document_stamps"] or "{}")
             record["claims"] = json.loads(row["claims"])
             record["memory"] = memory
+            record["encoded_plan"] = row["plan"]
             record["context_revision"] = row["context_revision"]
             record["context"] = row["writing_context"]
             yield self._row_to_job(row), record, row["session"], json.loads(row["drafts"])
 
-    def cache_writing_contexts(self, updates: list[tuple[int, str, str]]) -> None:
+    def cache_writing_contexts(self, updates: list[tuple[int, str, str, str, int, str | None]]) -> None:
+        """Discard stale cache misses if another process replaced the plan or examples."""
         if updates:
             self.conn.executemany("""
                 INSERT OR REPLACE INTO writing_contexts (job_id, revision, context)
                 SELECT a.job_id, ?2, ?3 FROM application_plans a JOIN jobs j ON j.id = a.job_id
+                LEFT JOIN writing_contexts c ON c.job_id = a.job_id
                 WHERE a.job_id = ?1 AND j.closed_at IS NULL AND j.status IN ('new', 'saved')
+                  AND a.plan = ?4 AND a.session = ?5 AND c.revision IS ?6
+                  AND json_extract(a.result, '$.reason') = 'required_fields'
             """, updates)
 
     def application_questions(self, after: int) -> Iterable[dict]:

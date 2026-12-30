@@ -120,6 +120,48 @@ def test_snapshot_discards_writing_cache_claims_and_drafts(tmp_path):
     assert b"cache marker" not in path.read_bytes() and b"Draft marker" not in path.read_bytes()
 
 
+@pytest.mark.parametrize("warm_cache", [False, True])
+def test_replaced_plan_clears_examples_and_rejects_a_late_cache_write(tmp_path, warm_cache):
+    seed(tmp_path, [1])
+    app = App(tmp_path)
+    args = SimpleNamespace(id=None, after=0, context=True)
+    with app.store as store:
+        if warm_cache:
+            writing.pending(app, args)
+            assert store.conn.execute("SELECT 1 FROM writing_contexts").fetchone()
+        (tmp_path / "resume.yaml").write_text(
+            "work:\n  - title: Dev\n    bullets: [Built Python services.]\n")
+        delayed = []
+        list(writing._reviews(app, None, 0, pending_only=True, updates=delayed))
+        assert len(delayed) == 1
+        with Store(tmp_path / "hirejutsu.db") as other:
+            original = other.application(1)
+            plan = {**original["plan"], "version": 2}
+            other.prepare_application(1, plan)
+            assert not other.conn.execute("SELECT 1 FROM writing_contexts").fetchone()
+            assert other.claim_application(1, plan)
+            other.finish_application(1, original["result"])
+            other.release_application(1)
+        with store.conn:
+            store.cache_writing_contexts(delayed)
+        assert not store.conn.execute("SELECT 1 FROM writing_contexts").fetchone()
+        assert writing.pending(app, args)["jobs"][0]["context"]["bullets"] == ["Built Python services."]
+
+
+def test_a_delayed_scan_cannot_replace_newer_examples(tmp_path):
+    seed(tmp_path, [1])
+    app = App(tmp_path)
+    with app.store as store:
+        delayed = []
+        list(writing._reviews(app, None, 0, pending_only=True, updates=delayed))
+        (tmp_path / "resume.yaml").write_text(
+            "work:\n  - title: Dev\n    bullets: [Built Python services.]\n")
+        writing.pending(app, SimpleNamespace(id=None, after=0, context=True))
+        with store.conn:
+            store.cache_writing_contexts(delayed)
+        assert "Built Python services." in store.conn.execute("SELECT context FROM writing_contexts").fetchone()[0]
+
+
 def test_draft_batch_checks_all_forms_in_one_read_and_rejects_a_duplicate(tmp_path):
     seed(tmp_path, [5] * 5)
     bank = tmp_path / "resume.yaml"

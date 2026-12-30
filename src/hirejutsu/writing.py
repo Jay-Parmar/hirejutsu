@@ -150,7 +150,8 @@ def _reviews(app, numbers: set[int] | None, after: int, *, pending_only: bool, u
         else:
             context = agent_jobs.examples_for(job, bank)
             if updates is not None:
-                updates.append((job.id, context_revision, json.dumps(context)))
+                updates.append((job.id, context_revision, json.dumps(context),
+                                record["encoded_plan"], session, record["context_revision"]))
         fields = []
         for item in items:
             key = revision([record["plan"], job.url, job.description, job.title, job.location, item, context])[:24]
