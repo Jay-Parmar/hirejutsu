@@ -1216,6 +1216,28 @@ class Store:
     def failed_sources(self) -> list[str]:
         return [row["source"] for row in self.last_fetches() if row["outcome"] == "failed"]
 
+    def retry_times(self, now: datetime) -> dict[str, datetime]:
+        """Earliest worker retry after consecutive failed refreshes."""
+        delays = (15, 30, 60, 120, 240, 480, 720)
+        waiting = {}
+        for name in self.failed_sources():
+            recent = self.conn.execute(
+                "SELECT started_at, seconds, outcome FROM fetches WHERE source = ? "
+                "ORDER BY started_at DESC, id DESC LIMIT ?", (name, len(delays)),
+            ).fetchall()
+            streak = 0
+            for row in recent:
+                if row["outcome"] != "failed":
+                    break
+                streak += 1
+            if streak:
+                last = recent[0]
+                wait = timedelta(seconds=last["seconds"], minutes=delays[streak - 1])
+                due = datetime.fromisoformat(last["started_at"]) + wait
+                if due > now:
+                    waiting[name] = due
+        return waiting
+
     def source_health(self) -> list[sqlite3.Row]:
         """Compare the latest run with the previous complete fetch of the same source."""
         return self.conn.execute(

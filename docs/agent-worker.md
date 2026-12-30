@@ -46,6 +46,12 @@ An unchanged failure still returns a failing exit code without adding duplicate 
 Partial fetch failures allow preparation from available listings. A total failure stops ranking.
 Worker passes cannot overlap for the same profile. A busy worker returns `worker_busy`.
 
+With `worker --fetch`, a failed source waits 15 minutes before its next eligible pass.
+Consecutive failures double the wait up to 12 hours. A complete or partial result resets
+the wait. Other sources keep running. Health shows the earliest worker retry in local time.
+Waiting adds no extra scheduled runs. Use `hj fetch --retry-failed` for a manual retry.
+The HTTP client's site pauses still apply.
+
 ## Search changing results
 
 `hj agent search --status new --remote --open --age posted24 --ids --after 0` returns up to

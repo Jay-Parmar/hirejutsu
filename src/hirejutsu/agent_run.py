@@ -36,7 +36,9 @@ def run(app: App, args) -> dict:
         raise AgentError("resume_unavailable") from exc
     result = {}
     if args.fetch:
-        sources = fetch_jobs(app)
+        worker = getattr(args, "operation", None) == "worker"
+        waiting = app.store.retry_times(datetime.now().astimezone()) if worker else {}
+        sources = fetch_jobs(app, defer=set(waiting)) if waiting else fetch_jobs(app)
         if problem := fetch_problem(sources):
             raise AgentError(problem)
         failed = sum(bool(source.error) for source in sources)
