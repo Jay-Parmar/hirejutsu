@@ -69,6 +69,7 @@ class Application:
     submitted_via: str | None = None
     resume: dict | None = None
     submission_known: bool = True
+    milestones: frozenset[str] = frozenset()
 
     @property
     def days_after_posting(self) -> int | None:
@@ -134,7 +135,26 @@ def application(job: Job, history: list, alerted: bool = False, score: float | N
         alerted=alerted,
         score=score,
         submission_known=any(status == "applied" for status, _, _ in history),
+        milestones=frozenset(status for status, _, _ in history if status in ANSWERS),
     )
+
+
+def resume_outcomes(applications: list[Application]) -> list[dict]:
+    """Group current attempts by confirmed file content, even if the file was renamed."""
+    versions = {}
+    for item in applications:
+        if not item.resume:
+            continue
+        digest = item.resume["sha256"]
+        row = versions.setdefault(digest, {
+            "name": item.resume["name"], "version": digest[:8], "jobs": 0,
+            "waiting": 0, "interviews": 0, "offers": 0,
+        })
+        row["jobs"] += 1
+        row["waiting"] += not item.milestones
+        row["interviews"] += "interview" in item.milestones
+        row["offers"] += "offer" in item.milestones
+    return sorted(versions.values(), key=lambda row: (-row["jobs"], row["name"], row["version"]))
 
 
 def channel(source: str) -> str:

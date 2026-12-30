@@ -49,7 +49,9 @@ async function showAutomation(root) {
       ], portals),
       h("p", { class: "more" }, "Counts each fill attempt up to handoff. Review time and submissions are separate.")),
     card("Recent picks",
-      h("p", {}, `${coverage.supported} supported by a verified playbook, ${coverage.manual} with other destinations.`),
+      h("p", {}, `${coverage.supported} supported by a verified playbook, ` +
+        (coverage.assisted ? `${coverage.assisted} with assisted steps, ` : "") +
+        `${coverage.manual} with other destinations.`),
       manual.length > 0 && table([
         ["Manual destination", ([host]) => host],
         ["Picks", ([, jobs]) => jobs, "number"],
@@ -91,10 +93,24 @@ async function showWorks(root) {
       applications(data),
       card("Jobs by status", table(STATUSES, data.statuses)),
       data.answers.length > 0 && answers(data),
+      data.resumes.length > 0 && resumeOutcomes(data.resumes),
       weeks(data),
       data.skips.length > 0 && skips(data),
     ),
   );
+}
+
+function resumeOutcomes(rows) {
+  return h("div", { class: "wide" }, card("Resume versions",
+    h("p", { class: "about" }, "Only files you confirmed sending count. Each job can reach both an interview and an offer."),
+    table([
+      ["Resume", (row) => [row.name, " ", h("code", {}, row.version)]],
+      ["Applications", (row) => row.jobs, "number"],
+      ["Waiting", (row) => row.waiting, "number"],
+      ["Interviews", (row) => row.interviews, "number"],
+      ["Offers", (row) => row.offers, "number"],
+    ], rows),
+    h("p", { class: "more" }, "Versions follow file contents. Fewer than 5 applications per version are too few to compare.")));
 }
 
 // How many of your applications got an interview or offer, the picks shown, where you applied most and how long

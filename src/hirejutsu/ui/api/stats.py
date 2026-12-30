@@ -7,7 +7,9 @@ from datetime import datetime, timezone
 from ... import agent_coverage, usage
 from ...commands.track import per_week
 from ...followups import count
-from ...learning import FEW, Application, Group, answer_days, by_channel, by_score, by_timing, load_applications
+from ...learning import (
+    FEW, Application, Group, answer_days, by_channel, by_score, by_timing, load_applications, resume_outcomes,
+)
 from ...ranking import RANKING_DEFAULTS
 from ...skips import RECENT_DAYS, skip_reasons, suggestion
 from ...store import STATUSES
@@ -46,6 +48,7 @@ def stats(request: Request) -> dict:
         "picks": store.pick_count(),
         "top": [f"{company} ({number})" for company, number in top],
         "answers": [part for part in parts if part],
+        "resumes": resume_outcomes(applications),
         "median": median(applications),
         "skips": skips(request),
         "recent": RECENT_DAYS,

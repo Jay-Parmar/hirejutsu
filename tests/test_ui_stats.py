@@ -9,6 +9,7 @@ from hirejutsu.models import Job, Match
 from hirejutsu.referrals import asked_note
 from hirejutsu.skips import skipped_note
 from hirejutsu.store import Store
+from test_application_receipts import JOB, PLAN, review
 from uiclient import AppClient
 
 NOW = datetime.now(timezone.utc)
@@ -65,6 +66,20 @@ def test_stats_before_any_application(client):
     assert data["weeks"][-1]["week"] == monday(date.today())
     assert (data["applied"], data["rate"], data["picks"], data["top"]) == (0, "", 0, [])
     assert (data["answers"], data["median"], data["skips"], data["recent"]) == ([], "", [], 30)
+
+
+def test_stats_show_only_the_current_confirmed_resume(client, store):
+    store.upsert_jobs([JOB], NOW)
+    review(store)
+    store.set_status(1, "applied", confirm_plan=PLAN)
+    store.set_status(1, "interview")
+    store.set_status(1, "offer")
+    [row] = client.get("/api/stats")["resumes"]
+    assert row == {"name": "one.pdf", "version": "aaaaaaaa", "jobs": 1,
+                   "interviews": 1, "offers": 1, "waiting": 0}
+    store.set_status(1, "new")
+    store.set_status(1, "applied")
+    assert client.get("/api/stats")["resumes"] == []
 
 
 def test_stats_counts_the_jobs_of_each_status_and_the_applications_of_each_week(client, store):
