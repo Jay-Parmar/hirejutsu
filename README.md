@@ -1030,6 +1030,7 @@ On Windows, double-click `run-linkedin-outreach.bat`, or run
 This command fetches full descriptions using LinkedIn's last-24-hours search window, ranks
 the results against your resume and existing location/salary filters, and researches one role
 per company. It skips tracked applications, dismissed jobs and roles you have recorded as emailed.
+Different LinkedIn links with the same job ID share application and email history.
 It does not consume or replace your daily picks. LinkedIn's source remains optional; this explicit
 command enables it for the run and needs `pip install -e ".[jobspy]"`.
 
@@ -1054,15 +1055,24 @@ Each run writes a new `reports/linkedin-outreach-YYYYMMDD-HHMMSS/` folder contai
 
 - `index.html` and `drafts.md`: matches, contacts, source links and email text to review.
 - `contacts.csv` and `drafts.json`: recipients, job details, coverage warnings and resume version.
-- `emails/*.eml`: a separate unsent draft for each published address, with your PDF/DOCX resume
-  attached. Open it in a compatible mail client, review it and send it yourself. The HTML
-  compose links contain text only; attach your resume manually when using those links.
+- `emails/*.eml` contains a separate unsent draft for each published address. A PDF or DOCX
+  resume is attached only when the address matches a company domain in the listing or your
+  configured company site. Search results alone leave the file out. Check each attachment
+  before sending. The HTML compose links and copied text carry no files.
 
-No email is sent and no application status is changed. After you send an email, record it with
+Open **People > LinkedIn drafts** to review any of the last 50 registered exports. Filter
+by company, role or recipient. Expand an address to inspect its source, attachment name and
+message. The screen shows prior contacts and starts with unsent drafts. The profile keeps
+checksums in `outreach-index/`. Older exports made before this index was added stay available
+in the reports folder. If the manifest or message changed, prepare a fresh export.
+
+Send the email yourself. Choose **Mark as sent** and confirm the recipient to record the send
+locally. This adds a job note and leaves the application status unchanged. You can also use
 `hirejutsu outreach sent <job-id> <recipient-email>` so the job is omitted from future drafts.
 
 The cached modes skip new LinkedIn searches. They can still visit company sites, search for
-contacts and use configured AI rewriting. Review recipients and attachments before sending.
+contacts and use configured AI rewriting. Rewrites reuse matching cached answers by default.
+Add `--refresh` to request a new rewrite. Review recipients and attachments before sending.
 An external staffing agency's address may need manual verification.
 
 LinkedIn normally returns a publication **date**, rather than an exact time. The report records
@@ -1070,9 +1080,9 @@ the server search window, fetch time and date precision instead of inventing pub
 `--no-fetch` only reuses results retrieved within the last hour with a compatible recorded window;
 the posting window remains as of that original fetch. Run normally for a new 24-hour search.
 If LinkedIn is temporarily unavailable, `--saved-today` researches listings already saved with
-today's UTC publication date, without a new LinkedIn search. The report discloses missing
-descriptions and the absence of a live recheck. Older date-only rows are excluded; shorter
-hour windows require sufficient timestamp precision.
+today's UTC publication date without a new LinkedIn search. Shorter hour windows need an
+exact timestamp. Summary-only refreshes retain the last full description for 24 hours from
+its retrieval when the listing still matches. Outreach skips listings without descriptions.
 
 Applying through a job site often gets no answer. `outreach` finds who to write to at the
 companies of the day's picks and drafts a short email to each. It never sends anything: you read
