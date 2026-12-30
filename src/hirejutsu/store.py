@@ -494,8 +494,9 @@ class Store:
         self, query: str, status: str, *, limit: int, offset: int,
         age: str = "", now: datetime | None = None,
         remote_only: bool = False, open_only: bool = False,
-    ) -> tuple[list[Job], int]:
-        """A page and total, filtering and sorting by first seen or the actual posting time."""
+        after: tuple[datetime | None, int] | None = None, count: bool = True,
+    ) -> tuple[list[Job], int | None]:
+        """A page of jobs and, when requested, the total matching the filters."""
         where = " FROM jobs WHERE 1 = 1"
         params = []
         timestamp = "posted_at" if age.startswith("posted") else "first_seen"
@@ -504,6 +505,9 @@ class Store:
             # Timestamps and bounds are stored in UTC. BETWEEN also excludes missing dates.
             where += f" AND {timestamp} BETWEEN ? AND ?"
             params.extend((_to_text(now - AGE_WINDOWS[age]), _to_text(now)))
+        if after and after[0] is not None:
+            where += f" AND ({timestamp}, id) < (?, ?)"
+            params.extend((_to_text(after[0]), after[1]))
         if remote_only:
             where += " AND remote = 1"
         if open_only:
@@ -527,8 +531,8 @@ class Store:
             self.conn.create_function("matches_job", 4, matches, deterministic=True)
             where += " AND matches_job(title, company, location, remote)"
 
-        total = self.conn.execute("SELECT COUNT(*)" + where, params).fetchone()[0]
-        if offset >= total:
+        total = self.conn.execute("SELECT COUNT(*)" + where, params).fetchone()[0] if count else None
+        if total is not None and offset >= total:
             return [], total
         rows = self.conn.execute(
             "SELECT id, source, external_id, title, company, url, location, remote, status, status_at, "

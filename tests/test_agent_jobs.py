@@ -81,6 +81,39 @@ def test_search_windows_distinguish_posting_from_discovery(home, capsys):
     assert run(home, capsys, *args, "posted7", "#7") == {"ids": []}
 
 
+@pytest.mark.parametrize("filters, order", [
+    ([], [7, 6, 5, 4, 3, 2, 1]),
+    (["--age", "posted24"], [2, 5, 3, 1, 7, 4, 6]),
+])
+def test_search_can_save_a_page_then_continue_without_skipping_matches(tmp_path, capsys, filters, order):
+    now = datetime.now(timezone.utc)
+    jobs = [Job("test", str(i), "Engineer", "Acme", f"https://test/{i}",
+                posted_at=now - timedelta(microseconds=us))
+            for i, us in enumerate([2, 0, 1, 3, 1, 4, 3], 1)]
+    with Store(tmp_path / "hirejutsu.db") as store:
+        store.upsert_jobs(jobs, now)
+    args = ("search", "Engineer", "--status", "new", "--ids", *filters, "--after")
+    first = run(tmp_path, capsys, *args, "0")
+    assert first["ids"] == order[:5]
+    assert "next" not in first
+    with Store(tmp_path / "hirejutsu.db") as store:
+        for number in first["ids"]:
+            store.set_status(number, "saved")
+        later = datetime.now(timezone.utc)
+        store.upsert_jobs([Job("test", "8", "Engineer", "Acme", "https://test/8", posted_at=later)], later)
+    assert run(tmp_path, capsys, *args, first["next_after"]) == {"ids": order[5:]}
+
+
+@pytest.mark.parametrize("args", [
+    ["--after", "bad"], ["--after", "20260101121212000000.0"], ["--after", "0", "--page", "2"],
+])
+def test_bad_search_cursor_is_rejected(home, capsys, args):
+    with pytest.raises(SystemExit) as error:
+        main(["--home", str(home), "agent", "search", *args])
+    assert error.value.code == 2
+    assert "after" in capsys.readouterr().err
+
+
 def test_only_requested_fields_are_returned(home, capsys):
     data = run(home, capsys, "job", "1")
     assert data["source"] == "lever"

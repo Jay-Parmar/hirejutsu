@@ -1,10 +1,11 @@
 """Small job lookups for the agent CLI."""
 
-from datetime import date
+from argparse import ArgumentTypeError
+from datetime import date, datetime, timezone
 from urllib.parse import urlsplit
 
 from . import agent_coverage, tailor
-from .agent_common import AgentError, job_id, positive, short
+from .agent_common import AgentError, job_id, pagination, positive, short
 from .app import App
 from .applications import job_target
 from .bank import Bank, load_bank
@@ -17,6 +18,21 @@ from .store import AGE_WINDOWS, STATUSES
 
 PAGE_SIZE = 5
 CHUNK = 800
+CURSOR_TIME = "%Y%m%d%H%M%S%f"
+
+
+def search_cursor(value: str) -> tuple[datetime | None, int]:
+    """Use the last row's UTC timestamp and ID even if it leaves the results."""
+    if value == "0":
+        return None, 0
+    stamp, _, number = value.partition(".")
+    if len(stamp) != 20 or not stamp.isdigit():
+        raise ArgumentTypeError("expected a search cursor")
+    try:
+        when = datetime.strptime(stamp, CURSOR_TIME).replace(tzinfo=timezone.utc)
+    except ValueError:
+        raise ArgumentTypeError("expected a search cursor") from None
+    return when, job_id(number)
 
 
 def register(sub) -> None:
@@ -30,11 +46,13 @@ def register(sub) -> None:
     parser.add_argument("--age", choices=AGE_WINDOWS, default="", help="posted in 24h or 7 days, or first seen in 24h")
     parser.add_argument("--remote", action="store_true", help="only confirmed remote jobs")
     parser.add_argument("--open", action="store_true", help="exclude closed postings")
-    pagination(parser)
+    pagination(parser, search_cursor)
+    parser.add_argument("--ids", action="store_true", help="return only job IDs")
     parser.set_defaults(action=search)
 
     parser = sub.add_parser("today", help="list today's picks in rank order")
-    pagination(parser)
+    parser.add_argument("--page", type=positive, default=1)
+    parser.add_argument("--ids", action="store_true", help="return only job IDs")
     parser.set_defaults(action=today)
 
     parser = sub.add_parser("job", help="inspect a saved posting")
@@ -44,11 +62,6 @@ def register(sub) -> None:
     parser.add_argument("--description", action="store_true", help="read up to 800 characters")
     parser.add_argument("--offset", type=int, help="continue a description at this character")
     parser.set_defaults(action=details)
-
-
-def pagination(parser) -> None:
-    parser.add_argument("--page", type=positive, default=1)
-    parser.add_argument("--ids", action="store_true", help="return only job IDs")
 
 
 def summary(app: App, job: Job) -> dict:
@@ -64,9 +77,9 @@ def summary(app: App, job: Job) -> dict:
     return item
 
 
-def page(app: App, args, jobs: list[Job], total: int) -> dict:
+def page(app: App, args, jobs: list[Job], more: bool) -> dict:
     data = {"ids": [job.id for job in jobs]} if args.ids else {"jobs": [summary(app, job) for job in jobs]}
-    if args.page * PAGE_SIZE < total:
+    if more:
         data["next"] = args.page + 1
     return data
 
@@ -74,18 +87,24 @@ def page(app: App, args, jobs: list[Job], total: int) -> dict:
 def search(app: App, args) -> dict:
     if len(args.text) > 256:
         raise AgentError("query_too_long")
-    jobs, total = app.store.search_jobs(
-        args.text, args.status, limit=PAGE_SIZE, offset=(args.page - 1) * PAGE_SIZE,
-        age=args.age, remote_only=args.remote, open_only=args.open,
+    jobs, _ = app.store.search_jobs(
+        args.text, args.status, limit=PAGE_SIZE + 1, offset=(args.page - 1) * PAGE_SIZE,
+        age=args.age, remote_only=args.remote, open_only=args.open, after=args.after, count=False,
     )
-    return page(app, args, jobs, total)
+    more = len(jobs) > PAGE_SIZE
+    data = page(app, args, jobs[:PAGE_SIZE], more and args.after is None)
+    if more and args.after is not None:
+        last = jobs[PAGE_SIZE - 1]
+        when = last.posted_at if args.age.startswith("posted") else last.first_seen
+        data["next_after"] = f"{when.strftime(CURSOR_TIME)}.{last.id}"
+    return data
 
 
 def today(app: App, args) -> dict:
     picks = app.store.picks(date.today())
     start = (args.page - 1) * PAGE_SIZE
     selected = picks[start:start + PAGE_SIZE]
-    data = page(app, args, [match.job for match in selected], len(picks))
+    data = page(app, args, [match.job for match in selected], start + PAGE_SIZE < len(picks))
     if not args.ids:
         for item, match in zip(data["jobs"], selected):
             item["score"] = round(match.score, 2)
