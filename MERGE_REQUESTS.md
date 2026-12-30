@@ -1,444 +1,199 @@
 # Hirejutsu merge requests
 
-[Open the 25-step PR checklist](PR_CHECKLIST.md) for the merge order and creation links in one table.
+[Open the ordered checklist](PR_CHECKLIST.md) | [Open requests against main](https://github.com/Jay-Parmar/hirejutsu/pulls?q=is%3Apr%20is%3Aopen%20base%3Amain)
 
-GitHub calls these pull requests. Each branch includes the earlier changes. Choose **one** route to avoid duplicate reviews.
+Use the links in order. Each step includes the work above it. Select **Create a merge commit** after review and passing checks. Each diff starts at the preceding step's commit. The review comments are suggestions you can edit before posting.
 
-- **One combined PR** is the quickest route if the earlier branches are still open. [Review the full diff](https://github.com/Jay-Parmar/hirejutsu/compare/main...feature/review-workflow) or [create the combined PR][create-all]. Start with the combined Windows checks and use the sections below for focused review.
-- **Separate PRs** let you review smaller changes. Start at the first unmerged section. [Steps 14 through 25](#14-protect-scoring-explanations-and-measure-model-usage) cover the latest work. Some earlier branches rely on test updates later in the series. Run the full suite on the final branch.
+## Local verification
 
-The comments below are drafts for you to edit and post.
+**3,578 tests passed across two runs on Windows with Python 3.13.3.** The combined run passed 3,575. Two launcher tests passed after clearing an inherited PYTHONPATH that hid their stand-in. A browser test passed after waiting for the consent question inside Applications. The rerun passed all three. The application source was identical in both runs.
 
-1. Use **Find PR** to check for an existing request. **Review changes** isolates that step against the previous branch tip.
-2. Once the previous step is merged, select **Create PR**. Check the base is `main` and the head matches the listed branch. The link fills in the title, summary and test command.
-3. Post the suggested comment in **Conversation** or attach a specific question to a line in **Files changed**.
-4. After review and checks, choose **Create a merge commit**. This keeps the shared commits in the history. If a step is squashed or rebased, check the next diff for repeated commits before continuing.
+Checking 100 saved drafts took one SQL query and one read of the resume examples. The starting commit needed 501 queries and 100 reads. An unchanged worker and an empty writing check each returned zero bytes. These counts measure local work and output. External token use was not metered.
 
-The series starts at [`76b365b`](https://github.com/Jay-Parmar/hirejutsu/commit/76b365bc94810858e56fd76c3604e697a5e0d0cc). The browser tests use local fixtures with Playwright and Edge. Run the listed checks from the matching branch with the project environment active. Leave submission to the applicant.
+The checks use synthetic profiles and local Edge fixtures. A simulated provider covers the optional rewrite path. Live employer pages, model usage, message delivery and hosted CI need separate verification.
 
-## 01. Prepare and fill Lever applications for review
-
-`feature/lever-applications`  |  [Create PR][create-01]  |  [Review changes][diff-01]  |  [Find PR][find-01]
-
-Bind documents to the saved job, store the application plan and fill the verified Lever form. The applicant reviews and submits it in the browser.
+With the development and browser dependencies installed, run the suite from the repository root.
 
 ```powershell
-python -m pytest -q tests/test_application_store.py tests/test_applications_command.py tests/test_lever_application.py tests/test_fill_files.py
+.\.venv\Scripts\python.exe -m pytest -q -rs --tb=short
 ```
 
-**Suggested comment**
+## Before using the changes
 
-> Could you check that two roles at one company get separate attachments and that a redirect to another posting stops the fill?
+- A source refresh can correct older pay and publication data. Local searches keep their existing values until then.
+- Existing plans start tracking document metadata the next time they are prepared. A file timestamp change can trigger a recheck. Fill still verifies file contents.
+- Check the visible Workday account before filling. Reconfirm answers saved with only a hostname for the intended career site.
+- Review the latest registered LinkedIn exports in **People**. Earlier unindexed reports stay on disk. Regenerate unsent drafts from exports that predate the posting checks. Mark a message sent only after sending it yourself.
+- Keep the job form and final submission with the applicant on SmartRecruiters, Recruitee and Workable. Only the local tracking form is prefilled.
 
-## 02. Add a desktop application inbox
+## 01. Report blocked searches and preserve LinkedIn details
 
-`feature/application-inbox`  |  [Create PR][create-02]  |  [Review changes][diff-02]  |  [Find PR][find-02]
+`fix/agent-source-results` into `main` | [Find PR](https://github.com/Jay-Parmar/hirejutsu/pulls?q=is%3Apr%20head%3Afix%2Fagent-source-results%20base%3Amain) | [Review changes](https://github.com/Jay-Parmar/hirejutsu/compare/db2cc760802e42d2ff1658a01659f048ecf500f2...fix/agent-source-results) | [Create PR](https://github.com/Jay-Parmar/hirejutsu/compare/main...fix/agent-source-results?expand=1&title=Report%20blocked%20searches%20and%20preserve%20LinkedIn%20details&body=Keep%20board%20diagnostics%20active%20during%20quiet%20runs.%20Reuse%20descriptions%20for%2024%20hours%20only%20when%20the%20posting%20still%20matches.%0A%0A%23%23%20Verification%0A%0A%60%60%60powershell%0A.%5C.venv%5CScripts%5Cpython.exe%20-m%20pytest%20-q%20-rs%20--tb%3Dshort%20tests%2Ftest_agent.py%20tests%2Ftest_jobspy_health.py%20tests%2Ftest_linkedin_details.py%0A%60%60%60)
 
-Show open picks and prepared jobs in Applications. Let the applicant check attachments, prepare a job and follow the browser session.
+Keep board diagnostics active during quiet runs. Reuse descriptions for 24 hours only when the posting still matches.
 
 ```powershell
-python -m pytest -q tests/test_ui_applications.py tests/test_ui_applications_browser.py
+.\.venv\Scripts\python.exe -m pytest -q -rs --tb=short tests/test_agent.py tests/test_jobspy_health.py tests/test_linkedin_details.py
 ```
 
-**Suggested comment**
+**Suggested review comment**
 
-> Please check that closing the form leaves the job unmarked until the applicant confirms they submitted it.
+> Check that a logged rate limit stops the next search, stays eligible for retry and prints no private error text.
 
-## 03. Support hosted Greenhouse applications
+## 02. Track when and how an application was submitted
 
-`feature/greenhouse-applications`  |  [Create PR][create-03]  |  [Review changes][diff-03]  |  [Find PR][find-03]
+`feature/submission-dates` into `main` | [Find PR](https://github.com/Jay-Parmar/hirejutsu/pulls?q=is%3Apr%20head%3Afeature%2Fsubmission-dates%20base%3Amain) | [Review changes](https://github.com/Jay-Parmar/hirejutsu/compare/e8f51521b1629a1c70af73d126c2e0e3e720359a...feature/submission-dates) | [Create PR](https://github.com/Jay-Parmar/hirejutsu/compare/main...feature/submission-dates?expand=1&title=Track%20when%20and%20how%20an%20application%20was%20submitted&body=Record%20a%20local%20submission%20date%20and%20channel%20in%20the%20CLI%20and%20desktop.%20Separate%20missing%20dates%20and%20channels%20in%20Insights%20and%20group%20confirmed%20resume%20versions%20by%20file%20content.%0A%0A%23%23%20Verification%0A%0A%60%60%60powershell%0A.%5C.venv%5CScripts%5Cpython.exe%20-m%20pytest%20-q%20-rs%20--tb%3Dshort%20tests%2Ftest_record_applied.py%20tests%2Ftest_followups.py%20tests%2Ftest_learning.py%20tests%2Ftest_ui_stats.py%20tests%2Ftest_ui_applications_browser.py%0A%60%60%60)
 
-Use the same review flow on hosted Greenhouse boards. Check the company, job ID and destination before writing fields.
+Record a local submission date and channel in the CLI and desktop. Separate missing dates and channels in Insights and group confirmed resume versions by file content.
 
 ```powershell
-python -m pytest -q tests/test_greenhouse_application.py tests/test_lever_application.py
+.\.venv\Scripts\python.exe -m pytest -q -rs --tb=short tests/test_record_applied.py tests/test_followups.py tests/test_learning.py tests/test_ui_stats.py tests/test_ui_applications_browser.py
 ```
 
-**Suggested comment**
+**Suggested review comment**
 
-> Please check a hosted board, an embedded form and a redirect to another job. Only the matching hosted form should be filled.
+> Try logging a submission from last week against a job saved today. Check its follow-up date and repeat the entry to verify the first receipt stays intact.
 
-## 04. Show daily progress and group desktop navigation
+## 03. Align search filters and preserve open salary ranges
 
-`feature/desktop-dashboard`  |  [Create PR][create-04]  |  [Review changes][diff-04]  |  [Find PR][find-04]
+`fix/search-and-pay` into `main` | [Find PR](https://github.com/Jay-Parmar/hirejutsu/pulls?q=is%3Apr%20head%3Afix%2Fsearch-and-pay%20base%3Amain) | [Review changes](https://github.com/Jay-Parmar/hirejutsu/compare/a4fb03ca77cb1762cc20f271bdd2e3a0db234d8e...fix/search-and-pay) | [Create PR](https://github.com/Jay-Parmar/hirejutsu/compare/main...fix/search-and-pay?expand=1&title=Align%20search%20filters%20and%20preserve%20open%20salary%20ranges&body=Add%20cursor%20searches%20and%20shared%20age%2C%20remote%20and%20open%20filters.%20Read%20pay%20units%20near%20each%20amount%20and%20distinguish%20publication%20dates%20from%20later%20edits.%0A%0A%23%23%20Verification%0A%0A%60%60%60powershell%0A.%5C.venv%5CScripts%5Cpython.exe%20-m%20pytest%20-q%20-rs%20--tb%3Dshort%20tests%2Ftest_agent_jobs.py%20tests%2Ftest_job_filters.py%20tests%2Ftest_salary.py%20tests%2Ftest_greenhouse.py%20tests%2Ftest_report.py%0A%60%60%60)
 
-Group the sidebar by task, make quick search clickable and show the picks still awaiting review.
+Add cursor searches and shared age, remote and open filters. Read pay units near each amount and distinguish publication dates from later edits.
 
 ```powershell
-python -m pytest -q tests/test_ui_browser.py tests/test_ui_today.py
+.\.venv\Scripts\python.exe -m pytest -q -rs --tb=short tests/test_agent_jobs.py tests/test_job_filters.py tests/test_salary.py tests/test_greenhouse.py tests/test_report.py
 ```
 
-**Suggested comment**
+**Suggested review comment**
 
-> Could you try New only, mark a pick and undo it? The counts, selection and original pick number should agree.
+> Check that saving the first five of seven results leaves the last two accessible by cursor. A starting salary should leave the upper end open.
 
-## 05. Filter applications and copy open questions
+## 04. Check Workday account and role details before filling
 
-`feature/inbox-filters`  |  [Create PR][create-05]  |  [Review changes][diff-05]  |  [Find PR][find-05]
+`fix/workday-review` into `main` | [Find PR](https://github.com/Jay-Parmar/hirejutsu/pulls?q=is%3Apr%20head%3Afix%2Fworkday-review%20base%3Amain) | [Review changes](https://github.com/Jay-Parmar/hirejutsu/compare/718f79bbd1a8a7e8658b14957d5aa9903ca55acf...fix/workday-review) | [Create PR](https://github.com/Jay-Parmar/hirejutsu/compare/main...fix/workday-review?expand=1&title=Check%20Workday%20account%20and%20role%20details%20before%20filling&body=Check%20visible%20account%20details%20before%20editing%20controls%20and%20uploading%20files.%20Scope%20saved%20answers%20to%20one%20career%20site%20and%20match%20employment%20rows%20by%20role%20and%20dates.%0A%0A%23%23%20Verification%0A%0A%60%60%60powershell%0A.%5C.venv%5CScripts%5Cpython.exe%20-m%20pytest%20-q%20-rs%20--tb%3Dshort%20tests%2Ftest_workday_forms.py%20tests%2Ftest_workday_browser.py%20tests%2Ftest_confirmed_answers.py%20tests%2Ftest_ui_workday.py%20tests%2Ftest_ui_fill.py%0A%60%60%60)
 
-Filter the inbox by stage and search term. Copy a compact set of unanswered fields for a single application.
+Check visible account details before editing controls and uploading files. Scope saved answers to one career site and match employment rows by role and dates.
 
 ```powershell
-python -m pytest -q tests/test_ui_applications_browser.py
+.\.venv\Scripts\python.exe -m pytest -q -rs --tb=short tests/test_workday_forms.py tests/test_workday_browser.py tests/test_confirmed_answers.py tests/test_ui_workday.py tests/test_ui_fill.py
 ```
 
-**Suggested comment**
+**Suggested review comment**
 
-> Please check that Back restores the filters and that copied questions contain field labels and IDs without applicant answers.
+> Verify that a conflicting email leaves an empty form untouched and that positions at the same employer remain separate.
 
-## 06. Support hosted Ashby applications
+## 05. Keep one posting history and undo the latest decision
 
-`feature/ashby-applications`  |  [Create PR][create-06]  |  [Review changes][diff-06]  |  [Find PR][find-06]
+`fix/application-history` into `main` | [Find PR](https://github.com/Jay-Parmar/hirejutsu/pulls?q=is%3Apr%20head%3Afix%2Fapplication-history%20base%3Amain) | [Review changes](https://github.com/Jay-Parmar/hirejutsu/compare/9099c3b059121e5d46807e7947e123a66d710100...fix/application-history) | [Create PR](https://github.com/Jay-Parmar/hirejutsu/compare/main...fix/application-history?expand=1&title=Keep%20one%20posting%20history%20and%20undo%20the%20latest%20decision&body=Share%20posting%20identity%20across%20saved%20links%2C%20picks%2C%20receipts%20and%20outreach.%20Guard%20Undo%20by%20event%20ID%20and%20require%20a%20fresh%20form%20review%20for%20a%20new%20attempt.%0A%0A%23%23%20Verification%0A%0A%60%60%60powershell%0A.%5C.venv%5CScripts%5Cpython.exe%20-m%20pytest%20-q%20-rs%20--tb%3Dshort%20tests%2Ftest_posting_identity.py%20tests%2Ftest_record_applied.py%20tests%2Ftest_application_receipts.py%20tests%2Ftest_ui_job.py%20tests%2Ftest_agent_coverage.py%0A%60%60%60)
 
-Recognize Ashby application links, check the posting and fill supported fields. Leave incomplete questions for review.
+Share posting identity across saved links, picks, receipts and outreach. Guard Undo by event ID and require a fresh form review for a new attempt.
 
 ```powershell
-python -m pytest -q tests/test_ashby_application.py tests/test_applications_command.py
+.\.venv\Scripts\python.exe -m pytest -q -rs --tb=short tests/test_posting_identity.py tests/test_record_applied.py tests/test_application_receipts.py tests/test_ui_job.py tests/test_agent_coverage.py
 ```
 
-**Suggested comment**
+**Suggested review comment**
 
-> Please check that the runner stays inside the selected application, leaves survey choices alone and stops if the posting changes.
+> Check a Workday link in two languages and two LinkedIn links for the same role. Undo should remove only the latest accidental receipt.
 
-## 07. Accept dropped resumes during setup
+## 06. Share changed-plan detection and batch writing checks
 
-`feature/resume-setup`  |  [Create PR][create-07]  |  [Review changes][diff-07]  |  [Find PR][find-07]
+`feature/agent-review` into `main` | [Find PR](https://github.com/Jay-Parmar/hirejutsu/pulls?q=is%3Apr%20head%3Afeature%2Fagent-review%20base%3Amain) | [Review changes](https://github.com/Jay-Parmar/hirejutsu/compare/f7fd341b5cdc725c1deb0d98196ebb7ba1732a76...feature/agent-review) | [Create PR](https://github.com/Jay-Parmar/hirejutsu/compare/main...feature/agent-review?expand=1&title=Share%20changed-plan%20detection%20and%20batch%20writing%20checks&body=Keep%20changed%20plans%20out%20of%20review%20and%20writing%2C%20emit%20one%20worker%20event%20per%20change%2C%20and%20track%20assisted%20jobs%20separately.%20Batch%20pending%20and%20draft%20checks%20using%20one%20local%20example%20bank.%0A%0A%23%23%20Verification%0A%0A%60%60%60powershell%0A.%5C.venv%5CScripts%5Cpython.exe%20-m%20pytest%20-q%20-rs%20--tb%3Dshort%20tests%2Ftest_plan_changes.py%20tests%2Ftest_writing_gate.py%20tests%2Ftest_writing.py%20tests%2Ftest_agent_worker.py%20tests%2Ftest_agent_coverage.py%0A%60%60%60)
 
-Support drag and drop alongside the file picker and keep setup progress readable in narrow windows.
+Keep changed plans out of review and writing, emit one worker event per change, and track assisted jobs separately. Batch pending and draft checks using one local example bank.
 
 ```powershell
-python -m pytest -q tests/test_ui_setup_screen.py tests/test_ui_setup.py
+.\.venv\Scripts\python.exe -m pytest -q -rs --tb=short tests/test_plan_changes.py tests/test_writing_gate.py tests/test_writing.py tests/test_agent_worker.py tests/test_agent_coverage.py
 ```
 
-**Suggested comment**
+**Suggested review comment**
 
-> Could you try an oversized file and an unsupported file, then pick a valid resume? Setup should recover without losing the current step.
+> Change a posting after a draft is saved. Confirm the worker emits one change, old questions disappear and a quiet check stays empty.
 
-## 08. List unanswered application questions as JSON
+## 07. Continue unfinished applications from Today
 
-`feature/application-questions`  |  [Create PR][create-08]  |  [Review changes][diff-08]  |  [Find PR][find-08]
+`feature/desktop-review` into `main` | [Find PR](https://github.com/Jay-Parmar/hirejutsu/pulls?q=is%3Apr%20head%3Afeature%2Fdesktop-review%20base%3Amain) | [Review changes](https://github.com/Jay-Parmar/hirejutsu/compare/74ea92fe841d52e3bbed0e5e7468a3a200e33692...feature/desktop-review) | [Create PR](https://github.com/Jay-Parmar/hirejutsu/compare/main...feature/desktop-review?expand=1&title=Continue%20unfinished%20applications%20from%20Today&body=Show%20open%20stages%20and%20earlier%20work%20on%20Today.%20Offer%20a%20manual%20confirmation%20after%20Workday%20review%20and%20use%20the%20exact%20event%20for%20Undo.%0A%0A%23%23%20Verification%0A%0A%60%60%60powershell%0A.%5C.venv%5CScripts%5Cpython.exe%20-m%20pytest%20-q%20-rs%20--tb%3Dshort%20tests%2Ftest_ui_today.py%20tests%2Ftest_ui_browser.py%20tests%2Ftest_ui_applications_browser.py%20tests%2Ftest_ui_writing_browser.py%20tests%2Ftest_ui_run.py%20tests%2Ftest_ui_watch.py%20tests%2Ftest_ui_run_browser.py%0A%60%60%60)
 
-Collect pending fields for open applications in pages of ten with the job ID, title, company and field labels.
+Show open stages and earlier work on Today. Offer a manual confirmation after Workday review and use the exact event for Undo.
 
 ```powershell
-python -m pytest -q tests/test_applications_command.py tests/test_application_store.py
+.\.venv\Scripts\python.exe -m pytest -q -rs --tb=short tests/test_ui_today.py tests/test_ui_browser.py tests/test_ui_applications_browser.py tests/test_ui_writing_browser.py tests/test_ui_run.py tests/test_ui_watch.py tests/test_ui_run_browser.py
 ```
 
-**Suggested comment**
+**Suggested review comment**
 
-> Please check that the second page starts after the last returned job ID and that closed jobs and saved answers stay out of the output.
+> Check Today with no new picks and with a narrow window. Continue later must leave a Workday application open.
 
-## 09. Verify applicant details and attachments before review
+## 08. Review LinkedIn drafts and confirm sent messages locally
 
-`feature/application-safety`  |  [Create PR][create-09]  |  [Review changes][diff-09]  |  [Find PR][find-09]
+`feature/outreach-review` into `main` | [Find PR](https://github.com/Jay-Parmar/hirejutsu/pulls?q=is%3Apr%20head%3Afeature%2Foutreach-review%20base%3Amain) | [Review changes](https://github.com/Jay-Parmar/hirejutsu/compare/258401834fd9a74801e61495c6d25bedaba394e0...feature/outreach-review) | [Create PR](https://github.com/Jay-Parmar/hirejutsu/compare/main...feature/outreach-review?expand=1&title=Review%20LinkedIn%20drafts%20and%20confirm%20sent%20messages%20locally&body=Repair%20LinkedIn%20rewrites%20and%20cache%20refreshes.%20Require%20destination%20evidence%20for%20attachments.%20Review%20registered%20exports%20by%20company%20in%20People%20and%20record%20only%20sends%20confirmed%20by%20the%20user.%0A%0A%23%23%20Verification%0A%0A%60%60%60powershell%0A.%5C.venv%5CScripts%5Cpython.exe%20-m%20pytest%20-q%20-rs%20--tb%3Dshort%20tests%2Ftest_linkedin_outreach.py%20tests%2Ftest_contacts.py%20tests%2Ftest_outreach.py%20tests%2Ftest_ui_linkedin.py%20tests%2Ftest_ui_people_screen.py%0A%60%60%60)
 
-Check the applicant before uploading, verify document contents and recheck the filled form. Keep published results after a restart and page through queue stages.
+Repair LinkedIn rewrites and cache refreshes. Require destination evidence for attachments. Review registered exports by company in People and record only sends confirmed by the user.
 
 ```powershell
-python -m pytest -q tests/test_fill_files.py tests/test_applications_command.py tests/test_application_store.py tests/test_lever_application.py tests/test_greenhouse_application.py tests/test_ashby_application.py
+.\.venv\Scripts\python.exe -m pytest -q -rs --tb=short tests/test_linkedin_outreach.py tests/test_contacts.py tests/test_outreach.py tests/test_ui_linkedin.py tests/test_ui_people_screen.py
 ```
 
-**Suggested comment**
+**Suggested review comment**
 
-> Please try a different prefilled email and a replaced resume with the same filename. Neither should reach ready for review. Also check that saved questions survive an interruption.
+> Review the recruiter source and attachment for a draft. Confirm that recording a send twice creates only one local contact note.
 
-## 10. Speed up ranking and skip closed jobs in daily tasks
+## 09. Recognize three manual portals and prefill submission records
 
-`feature/daily-workflow`  |  [Create PR][create-10]  |  [Review changes][diff-10]  |  [Find PR][find-10]
+`feature/manual-portals` into `main` | [Find PR](https://github.com/Jay-Parmar/hirejutsu/pulls?q=is%3Apr%20head%3Afeature%2Fmanual-portals%20base%3Amain) | [Review changes](https://github.com/Jay-Parmar/hirejutsu/compare/4faf7ecfa74403a86c0243479609ec72264d7d16...feature/manual-portals) | [Create PR](https://github.com/Jay-Parmar/hirejutsu/compare/main...feature/manual-portals?expand=1&title=Recognize%20three%20manual%20portals%20and%20prefill%20submission%20records&body=Recognize%20scoped%20posting%20aliases%20on%20SmartRecruiters%2C%20Workable%20and%20Recruitee.%20Keep%20the%20form%20manual%20and%20bind%20local%20logging%20to%20the%20selected%20job.%0A%0A%23%23%20Verification%0A%0A%60%60%60powershell%0A.%5C.venv%5CScripts%5Cpython.exe%20-m%20pytest%20-q%20-rs%20--tb%3Dshort%20tests%2Ftest_manual_destinations.py%20tests%2Ftest_ui_jobs.py%20tests%2Ftest_ui_applications_browser.py%0A%60%60%60)
 
-Skip unnecessary skill searches, refresh cached scores when inputs change and exclude closed postings from review and outreach. Keep prior contacts and pick numbers.
+Recognize scoped posting aliases on SmartRecruiters, Workable and Recruitee. Keep the form manual and bind local logging to the selected job.
 
 ```powershell
-python -m pytest -q tests/test_ranking.py tests/test_ai.py tests/test_track.py tests/test_ui_today.py tests/test_ui_outreach.py tests/test_ui_referrals.py
+.\.venv\Scripts\python.exe -m pytest -q -rs --tb=short tests/test_manual_destinations.py tests/test_ui_jobs.py tests/test_ui_applications_browser.py
 ```
 
-**Suggested comment**
+**Suggested review comment**
 
-> Could you close the middle pick and verify that the next pick keeps its number across Today, referrals and recruiter drafts? Please also compare the ranking order on unchanged inputs.
+> Check that changing the board or an unknown query parameter keeps two jobs distinct. Only the applicant opens the portal and confirms the submission.
 
-## 11. Search all jobs and prepare applications from job details
+## 10. Keep application dates and writing tasks consistent across views
 
-`feature/desktop-workflow`  |  [Create PR][create-11]  |  [Review changes][diff-11]  |  [Find PR][find-11]
+`fix/review-consistency` into `main` | [Find PR](https://github.com/Jay-Parmar/hirejutsu/pulls?q=is%3Apr%20head%3Afix%2Freview-consistency%20base%3Amain) | [Review changes](https://github.com/Jay-Parmar/hirejutsu/compare/8baf6affccb7db92e33e230695b722472f4a8eee...fix/review-consistency) | [Create PR](https://github.com/Jay-Parmar/hirejutsu/compare/main...fix/review-consistency?expand=1&title=Keep%20application%20dates%20and%20writing%20tasks%20consistent%20across%20views&body=Keep%20unknown%20dates%20out%20of%20weekly%20totals%20and%20show%20prior%20submissions%20after%20a%20reset.%20Detect%20document%20changes%20on%20prepared%20plans.%20Classify%20questions%20using%20the%20full%20form%20and%20read%20only%20the%20requested%20job.%0A%0A%23%23%20Verification%0A%0A%60%60%60powershell%0A.%5C.venv%5CScripts%5Cpython.exe%20-m%20pytest%20-q%20-rs%20--tb%3Dshort%20tests%2Ftest_agent.py%20tests%2Ftest_track.py%20tests%2Ftest_ui_stats.py%20tests%2Ftest_ui_job.py%20tests%2Ftest_writing_gate.py%20tests%2Ftest_plan_changes.py%20tests%2Ftest_plan_documents.py%0A%60%60%60)
 
-Add paged search for every posting, open the selected application by ID and protect unsaved edits in Settings and Your details. Include the merge guide.
+Keep unknown dates out of weekly totals and show prior submissions after a reset. Detect document changes on prepared plans. Classify questions using the full form and read only the requested job.
 
 ```powershell
-python -m pytest -q tests/test_ui_job_search_browser.py tests/test_ui_applications_browser.py tests/test_ui_settings_screen.py tests/test_ui_details_screen.py
+.\.venv\Scripts\python.exe -m pytest -q -rs --tb=short tests/test_agent.py tests/test_track.py tests/test_ui_stats.py tests/test_ui_job.py tests/test_writing_gate.py tests/test_plan_changes.py tests/test_plan_documents.py
 ```
 
-**Suggested comment**
+**Suggested review comment**
 
-> Please search for a new job outside today's picks and prepare it. Check that the inbox shows only that ID. Then cancel a navigation away from an edited profile and check the draft.
+> Check an interview with no submission date and a form with repeated field IDs. Neither should contribute misleading counts or prompts.
 
-## 12. Run the daily workflow with compact agent commands
+## 11. Recheck exported drafts before using a recruiter email
 
-`feature/agent-workflow`  |  [Create PR][create-12]  |  [Review changes][diff-12]  |  [Find PR][find-12]
+`fix/outreach-preflight` into `main` | [Find PR](https://github.com/Jay-Parmar/hirejutsu/pulls?q=is%3Apr%20head%3Afix%2Foutreach-preflight%20base%3Amain) | [Review changes](https://github.com/Jay-Parmar/hirejutsu/compare/e56428501f155ba919a0423ec278fb0df34f26fb...fix/outreach-preflight) | [Create PR](https://github.com/Jay-Parmar/hirejutsu/compare/main...fix/outreach-preflight?expand=1&title=Recheck%20exported%20drafts%20before%20using%20a%20recruiter%20email&body=Withhold%20resumes%20on%20conflicting%20company%20evidence.%20Verify%20the%20posting%20and%20exported%20file%20before%20showing%20an%20unsent%20draft.%20Copy%20email%20text%20without%20claiming%20that%20a%20file%20is%20attached.%0A%0A%23%23%20Verification%0A%0A%60%60%60powershell%0A.%5C.venv%5CScripts%5Cpython.exe%20-m%20pytest%20-q%20-rs%20--tb%3Dshort%20tests%2Ftest_contacts.py%20tests%2Ftest_outreach.py%20tests%2Ftest_linkedin_outreach.py%20tests%2Ftest_ui_linkedin.py%20tests%2Ftest_ui_people_screen.py%0A%60%60%60)
 
-Rank and prepare jobs locally in one call, check for changes and request details only when needed. Keep form submission with the applicant.
+Withhold resumes on conflicting company evidence. Verify the posting and exported file before showing an unsent draft. Copy email text without claiming that a file is attached.
 
 ```powershell
-python -m pytest -q tests/test_agent.py tests/test_agent_run.py tests/test_agent_jobs.py tests/test_agent_tasks.py tests/test_cli.py
+.\.venv\Scripts\python.exe -m pytest -q -rs --tb=short tests/test_contacts.py tests/test_outreach.py tests/test_linkedin_outreach.py tests/test_ui_linkedin.py tests/test_ui_people_screen.py
 ```
 
-**Suggested comment**
+**Suggested review comment**
 
-> Please try a ten-job local run with AI enabled, then repeat it with the inbox revision. Check that the second response is empty, no model was called and partial failures still appear.
+> Try an outdated export and a listing with conflicting company domains. Verify the draft cannot claim an unverified attachment.
 
-## 13. Reuse model replies and limit the context for custom answers
+## 12. Publish the ordered review checklist
 
-`feature/model-reuse`  |  [Create PR][create-13]  |  [Review changes][diff-13]  |  [Find PR][find-13]
+`feature/review-handoff` into `main` | [Find PR](https://github.com/Jay-Parmar/hirejutsu/pulls?q=is%3Apr%20head%3Afeature%2Freview-handoff%20base%3Amain) | [Review changes](https://github.com/Jay-Parmar/hirejutsu/compare/0b1589553a5ab6a7337722993593be11bac85419...feature/review-handoff) | [Create PR](https://github.com/Jay-Parmar/hirejutsu/compare/main...feature/review-handoff?expand=1&title=Publish%20the%20ordered%20review%20checklist&body=Replace%20the%20completed%20checklist%20with%20the%20current%20branches%2C%20focused%20test%20commands%20and%20suggested%20review%20comments.%20Keep%20the%20previous%20guide%20available%20through%20its%20commit.%0A%0A%23%23%20Verification%0A%0A%60%60%60powershell%0A.%5C.venv%5CScripts%5Cpython.exe%20-m%20pytest%20-q%20-rs%20--tb%3Dshort%0A%60%60%60)
 
-Reuse matching AI replies locally for seven days, trim extra prompt spacing and allow a refresh or opt-out. Let an agent request up to three relevant work examples for one open application.
+Replace the completed checklist with the current branches, focused test commands and suggested review comments. Keep the previous guide available through its commit.
 
 ```powershell
-python -m pytest -q tests/test_agent.py tests/test_ai.py tests/test_ai_command.py tests/test_store.py tests/test_outreach_command.py tests/test_ui_outreach.py
+.\.venv\Scripts\python.exe -m pytest -q -rs --tb=short
 ```
 
-**Suggested comment**
+**Suggested review comment**
 
-> Please check that repeated prompts skip the provider and changed inputs request a fresh reply. For a custom question, verify that examples appear only when requested for one job.
+> Check that each creation link targets main and that the review links cover one step each.
 
-## 14. Protect scoring explanations and measure model usage
+## One combined PR
 
-`feature/model-privacy`  |  [Create PR][create-14]  |  [Review changes][diff-14]  |  [Find PR][find-14]
-
-Remove provider response bodies from errors and reject explanations that echo private inputs. Count calls, reused results and reported tokens locally. Show portal handoffs in Insights.
-
-```powershell
-python -m pytest -q tests/test_ai.py tests/test_ai_command.py tests/test_ui_stats.py
-```
-
-**Suggested comment**
-
-> Please check the logs and exports with a fake provider that echoes the resume. Verify the usage summary distinguishes reported tokens from unmetered requests.
-
-## 15. Preview local backups, restores and cleanup
-
-`feature/local-recovery`  |  [Create PR][create-15]  |  [Review changes][diff-15]  |  [Find PR][find-15]
-
-Replace YAML files atomically. Preview backups, verify a local snapshot before restoring to a new profile and preview removal of old untracked data.
-
-```powershell
-python -m pytest -q tests/test_backup.py tests/test_yamlfile.py tests/test_store.py
-```
-
-**Suggested comment**
-
-> Please interrupt a settings write and restore a synthetic profile. Confirm history survives while browser sessions and cached model replies stay out.
-
-## 16. Keep each vacancy tied to its original destination
-
-`feature/posting-identity`  |  [Create PR][create-16]  |  [Review changes][diff-16]  |  [Find PR][find-16]
-
-Distinguish hosted posting IDs, locations and technical titles. Prevent duplicate picks and plans across sources. Preserve work requirements when a nearby clause says sponsorship is unavailable.
-
-```powershell
-python -m pytest -q tests/test_posting_identity.py tests/test_eligibility.py tests/test_direct.py tests/test_ranking.py
-```
-
-**Suggested comment**
-
-> Please try a repeated posting through a second source and two roles at different locations. Only the repeated posting should be suppressed.
-
-## 17. Keep refreshes in order and surface source failures
-
-`feature/source-health`  |  [Create PR][create-17]  |  [Review changes][diff-17]  |  [Find PR][find-17]
-
-Refresh changed or expired details. Save each source atomically, skip stale runs and recheck concurrent picks. Show source health and let users retry failed sources without sending a report.
-
-```powershell
-python -m pytest -q tests/test_pipeline.py tests/test_ats.py tests/test_ui_health.py tests/test_store.py tests/test_daily_command.py
-```
-
-**Suggested comment**
-
-> Please finish two refreshes in reverse order and check the latest listing wins. Confirm a failed refresh and a successful empty board look different.
-
-## 18. Track submissions and follow-ups by attempt
-
-`feature/application-receipts`  |  [Create PR][create-18]  |  [Review changes][diff-18]  |  [Find PR][find-18]
-
-Save a receipt for each application, distinguish confirmed files from estimates and use that history for interview preparation. Align follow-ups and eligibility for new outreach.
-
-```powershell
-python -m pytest -q tests/test_application_receipts.py tests/test_learning.py tests/test_prep.py tests/test_ui_followups.py tests/test_outreach.py tests/test_referrals.py
-```
-
-**Suggested comment**
-
-> Please reset a synthetic application after an interview and apply again. Check the old interview stays in history and the new attempt has its own follow-up date.
-
-## 19. Run a quiet local worker and read only changed jobs
-
-`feature/agent-worker`  |  [Create PR][create-19]  |  [Review changes][diff-19]  |  [Find PR][find-19]
-
-Add stable cursors, interrupted session detection and a local event log. Rank and prepare jobs without calling a model. Provide an optional schedule and a coverage summary.
-
-```powershell
-python -m pytest -q tests/test_agent.py tests/test_agent_worker.py tests/test_agent_schedule.py tests/test_agent_coverage.py
-```
-
-**Suggested comment**
-
-> Please drain a changing queue and rerun the worker with no changes. Confirm no model, browser, notification or installation runs during a routine pass.
-
-## 20. Verify applicants and match sensitive answers to exact questions
-
-`feature/verified-answers`  |  [Create PR][create-20]  |  [Review changes][diff-20]  |  [Find PR][find-20]
-
-Use the same guarded hosted form flow for saved jobs and pasted links. Check identity after uploads, require scoped answers for sensitive facts and leave unsupported decisions to the applicant.
-
-```powershell
-python -m pytest -q tests/test_confirmed_answers.py tests/test_workday_forms.py tests/test_fill_command.py tests/test_lever_application.py
-```
-
-**Suggested comment**
-
-> Please check the seven sensitive questions in the local Lever fixture. Confirm a mismatched account stops further writes and missing facts stay blank.
-
-## 21. Make the desktop application queue faster to review
-
-`feature/review-queue`  |  [Create PR][create-21]  |  [Review changes][diff-21]  |  [Find PR][find-21]
-
-Page and search the queue. Show destination, changed plan details and attachment confirmations. Preserve setup edits, fix keyboard selection and preview search rules before saving.
-
-```powershell
-python -m pytest -q tests/test_ui_applications.py tests/test_ui_applications_browser.py tests/test_ui_settings_screen.py tests/test_ui_setup_screen.py tests/test_ui_insights_screen.py
-```
-
-**Suggested comment**
-
-> Please change a prepared job, filter a large queue and submit a synthetic outcome manually. Check focus and file confirmation remain tied to the selected job.
-
-## 22. Review a proposed answer before using it once
-
-`feature/writing-review`  |  [Create PR][create-22]  |  [Review changes][diff-22]  |  [Find PR][find-22]
-
-Collect only unanswered writing prompts, accept draft batches with supporting evidence and let the applicant edit and approve one field in the open browser.
-
-```powershell
-python -m pytest -q tests/test_writing.py tests/test_writing_browser.py tests/test_ui_writing_browser.py tests/test_applications_command.py
-```
-
-**Suggested comment**
-
-> Please change the field or profile after drafting and confirm the draft cannot write to the changed form. A valid approval should fill one field without submitting.
-
-## 23. Tighten recovery and verify application links before writing
-
-`feature/recovery-checks`  |  [Create PR][create-23]  |  [Review changes][diff-23]  |  [Find PR][find-23]
-
-Check snapshot contents and report cleanup, protect conflicting provider IDs, match pasted links against earlier applications and keep approved answers locked during browser updates. Add a Windows test workflow.
-
-```powershell
-python -m pytest -q tests/test_backup.py tests/test_report.py tests/test_pipeline.py tests/test_posting_identity.py tests/test_fill_command.py tests/test_writing_browser.py tests/test_ui_applications.py
-```
-
-**Suggested comment**
-
-> Please check a pasted tracking URL against an earlier receipt and confirm a changed field stays empty. Check the Windows workflow uses isolated test data.
-
-## 24. Limit optional model scoring to close decisions
-
-`feature/score-window`  |  [Create PR][create-24]  |  [Review changes][diff-24]  |  [Find PR][find-24]
-
-Allow an optional score margin around the last local pick. Skip uncontested lists, reuse matching scores and report how many picks changed. Leave agent ranking local.
-
-```powershell
-python -m pytest -q tests/test_ai.py tests/test_daily.py tests/test_agent_run.py tests/test_ai_command.py tests/test_daily_command.py
-```
-
-**Suggested comment**
-
-> Please compare exact ties with a clear winner. Verify a clear winner makes no model request with the margin set and the default scoring path is unchanged.
-
-## 25. Show changed requirements and send only unfinished writing to an agent
-
-`feature/review-workflow`  |  [Create PR][create-25]  |  [Review changes][diff-25]  |  [Find PR][find-25]
-
-Compare prepared posting excerpts, show answer sources and label the next action for unanswered fields. Suppress empty writing batches and protect saved links and local pick history during backup.
-
-```powershell
-python -m pytest -q tests/test_writing_gate.py tests/test_writing.py tests/test_writing_browser.py tests/test_confirmed_answers.py tests/test_ui_applications.py tests/test_ui_applications_browser.py tests/test_backup.py
-```
-
-**Suggested comment**
-
-> Please compare an edited posting, run the quiet writing check before and after saving a draft, then verify a restored profile keeps receipts and clears approvals.
-
-[create-01]: https://github.com/Jay-Parmar/hirejutsu/compare/main...feature/lever-applications?expand=1&title=Prepare%20and%20fill%20Lever%20applications%20for%20review&body=Bind%20documents%20to%20the%20saved%20job%2C%20store%20the%20application%20plan%20and%20fill%20the%20verified%20Lever%20form.%20The%20applicant%20reviews%20and%20submits%20it%20in%20the%20browser.%0A%0A%23%23%20How%20to%20check%0A%0A%60%60%60powershell%0Apython%20-m%20pytest%20-q%20tests%2Ftest_application_store.py%20tests%2Ftest_applications_command.py%20tests%2Ftest_lever_application.py%20tests%2Ftest_fill_files.py%0A%60%60%60
-[diff-01]: https://github.com/Jay-Parmar/hirejutsu/compare/76b365bc94810858e56fd76c3604e697a5e0d0cc...feature/lever-applications
-[find-01]: https://github.com/Jay-Parmar/hirejutsu/pulls?q=is%3Apr%20head%3Afeature%2Flever-applications
-[create-02]: https://github.com/Jay-Parmar/hirejutsu/compare/main...feature/application-inbox?expand=1&title=Add%20a%20desktop%20application%20inbox&body=Show%20open%20picks%20and%20prepared%20jobs%20in%20Applications.%20Let%20the%20applicant%20check%20attachments%2C%20prepare%20a%20job%20and%20follow%20the%20browser%20session.%0A%0A%23%23%20How%20to%20check%0A%0A%60%60%60powershell%0Apython%20-m%20pytest%20-q%20tests%2Ftest_ui_applications.py%20tests%2Ftest_ui_applications_browser.py%0A%60%60%60
-[diff-02]: https://github.com/Jay-Parmar/hirejutsu/compare/0060b510a2259ea823a522ee52d503b08099de6d...feature/application-inbox
-[find-02]: https://github.com/Jay-Parmar/hirejutsu/pulls?q=is%3Apr%20head%3Afeature%2Fapplication-inbox
-[create-03]: https://github.com/Jay-Parmar/hirejutsu/compare/main...feature/greenhouse-applications?expand=1&title=Support%20hosted%20Greenhouse%20applications&body=Use%20the%20same%20review%20flow%20on%20hosted%20Greenhouse%20boards.%20Check%20the%20company%2C%20job%20ID%20and%20destination%20before%20writing%20fields.%0A%0A%23%23%20How%20to%20check%0A%0A%60%60%60powershell%0Apython%20-m%20pytest%20-q%20tests%2Ftest_greenhouse_application.py%20tests%2Ftest_lever_application.py%0A%60%60%60
-[diff-03]: https://github.com/Jay-Parmar/hirejutsu/compare/9c4c48d47179530d0f2e2a5f07d2845cb2e6d809...feature/greenhouse-applications
-[find-03]: https://github.com/Jay-Parmar/hirejutsu/pulls?q=is%3Apr%20head%3Afeature%2Fgreenhouse-applications
-[create-04]: https://github.com/Jay-Parmar/hirejutsu/compare/main...feature/desktop-dashboard?expand=1&title=Show%20daily%20progress%20and%20group%20desktop%20navigation&body=Group%20the%20sidebar%20by%20task%2C%20make%20quick%20search%20clickable%20and%20show%20the%20picks%20still%20awaiting%20review.%0A%0A%23%23%20How%20to%20check%0A%0A%60%60%60powershell%0Apython%20-m%20pytest%20-q%20tests%2Ftest_ui_browser.py%20tests%2Ftest_ui_today.py%0A%60%60%60
-[diff-04]: https://github.com/Jay-Parmar/hirejutsu/compare/587a3aab4218f8fb791c348ff933c23d88279763...feature/desktop-dashboard
-[find-04]: https://github.com/Jay-Parmar/hirejutsu/pulls?q=is%3Apr%20head%3Afeature%2Fdesktop-dashboard
-[create-05]: https://github.com/Jay-Parmar/hirejutsu/compare/main...feature/inbox-filters?expand=1&title=Filter%20applications%20and%20copy%20open%20questions&body=Filter%20the%20inbox%20by%20stage%20and%20search%20term.%20Copy%20a%20compact%20set%20of%20unanswered%20fields%20for%20a%20single%20application.%0A%0A%23%23%20How%20to%20check%0A%0A%60%60%60powershell%0Apython%20-m%20pytest%20-q%20tests%2Ftest_ui_applications_browser.py%0A%60%60%60
-[diff-05]: https://github.com/Jay-Parmar/hirejutsu/compare/78d9b7beea995aa5a30a9c969258d90f9ed47c70...feature/inbox-filters
-[find-05]: https://github.com/Jay-Parmar/hirejutsu/pulls?q=is%3Apr%20head%3Afeature%2Finbox-filters
-[create-06]: https://github.com/Jay-Parmar/hirejutsu/compare/main...feature/ashby-applications?expand=1&title=Support%20hosted%20Ashby%20applications&body=Recognize%20Ashby%20application%20links%2C%20check%20the%20posting%20and%20fill%20supported%20fields.%20Leave%20incomplete%20questions%20for%20review.%0A%0A%23%23%20How%20to%20check%0A%0A%60%60%60powershell%0Apython%20-m%20pytest%20-q%20tests%2Ftest_ashby_application.py%20tests%2Ftest_applications_command.py%0A%60%60%60
-[diff-06]: https://github.com/Jay-Parmar/hirejutsu/compare/10c29ef3d750c0357a4c788f89062d5984c05cf5...feature/ashby-applications
-[find-06]: https://github.com/Jay-Parmar/hirejutsu/pulls?q=is%3Apr%20head%3Afeature%2Fashby-applications
-[create-07]: https://github.com/Jay-Parmar/hirejutsu/compare/main...feature/resume-setup?expand=1&title=Accept%20dropped%20resumes%20during%20setup&body=Support%20drag%20and%20drop%20alongside%20the%20file%20picker%20and%20keep%20setup%20progress%20readable%20in%20narrow%20windows.%0A%0A%23%23%20How%20to%20check%0A%0A%60%60%60powershell%0Apython%20-m%20pytest%20-q%20tests%2Ftest_ui_setup_screen.py%20tests%2Ftest_ui_setup.py%0A%60%60%60
-[diff-07]: https://github.com/Jay-Parmar/hirejutsu/compare/fd1ec58c5733f5c615d7974f9ca1921612ff5574...feature/resume-setup
-[find-07]: https://github.com/Jay-Parmar/hirejutsu/pulls?q=is%3Apr%20head%3Afeature%2Fresume-setup
-[create-08]: https://github.com/Jay-Parmar/hirejutsu/compare/main...feature/application-questions?expand=1&title=List%20unanswered%20application%20questions%20as%20JSON&body=Collect%20pending%20fields%20for%20open%20applications%20in%20pages%20of%20ten%20with%20the%20job%20ID%2C%20title%2C%20company%20and%20field%20labels.%0A%0A%23%23%20How%20to%20check%0A%0A%60%60%60powershell%0Apython%20-m%20pytest%20-q%20tests%2Ftest_applications_command.py%20tests%2Ftest_application_store.py%0A%60%60%60
-[diff-08]: https://github.com/Jay-Parmar/hirejutsu/compare/d131f993b793f12a71d8e939b58265e2559909cd...feature/application-questions
-[find-08]: https://github.com/Jay-Parmar/hirejutsu/pulls?q=is%3Apr%20head%3Afeature%2Fapplication-questions
-[create-09]: https://github.com/Jay-Parmar/hirejutsu/compare/main...feature/application-safety?expand=1&title=Verify%20applicant%20details%20and%20attachments%20before%20review&body=Check%20the%20applicant%20before%20uploading%2C%20verify%20document%20contents%20and%20recheck%20the%20filled%20form.%20Keep%20published%20results%20after%20a%20restart%20and%20page%20through%20queue%20stages.%0A%0A%23%23%20How%20to%20check%0A%0A%60%60%60powershell%0Apython%20-m%20pytest%20-q%20tests%2Ftest_fill_files.py%20tests%2Ftest_applications_command.py%20tests%2Ftest_application_store.py%20tests%2Ftest_lever_application.py%20tests%2Ftest_greenhouse_application.py%20tests%2Ftest_ashby_application.py%0A%60%60%60
-[diff-09]: https://github.com/Jay-Parmar/hirejutsu/compare/37b46a9b6054f191a85a36ddbcb7055189d6ce53...feature/application-safety
-[find-09]: https://github.com/Jay-Parmar/hirejutsu/pulls?q=is%3Apr%20head%3Afeature%2Fapplication-safety
-[create-10]: https://github.com/Jay-Parmar/hirejutsu/compare/main...feature/daily-workflow?expand=1&title=Speed%20up%20ranking%20and%20skip%20closed%20jobs%20in%20daily%20tasks&body=Skip%20unnecessary%20skill%20searches%2C%20refresh%20cached%20scores%20when%20inputs%20change%20and%20exclude%20closed%20postings%20from%20review%20and%20outreach.%20Keep%20prior%20contacts%20and%20pick%20numbers.%0A%0A%23%23%20How%20to%20check%0A%0A%60%60%60powershell%0Apython%20-m%20pytest%20-q%20tests%2Ftest_ranking.py%20tests%2Ftest_ai.py%20tests%2Ftest_track.py%20tests%2Ftest_ui_today.py%20tests%2Ftest_ui_outreach.py%20tests%2Ftest_ui_referrals.py%0A%60%60%60
-[diff-10]: https://github.com/Jay-Parmar/hirejutsu/compare/96669f04c0920fd8b31ce076f41cee0425422bc8...feature/daily-workflow
-[find-10]: https://github.com/Jay-Parmar/hirejutsu/pulls?q=is%3Apr%20head%3Afeature%2Fdaily-workflow
-[create-11]: https://github.com/Jay-Parmar/hirejutsu/compare/main...feature/desktop-workflow?expand=1&title=Search%20all%20jobs%20and%20prepare%20applications%20from%20job%20details&body=Add%20paged%20search%20for%20every%20posting%2C%20open%20the%20selected%20application%20by%20ID%20and%20protect%20unsaved%20edits%20in%20Settings%20and%20Your%20details.%20Include%20the%20merge%20guide.%0A%0A%23%23%20How%20to%20check%0A%0A%60%60%60powershell%0Apython%20-m%20pytest%20-q%20tests%2Ftest_ui_job_search_browser.py%20tests%2Ftest_ui_applications_browser.py%20tests%2Ftest_ui_settings_screen.py%20tests%2Ftest_ui_details_screen.py%0A%60%60%60
-[diff-11]: https://github.com/Jay-Parmar/hirejutsu/compare/646e7ba7fc9f90683c822cd3daeb43a1fb3d20e2...feature/desktop-workflow
-[find-11]: https://github.com/Jay-Parmar/hirejutsu/pulls?q=is%3Apr%20head%3Afeature%2Fdesktop-workflow
-[create-12]: https://github.com/Jay-Parmar/hirejutsu/compare/main...feature/agent-workflow?expand=1&title=Run%20the%20daily%20workflow%20with%20compact%20agent%20commands&body=Rank%20and%20prepare%20jobs%20locally%20in%20one%20call%2C%20check%20for%20changes%20and%20request%20details%20only%20when%20needed.%20Keep%20form%20submission%20with%20the%20applicant.%0A%0A%23%23%20How%20to%20check%0A%0A%60%60%60powershell%0Apython%20-m%20pytest%20-q%20tests%2Ftest_agent.py%20tests%2Ftest_agent_run.py%20tests%2Ftest_agent_jobs.py%20tests%2Ftest_agent_tasks.py%20tests%2Ftest_cli.py%0A%60%60%60
-[diff-12]: https://github.com/Jay-Parmar/hirejutsu/compare/440ab0d373fc966d255f9eb5b17c7b172b9c20dc...feature/agent-workflow
-[find-12]: https://github.com/Jay-Parmar/hirejutsu/pulls?q=is%3Apr%20head%3Afeature%2Fagent-workflow
-[create-13]: https://github.com/Jay-Parmar/hirejutsu/compare/main...feature/model-reuse?expand=1&title=Reuse%20model%20replies%20and%20limit%20the%20context%20for%20custom%20answers&body=Reuse%20matching%20AI%20replies%20locally%20for%20seven%20days%2C%20trim%20extra%20prompt%20spacing%20and%20allow%20a%20refresh%20or%20opt-out.%20Let%20an%20agent%20request%20up%20to%20three%20relevant%20work%20examples%20for%20one%20open%20application.%0A%0A%23%23%20How%20to%20check%0A%0A%60%60%60powershell%0Apython%20-m%20pytest%20-q%20tests%2Ftest_agent.py%20tests%2Ftest_ai.py%20tests%2Ftest_ai_command.py%20tests%2Ftest_store.py%20tests%2Ftest_outreach_command.py%20tests%2Ftest_ui_outreach.py%0A%60%60%60
-[diff-13]: https://github.com/Jay-Parmar/hirejutsu/compare/33c53b27bc98a72429de2d8f65b672b657ec2cbe...feature/model-reuse
-[find-13]: https://github.com/Jay-Parmar/hirejutsu/pulls?q=is%3Apr%20head%3Afeature%2Fmodel-reuse
-[create-14]: https://github.com/Jay-Parmar/hirejutsu/compare/main...feature/model-privacy?expand=1&title=Protect%20scoring%20explanations%20and%20measure%20model%20usage&body=Remove%20provider%20response%20bodies%20from%20errors%20and%20reject%20explanations%20that%20echo%20private%20inputs.%20Count%20calls%2C%20reused%20results%20and%20reported%20tokens%20locally.%20Show%20portal%20handoffs%20in%20Insights.%0A%0A%23%23%20How%20to%20check%0A%0A%60%60%60powershell%0Apython%20-m%20pytest%20-q%20tests%2Ftest_ai.py%20tests%2Ftest_ai_command.py%20tests%2Ftest_ui_stats.py%0A%60%60%60
-[diff-14]: https://github.com/Jay-Parmar/hirejutsu/compare/f0dd6a5eed276fec0445d7e802c80190945b185b...feature/model-privacy
-[find-14]: https://github.com/Jay-Parmar/hirejutsu/pulls?q=is%3Apr%20head%3Afeature%2Fmodel-privacy
-[create-15]: https://github.com/Jay-Parmar/hirejutsu/compare/main...feature/local-recovery?expand=1&title=Preview%20local%20backups%2C%20restores%20and%20cleanup&body=Replace%20YAML%20files%20atomically.%20Preview%20backups%2C%20verify%20a%20local%20snapshot%20before%20restoring%20to%20a%20new%20profile%20and%20preview%20removal%20of%20old%20untracked%20data.%0A%0A%23%23%20How%20to%20check%0A%0A%60%60%60powershell%0Apython%20-m%20pytest%20-q%20tests%2Ftest_backup.py%20tests%2Ftest_yamlfile.py%20tests%2Ftest_store.py%0A%60%60%60
-[diff-15]: https://github.com/Jay-Parmar/hirejutsu/compare/fbc73c78541f2c0294d9a5d30b11490e9d18e88b...feature/local-recovery
-[find-15]: https://github.com/Jay-Parmar/hirejutsu/pulls?q=is%3Apr%20head%3Afeature%2Flocal-recovery
-[create-16]: https://github.com/Jay-Parmar/hirejutsu/compare/main...feature/posting-identity?expand=1&title=Keep%20each%20vacancy%20tied%20to%20its%20original%20destination&body=Distinguish%20hosted%20posting%20IDs%2C%20locations%20and%20technical%20titles.%20Prevent%20duplicate%20picks%20and%20plans%20across%20sources.%20Preserve%20work%20requirements%20when%20a%20nearby%20clause%20says%20sponsorship%20is%20unavailable.%0A%0A%23%23%20How%20to%20check%0A%0A%60%60%60powershell%0Apython%20-m%20pytest%20-q%20tests%2Ftest_posting_identity.py%20tests%2Ftest_eligibility.py%20tests%2Ftest_direct.py%20tests%2Ftest_ranking.py%0A%60%60%60
-[diff-16]: https://github.com/Jay-Parmar/hirejutsu/compare/a3060c497471bdfa240764bd94ad03f665886bcb...feature/posting-identity
-[find-16]: https://github.com/Jay-Parmar/hirejutsu/pulls?q=is%3Apr%20head%3Afeature%2Fposting-identity
-[create-17]: https://github.com/Jay-Parmar/hirejutsu/compare/main...feature/source-health?expand=1&title=Keep%20refreshes%20in%20order%20and%20surface%20source%20failures&body=Refresh%20changed%20or%20expired%20details.%20Save%20each%20source%20atomically%2C%20skip%20stale%20runs%20and%20recheck%20concurrent%20picks.%20Show%20source%20health%20and%20let%20users%20retry%20failed%20sources%20without%20sending%20a%20report.%0A%0A%23%23%20How%20to%20check%0A%0A%60%60%60powershell%0Apython%20-m%20pytest%20-q%20tests%2Ftest_pipeline.py%20tests%2Ftest_ats.py%20tests%2Ftest_ui_health.py%20tests%2Ftest_store.py%20tests%2Ftest_daily_command.py%0A%60%60%60
-[diff-17]: https://github.com/Jay-Parmar/hirejutsu/compare/c5a2055fd2d76044b2f1d5216e1cd96131222d33...feature/source-health
-[find-17]: https://github.com/Jay-Parmar/hirejutsu/pulls?q=is%3Apr%20head%3Afeature%2Fsource-health
-[create-18]: https://github.com/Jay-Parmar/hirejutsu/compare/main...feature/application-receipts?expand=1&title=Track%20submissions%20and%20follow-ups%20by%20attempt&body=Save%20a%20receipt%20for%20each%20application%2C%20distinguish%20confirmed%20files%20from%20estimates%20and%20use%20that%20history%20for%20interview%20preparation.%20Align%20follow-ups%20and%20eligibility%20for%20new%20outreach.%0A%0A%23%23%20How%20to%20check%0A%0A%60%60%60powershell%0Apython%20-m%20pytest%20-q%20tests%2Ftest_application_receipts.py%20tests%2Ftest_learning.py%20tests%2Ftest_prep.py%20tests%2Ftest_ui_followups.py%20tests%2Ftest_outreach.py%20tests%2Ftest_referrals.py%0A%60%60%60
-[diff-18]: https://github.com/Jay-Parmar/hirejutsu/compare/8389beb93bb7b1d99a18b00f55b431ca71ea3e43...feature/application-receipts
-[find-18]: https://github.com/Jay-Parmar/hirejutsu/pulls?q=is%3Apr%20head%3Afeature%2Fapplication-receipts
-[create-19]: https://github.com/Jay-Parmar/hirejutsu/compare/main...feature/agent-worker?expand=1&title=Run%20a%20quiet%20local%20worker%20and%20read%20only%20changed%20jobs&body=Add%20stable%20cursors%2C%20interrupted%20session%20detection%20and%20a%20local%20event%20log.%20Rank%20and%20prepare%20jobs%20without%20calling%20a%20model.%20Provide%20an%20optional%20schedule%20and%20a%20coverage%20summary.%0A%0A%23%23%20How%20to%20check%0A%0A%60%60%60powershell%0Apython%20-m%20pytest%20-q%20tests%2Ftest_agent.py%20tests%2Ftest_agent_worker.py%20tests%2Ftest_agent_schedule.py%20tests%2Ftest_agent_coverage.py%0A%60%60%60
-[diff-19]: https://github.com/Jay-Parmar/hirejutsu/compare/92569e22ad356894b16d8658ed5cc43988c26aaa...feature/agent-worker
-[find-19]: https://github.com/Jay-Parmar/hirejutsu/pulls?q=is%3Apr%20head%3Afeature%2Fagent-worker
-[create-20]: https://github.com/Jay-Parmar/hirejutsu/compare/main...feature/verified-answers?expand=1&title=Verify%20applicants%20and%20match%20sensitive%20answers%20to%20exact%20questions&body=Use%20the%20same%20guarded%20hosted%20form%20flow%20for%20saved%20jobs%20and%20pasted%20links.%20Check%20identity%20after%20uploads%2C%20require%20scoped%20answers%20for%20sensitive%20facts%20and%20leave%20unsupported%20decisions%20to%20the%20applicant.%0A%0A%23%23%20How%20to%20check%0A%0A%60%60%60powershell%0Apython%20-m%20pytest%20-q%20tests%2Ftest_confirmed_answers.py%20tests%2Ftest_workday_forms.py%20tests%2Ftest_fill_command.py%20tests%2Ftest_lever_application.py%0A%60%60%60
-[diff-20]: https://github.com/Jay-Parmar/hirejutsu/compare/639c37ff098699017d05b86fd274fa4c60753f35...feature/verified-answers
-[find-20]: https://github.com/Jay-Parmar/hirejutsu/pulls?q=is%3Apr%20head%3Afeature%2Fverified-answers
-[create-21]: https://github.com/Jay-Parmar/hirejutsu/compare/main...feature/review-queue?expand=1&title=Make%20the%20desktop%20application%20queue%20faster%20to%20review&body=Page%20and%20search%20the%20queue.%20Show%20destination%2C%20changed%20plan%20details%20and%20attachment%20confirmations.%20Preserve%20setup%20edits%2C%20fix%20keyboard%20selection%20and%20preview%20search%20rules%20before%20saving.%0A%0A%23%23%20How%20to%20check%0A%0A%60%60%60powershell%0Apython%20-m%20pytest%20-q%20tests%2Ftest_ui_applications.py%20tests%2Ftest_ui_applications_browser.py%20tests%2Ftest_ui_settings_screen.py%20tests%2Ftest_ui_setup_screen.py%20tests%2Ftest_ui_insights_screen.py%0A%60%60%60
-[diff-21]: https://github.com/Jay-Parmar/hirejutsu/compare/461cc7a4e9deca94e5a0a48539bf51b56a98b037...feature/review-queue
-[find-21]: https://github.com/Jay-Parmar/hirejutsu/pulls?q=is%3Apr%20head%3Afeature%2Freview-queue
-[create-22]: https://github.com/Jay-Parmar/hirejutsu/compare/main...feature/writing-review?expand=1&title=Review%20a%20proposed%20answer%20before%20using%20it%20once&body=Collect%20only%20unanswered%20writing%20prompts%2C%20accept%20draft%20batches%20with%20supporting%20evidence%20and%20let%20the%20applicant%20edit%20and%20approve%20one%20field%20in%20the%20open%20browser.%0A%0A%23%23%20How%20to%20check%0A%0A%60%60%60powershell%0Apython%20-m%20pytest%20-q%20tests%2Ftest_writing.py%20tests%2Ftest_writing_browser.py%20tests%2Ftest_ui_writing_browser.py%20tests%2Ftest_applications_command.py%0A%60%60%60
-[diff-22]: https://github.com/Jay-Parmar/hirejutsu/compare/5b37a3def3954ba26e8e76985ed3560fb68652f0...feature/writing-review
-[find-22]: https://github.com/Jay-Parmar/hirejutsu/pulls?q=is%3Apr%20head%3Afeature%2Fwriting-review
-[create-23]: https://github.com/Jay-Parmar/hirejutsu/compare/main...feature/recovery-checks?expand=1&title=Tighten%20recovery%20and%20verify%20application%20links%20before%20writing&body=Check%20snapshot%20contents%20and%20report%20cleanup%2C%20protect%20conflicting%20provider%20IDs%2C%20match%20pasted%20links%20against%20earlier%20applications%20and%20keep%20approved%20answers%20locked%20during%20browser%20updates.%20Add%20a%20Windows%20test%20workflow.%0A%0A%23%23%20How%20to%20check%0A%0A%60%60%60powershell%0Apython%20-m%20pytest%20-q%20tests%2Ftest_backup.py%20tests%2Ftest_report.py%20tests%2Ftest_pipeline.py%20tests%2Ftest_posting_identity.py%20tests%2Ftest_fill_command.py%20tests%2Ftest_writing_browser.py%20tests%2Ftest_ui_applications.py%0A%60%60%60
-[diff-23]: https://github.com/Jay-Parmar/hirejutsu/compare/18de5a29ac2409019bfae1a6c0975a791e1a3255...feature/recovery-checks
-[find-23]: https://github.com/Jay-Parmar/hirejutsu/pulls?q=is%3Apr%20head%3Afeature%2Frecovery-checks
-[create-24]: https://github.com/Jay-Parmar/hirejutsu/compare/main...feature/score-window?expand=1&title=Limit%20optional%20model%20scoring%20to%20close%20decisions&body=Allow%20an%20optional%20score%20margin%20around%20the%20last%20local%20pick.%20Skip%20uncontested%20lists%2C%20reuse%20matching%20scores%20and%20report%20how%20many%20picks%20changed.%20Leave%20agent%20ranking%20local.%0A%0A%23%23%20How%20to%20check%0A%0A%60%60%60powershell%0Apython%20-m%20pytest%20-q%20tests%2Ftest_ai.py%20tests%2Ftest_daily.py%20tests%2Ftest_agent_run.py%20tests%2Ftest_ai_command.py%20tests%2Ftest_daily_command.py%0A%60%60%60
-[diff-24]: https://github.com/Jay-Parmar/hirejutsu/compare/268aaed15d666ffc9842c38b048f802edf93812a...feature/score-window
-[find-24]: https://github.com/Jay-Parmar/hirejutsu/pulls?q=is%3Apr%20head%3Afeature%2Fscore-window
-[create-25]: https://github.com/Jay-Parmar/hirejutsu/compare/main...feature/review-workflow?expand=1&title=Show%20changed%20requirements%20and%20send%20only%20unfinished%20writing%20to%20an%20agent&body=Compare%20prepared%20posting%20excerpts%2C%20show%20answer%20sources%20and%20label%20the%20next%20action%20for%20unanswered%20fields.%20Suppress%20empty%20writing%20batches%20and%20protect%20saved%20links%20and%20local%20pick%20history%20during%20backup.%0A%0A%23%23%20How%20to%20check%0A%0A%60%60%60powershell%0Apython%20-m%20pytest%20-q%20tests%2Ftest_writing_gate.py%20tests%2Ftest_writing.py%20tests%2Ftest_writing_browser.py%20tests%2Ftest_confirmed_answers.py%20tests%2Ftest_ui_applications.py%20tests%2Ftest_ui_applications_browser.py%20tests%2Ftest_backup.py%0A%60%60%60
-[diff-25]: https://github.com/Jay-Parmar/hirejutsu/compare/bbe5d9abd5b8c993d9942f00194263b4e4c86bd6...feature/review-workflow
-[find-25]: https://github.com/Jay-Parmar/hirejutsu/pulls?q=is%3Apr%20head%3Afeature%2Freview-workflow
-[create-all]: https://github.com/Jay-Parmar/hirejutsu/compare/main...feature/review-workflow?expand=1&title=Prepare%20and%20review%20applications%20with%20a%20local%20worker&body=Bring%20the%20complete%20Hirejutsu%20update%20into%20main.%20Includes%20local%20discovery%20and%20ranking%2C%20verified%20hosted%20forms%2C%20a%20desktop%20review%20queue%2C%20optional%20writing%20assistance%2C%20attempt%20history%20and%20profile%20recovery.%20Submission%20stays%20with%20the%20applicant.%0A%0A%23%23%20How%20to%20check%0A%0A%60%60%60powershell%0Apython%20-m%20pytest%20-q%20-rs%20--tb%3Dshort%0A%60%60%60
+If none of these branches has merged and you prefer one review, use [the full diff](https://github.com/Jay-Parmar/hirejutsu/compare/db2cc760802e42d2ff1658a01659f048ecf500f2...feature/review-handoff) and [create one combined PR](https://github.com/Jay-Parmar/hirejutsu/compare/main...feature/review-handoff?expand=1&title=Improve%20Hirejutsu%20application%20review%2C%20search%20and%20outreach&body=Keep%20local%20agent%20runs%20small%2C%20surface%20changed%20applications%20and%20source%20failures%2C%20protect%20Workday%20steps%20and%20record%20verified%20outcomes.%20Add%20a%20shared%20Today%20queue%2C%20manual%20portal%20handoffs%20and%20local%20review%20of%20unsent%20LinkedIn%20drafts.%20Submission%20and%20sending%20remain%20with%20the%20applicant.%0A%0A%23%23%20Verification%0A%0A%60%60%60powershell%0A.%5C.venv%5CScripts%5Cpython.exe%20-m%20pytest%20-q%20-rs%20--tb%3Dshort%0A%60%60%60). This replaces all 12 steps above. Do not open both routes.
