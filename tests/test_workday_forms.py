@@ -369,6 +369,18 @@ def test_skills_already_in_the_box_are_kept():
     assert page.value(1) == "Java"
 
 
+def test_a_skills_box_removed_after_a_pick_keeps_the_successful_pick():
+    class LimitedSkills(FakePage):
+        def fill(self, field, value):
+            result = super().fill(field, value)
+            del self.items[field.ref]
+            return result
+
+    page = LimitedSkills([Field(1, ("skills",), "Skills", "prompt")])
+    report = fill_step(page, "My Experience", DETAILS, skills=["Python", "Django"])
+    assert page.filled == report.filled == [("Skills", "Python")]
+
+
 def resume_box(value="", section="Resume/CV"):
     return Field(1, ("file-upload-input-ref",), "Upload a file (5MB max)", "file", value, section=section)
 

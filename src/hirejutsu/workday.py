@@ -289,14 +289,17 @@ def fill_skills(page, skills: list[str], report: Report) -> None:
     found = find(page.fields(), want)
     if not found or not fillable(found):
         return
+    label = found.label
     added = []
     for skill in skills:
         # Looked up again for each skill, as the box changes with every pick.
         found = find(page.fields(), want)
-        if found and page.fill(found, skill):
+        if not found:
+            break
+        if page.fill(found, skill):
             added.append(skill)
     if added:
-        report.filled.append((found.label, ", ".join(added)))
+        report.filled.append((label, ", ".join(added)))
 
 
 def fill_links(page, links: dict, report: Report) -> None:
