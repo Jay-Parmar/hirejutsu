@@ -89,11 +89,50 @@ def test_stats_show_only_the_current_confirmed_resume(client, store):
     store.set_status(1, "interview")
     store.set_status(1, "offer")
     [row] = client.get("/api/stats")["resumes"]
+    assert row.pop("window") == {"mature": 0, "interviews": 0, "offers": 0, "positive": 0,
+                                 "rates": {"interviews": None, "offers": None, "positive": None}}
     assert row == {"name": "one.pdf", "version": "aaaaaaaa", "jobs": 1,
                    "interviews": 1, "offers": 1, "waiting": 0}
     store.set_status(1, "new")
     store.set_status(1, "applied")
     assert client.get("/api/stats")["resumes"] == []
+
+
+def test_versions_compare_only_confirmed_bytes_and_full_windows(client, store, tmp_path):
+    (tmp_path / "config.yaml").write_text("learning:\n  wait_days: 7\n  enabled: false\n", encoding="utf-8")
+    for number in range(1, 9):
+        found = Job("lever", str(number), "Engineer", f"Co {number}", f"https://jobs.lever.co/x/{number}")
+        store.upsert_jobs([found], days_ago(20))
+        name = "renamed" if number == 2 else "one"
+        digest = ("c" if number == 7 else "a") * 64
+        plan = {**PLAN, "job_key": found.key, "url": found.url,
+                "resume": {"path": f"private/{name}.pdf", "sha256": digest}}
+        store.prepare_application(number, plan)
+        assert store.claim_application(number, plan)
+        store.finish_application(number, {"status": "ready_for_review"})
+        store.release_application(number)
+        age = 2 if number == 6 else 10
+        store.set_status(number, "applied", at=days_ago(age), confirm_plan=plan if number != 8 else None)
+        if number in (1, 2, 3, 6, 7, 8):
+            store.set_status(number, "interview", at=days_ago(1 if number == 3 else age - 1))
+        if number == 1:
+            store.set_status(number, "offer", at=days_ago(3))
+        if number == 4:
+            store.set_status(number, "rejected", at=days_ago(7))
+    data = client.get("/api/stats")
+    original, changed = data["resumes"]
+    assert "private" not in str(data["resumes"])
+    assert "a" * 64 not in str(data["resumes"])
+    assert (original["name"], original["jobs"], original["interviews"], original["offers"]) == ("one.pdf", 6, 4, 1)
+    assert original["window"] == {"mature": 5, "interviews": 2, "offers": 1, "positive": 2,
+                                  "rates": {"interviews": "40%", "offers": "20%", "positive": "40%"}}
+    assert (changed["name"], changed["version"], changed["jobs"]) == ("one.pdf", "cccccccc", 1)
+    assert changed["window"]["rates"]["positive"] is None
+    comparison = data["comparison"]
+    assert comparison["days"] == 7 and comparison["enabled"] is False
+    [channel] = comparison["channels"]
+    assert (channel["label"], channel["jobs"], channel["window"]["mature"]) == ("on a career page", 8, 7)
+    assert channel["window"]["positive"] == 4
 
 
 def test_stats_counts_the_jobs_of_each_status_and_the_applications_of_each_week(client, store):

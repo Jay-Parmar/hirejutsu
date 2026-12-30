@@ -904,10 +904,14 @@ recognizes supported job board links to the same posting. On other sites, use th
 posting URL, including any job ID. Repeating the entry preserves the original note and history.
 If you need a new attempt or the link matches several jobs, use the job ID after checking the record.
 
-In **Insights**, unknown posting dates and channels have separate rows. **Resume versions**
-groups current attempts by the contents of the files you confirmed sending. Interviews and
-offers can both count for the same job. A saved plan by itself does not count as a sent file.
-Resetting an application keeps its receipts and requires a new review to confirm files again.
+In **Insights**, unknown posting dates and channels have separate rows. **Interviews and offers**
+and **Resume versions** use the same response window as ranking. Each rate needs five applications
+with known submission dates old enough to cover the whole window. Each job can reach both stages
+and counts once in the combined rate. A higher rate can also reflect which jobs you applied to.
+
+**Resume versions** groups current attempts by the contents of files you confirmed sending.
+A saved plan alone does not count. Expand **All confirmed submissions** to include recent
+applications and late responses. Resetting a job preserves receipts and starts a fresh review.
 
 Commands take job ids from the ID column, or today's pick numbers (the # column) with `-t`.
 

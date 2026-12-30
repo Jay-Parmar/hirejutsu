@@ -1,6 +1,6 @@
 """Learn from recorded applications and explain changes to daily picks."""
 
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta
 
 from .companies import ATSES
@@ -157,6 +157,13 @@ class Outcomes:
     def rate(self) -> float:
         return self.positive / self.mature if self.mature else 0.0
 
+    def comparison(self) -> dict:
+        """Show counts even when the group is too small to compare rates."""
+        counts = asdict(self)
+        rates = {key: f"{counts[key] / self.mature:.0%}" if self.mature >= FEW else None
+                 for key in ("interviews", "offers", "positive")}
+        return {**counts, "rates": rates}
+
 
 def outcomes(applications: list[Application], now: datetime, wait_days: int) -> Outcomes:
     """Give every submission the same time to reach an interview or offer."""
@@ -173,22 +180,22 @@ def outcomes(applications: list[Application], now: datetime, wait_days: int) -> 
     return result
 
 
-def resume_outcomes(applications: list[Application]) -> list[dict]:
+def resume_outcomes(applications: list[Application], now: datetime, wait_days: int) -> list[dict]:
     """Group current attempts by confirmed file content, even if the file was renamed."""
-    versions = {}
+    versions: dict[str, list[Application]] = {}
     for item in applications:
-        if not item.resume:
-            continue
-        digest = item.resume["sha256"]
-        row = versions.setdefault(digest, {
-            "name": item.resume["name"], "version": digest[:8], "jobs": 0,
-            "waiting": 0, "interviews": 0, "offers": 0,
+        if item.resume and item.submission_known:
+            versions.setdefault(item.resume["sha256"], []).append(item)
+    rows = []
+    for digest, items in versions.items():
+        rows.append({
+            "name": items[0].resume["name"], "version": digest[:8], "jobs": len(items),
+            "waiting": sum(not item.milestones for item in items),
+            "interviews": sum("interview" in item.milestones for item in items),
+            "offers": sum("offer" in item.milestones for item in items),
+            "window": outcomes(items, now, wait_days).comparison(),
         })
-        row["jobs"] += 1
-        row["waiting"] += not item.milestones
-        row["interviews"] += "interview" in item.milestones
-        row["offers"] += "offer" in item.milestones
-    return sorted(versions.values(), key=lambda row: (-row["jobs"], row["name"], row["version"]))
+    return sorted(rows, key=lambda row: (-row["window"]["mature"], -row["jobs"], row["name"], row["version"]))
 
 
 def channel(source: str) -> str:

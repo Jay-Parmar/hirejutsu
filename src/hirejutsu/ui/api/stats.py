@@ -8,7 +8,8 @@ from ... import agent_coverage, usage
 from ...commands.track import submission_weeks
 from ...followups import count
 from ...learning import (
-    FEW, Application, Group, answer_days, by_channel, by_score, by_timing, load_applications, resume_outcomes,
+    CHANNEL_MIN, FEW, LEARNING_DEFAULTS, Application, Group, answer_days, by_channel, by_score, by_timing,
+    channels, load_applications, outcomes, resume_outcomes,
 )
 from ...ranking import RANKING_DEFAULTS
 from ...skips import RECENT_DAYS, skip_reasons, suggestion
@@ -33,6 +34,9 @@ def stats(request: Request) -> dict:
     applied = store.applications()
     answered = sum(1 for _, _, got_answer in applied if got_answer)
     applications = load_applications(store)
+    now = datetime.now(timezone.utc)
+    learning = request.app.config.section("learning", LEARNING_DEFAULTS)
+    days = learning["wait_days"]
     # Applications by where and how, by how soon and by the score of the pick, each part with its groups.
     groups = (by_channel(applications), by_timing(applications), by_score(applications))
     parts = ([row(group) for group in found if group.applications] for found in groups)
@@ -47,7 +51,15 @@ def stats(request: Request) -> dict:
         "picks": store.pick_count(),
         "top": [f"{company} ({number})" for company, number in top],
         "answers": [part for part in parts if part],
-        "resumes": resume_outcomes(applications),
+        "comparison": {
+            "days": days, "minimum": FEW, "channel_minimum": CHANNEL_MIN, "enabled": learning["enabled"],
+            "channels": [
+                {"label": group.label, "jobs": len(group.applications),
+                 "window": outcomes(group.applications, now, days).comparison()}
+                for group in channels(applications).values() if group.applications
+            ],
+        },
+        "resumes": resume_outcomes(applications, now, days),
         "median": median(applications),
         "skips": skips(request),
         "recent": RECENT_DAYS,

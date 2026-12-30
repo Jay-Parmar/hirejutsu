@@ -135,25 +135,57 @@ async function showWorks(root) {
       { class: "columns" },
       applications(data),
       card("Jobs by status", table(STATUSES, data.statuses)),
+      data.comparison.channels.length > 0 && channelOutcomes(data.comparison),
+      data.resumes.length > 0 && resumeOutcomes(data.resumes, data.comparison),
       data.answers.length > 0 && answers(data),
-      data.resumes.length > 0 && resumeOutcomes(data.resumes),
       weeks(data),
       data.skips.length > 0 && skips(data),
     ),
   );
 }
 
-function resumeOutcomes(rows) {
-  return h("div", { class: "wide" }, card("Resume versions",
-    h("p", { class: "about" }, "Only files you confirmed sending count. Each job can reach both an interview and an offer."),
+function comparison(first, rows, { days, minimum }) {
+  const duration = days === 1 ? "1 day" : `${days} days`;
+  const result = (key) => (row) => {
+    const percentage = row.window.rates[key];
+    return [row.window[key], percentage && h("span", { class: "few" }, ` (${percentage})`)];
+  };
+  return [
+    h("p", { class: "about" }, `Results from the first ${duration} for jobs submitted at least ${duration} ago. ` +
+      `Rates appear after ${minimum} jobs. Either counts each job once.`),
     table([
-      ["Resume", (row) => [row.name, " ", h("code", {}, row.version)]],
-      ["Applications", (row) => row.jobs, "number"],
-      ["Waiting", (row) => row.waiting, "number"],
-      ["Interviews", (row) => row.interviews, "number"],
-      ["Offers", (row) => row.offers, "number"],
+      first,
+      ["Compared / total", (row) => `${row.window.mature} / ${row.jobs}`, "number"],
+      ["Interviews", result("interviews"), "number"],
+      ["Offers", result("offers"), "number"],
+      ["Either", result("positive"), "number"],
     ], rows),
-    h("p", { class: "more" }, "Versions follow file contents. Fewer than 5 applications per version are too few to compare.")));
+  ];
+}
+
+function channelOutcomes(data) {
+  const note = data.enabled
+    ? `Ranking needs ${data.channel_minimum} qualifying jobs each on career pages and job boards. ` +
+      "A channel earns a boost if its interview or offer rate is positive and at least twice the other rate."
+    : "Learning is off. These results have no effect on picks.";
+  return h("div", { class: "wide" }, card("Interviews and offers",
+    comparison(["Applied", (row) => row.label], data.channels, data),
+    h("p", { class: "more" }, note)));
+}
+
+function resumeOutcomes(rows, data) {
+  const file = ["Resume", (row) => [row.name, " ", h("code", {}, row.version)]];
+  return h("div", { class: "wide" }, card("Resume versions",
+    h("p", {}, "Only files you confirmed sending count. Identical files share a row, even after a rename."),
+    comparison(file, rows, data),
+    h("details", { class: "resume-history" }, h("summary", {}, "All confirmed submissions"),
+      table([
+        file,
+        ["Applications", (row) => row.jobs, "number"],
+        ["Waiting", (row) => row.waiting, "number"],
+        ["Interviews", (row) => row.interviews, "number"],
+        ["Offers", (row) => row.offers, "number"],
+      ], rows))));
 }
 
 // How many of your applications got an interview or offer, the picks shown, where you applied most and how long
@@ -173,7 +205,8 @@ function applications(data) {
 
 // Which ways of applying get answers: where and how you applied, how soon and at what score, each part under a line.
 function answers(data) {
-  const about = "An answer is an interview, offer or rejection. Fewer than 5 applications are too few to tell.";
+  const about = "All current attempts, including recent submissions. An answer is an interview, offer or rejection. " +
+    "Fewer than 5 applications are too few to tell.";
   const found = card("What gets answers", h("p", { class: "about" }, about), parts(data.answers));
   return h("div", { class: "wide" }, found);
 }

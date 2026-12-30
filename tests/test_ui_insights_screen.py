@@ -11,6 +11,7 @@ from hirejutsu.models import Job
 from hirejutsu.skips import skipped_note
 from hirejutsu.store import Store
 from hirejutsu.ui.api import shell, tailor
+from test_application_receipts import JOB, PLAN, review
 from uiclient import AppClient
 
 sync_api = pytest.importorskip("playwright.sync_api")
@@ -167,6 +168,25 @@ def test_what_works_counts_the_applications_of_each_week(applied, page):
     widths = [bar.evaluate("bar => bar.style.width") for bar in weeks.locator(".share span").all()]
     assert sorted(widths) == ["0%"] * 7 + ["100%"]
     assert texts(page, ".head .sub") == ["10 applications"]
+
+
+def test_equal_windows_keep_the_full_resume_history_available(page, home):
+    with Store(home / "hirejutsu.db") as store:
+        store.upsert_jobs([JOB], NOW)
+        review(store)
+        store.set_status(1, "applied", at=NOW, confirm_plan=PLAN)
+        store.set_status(1, "interview", at=NOW)
+        for number in range(5):
+            apply(store, f"page{number}", "lever", answer="offer" if number < 2 else None, days=32)
+    show_insights(page)
+    channels = card(page, "Interviews and offers")
+    assert texts(channels, "td") == ["on a career page", "5 / 6", "0 (0%)", "2 (40%)", "2 (40%)"]
+    versions = card(page, "Resume versions")
+    expect(versions).to_contain_text("first 30 days")
+    assert texts(versions, ".table:first-of-type td")[:5] == ["one.pdf aaaaaaaa", "0 / 1", "0", "0", "0"]
+    versions.get_by_text("All confirmed submissions").click()
+    expect(versions.locator("details table")).to_be_visible()
+    assert texts(versions, "details td") == ["one.pdf aaaaaaaa", "1", "0", "1", "0"]
 
 
 def test_skip_reasons_come_with_a_setting_to_try(page, home):

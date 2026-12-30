@@ -2977,6 +2977,17 @@ button.file:hover {
 
 /* Insights */
 
+.resume-history {
+  margin-top: 10px;
+}
+
+.resume-history summary {
+  width: fit-content;
+  color: var(--accent);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
 /* A bar for a share or a count, beside its number. */
 .share {
   display: inline-block;
