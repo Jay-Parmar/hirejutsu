@@ -3,7 +3,7 @@
 import re
 from datetime import datetime, timezone
 
-from ... import applications
+from ... import applications, saved_searches
 from ...app import App
 from ...application_history import record_applied
 from ...commands.fit import resume_line, title_line, years_line
@@ -45,30 +45,43 @@ def add_application(request: Request) -> dict:
 def tracked(request: Request) -> dict:
     """List tracked jobs by default or search all postings by page."""
     all_jobs = request.query.get("scope") == "all"
-    statuses = STATUSES if all_jobs else TRACKED
-    status = request.query.get("status", "")
-    if status and status not in statuses:
-        raise ApiError(f"Unknown status '{status}'. Use one of: {', '.join(statuses)}")
-    query = request.query.get("q", "")
     if all_jobs:
-        return search(request, status, query)
+        return search(request)
+    status = request.query.get("status", "")
+    if status and status not in TRACKED:
+        raise ApiError(f"Unknown status '{status}'. Use one of: {', '.join(TRACKED)}")
+    query = request.query.get("q", "")
     words = query.lower().split()
     jobs = [job for job in tracked_jobs(request.app.store, [status] if status else None) if found(job, words)]
     return {"jobs": [row(job) for job in jobs], "statuses": list(TRACKED)}
 
 
-def search(request: Request, status: str, query: str) -> dict:
-    value = request.query.get("page", "1")
-    if not re.fullmatch(r"[0-9]{1,6}", value) or int(value) < 1:
-        raise ApiError("Page must be a number from 1 to 999999")
+def filters(values: dict) -> dict:
+    query = values.get("q", "")
+    status = values.get("status", "")
+    if status and status not in STATUSES:
+        raise ApiError(f"Unknown status '{status}'. Use one of: {', '.join(STATUSES)}")
     if len(query) > 256:
         raise ApiError("Search for up to 256 characters")
-    age = request.query.get("age", "")
+    age = values.get("age", "")
     if age and age not in AGE_WINDOWS:
         raise ApiError("Use posted24, seen24 or posted7 for age, or leave it empty")
     for flag in ("remote", "open"):
-        if request.query.get(flag, "") not in ("", "1"):
+        if values.get(flag, "") not in ("", "1"):
             raise ApiError(f"Use {flag}=1 or leave it empty")
+    return dict(query=query.strip(), status=status, age=age, remote_only=values.get("remote") == "1",
+                open_only=values.get("open") == "1")
+
+
+def search(request: Request) -> dict:
+    value = request.query.get("page", "1")
+    if not re.fullmatch(r"[0-9]{1,6}", value) or int(value) < 1:
+        raise ApiError("Page must be a number from 1 to 999999")
+    options = filters(request.query)
+    age = options["age"]
+    since = request.query.get("since", "0")
+    if not re.fullmatch(r"[0-9]{1,18}", since):
+        raise ApiError("Invalid discovery ID")
     page = int(value)
     if "before" in request.query and "after" in request.query:
         raise ApiError("Choose one search direction")
@@ -80,10 +93,8 @@ def search(request: Request, status: str, query: str) -> dict:
     if before and before[0] is None:
         raise ApiError("Invalid previous page")
     jobs, total, start = request.app.store.search_window(
-        query, status, limit=PAGE_SIZE, offset=(page - 1) * PAGE_SIZE,
-        before=before, after=after,
-        age=age, now=datetime.now(timezone.utc),
-        remote_only=request.query.get("remote") == "1", open_only=request.query.get("open") == "1",
+        **options, limit=PAGE_SIZE, offset=(page - 1) * PAGE_SIZE, since_id=int(since),
+        before=before, after=after, now=datetime.now(timezone.utc),
     )
     data = {
         "jobs": [{**row(job), "closed": job.closed_at is not None, "posted": local(job.posted_at, "%Y-%m-%d %H:%M")}
@@ -101,6 +112,40 @@ def search(request: Request, status: str, query: str) -> dict:
         if start + len(jobs) < total:
             data["next_after"] = cursor_for(jobs[-1], age)
     return data
+
+
+@route("GET", "/api/jobs/searches")
+def list_searches(request: Request) -> dict:
+    searches = []
+    for item, count, through in saved_searches.summaries(request.app.store, datetime.now(timezone.utc)):
+        searches.append({
+            "id": item.id, "name": item.name, "new": count, "seen": item.seen, "through": through,
+            "filters": {"q": item.query, "status": item.status, "age": item.age,
+                        "remote": "1" if item.remote_only else "", "open": "1" if item.open_only else ""},
+        })
+    return {"searches": searches}
+
+
+@route("POST", "/api/jobs/searches")
+def save_search(request: Request) -> dict:
+    values = {key: request.text(key) for key in ("q", "status", "age", "remote", "open")}
+    number = saved_searches.create(request.app.store, request.text("name"), **filters(values))
+    return {"id": number}
+
+
+@route("POST", "/api/jobs/searches/<int:id>/seen")
+def mark_search_seen(request: Request) -> dict:
+    through = request.body.get("through")
+    if type(through) is not int or not 0 < through < 10**18:
+        raise ApiError("Choose the latest matching discovery.")
+    saved_searches.mark_seen(request.app.store, request.params["id"], through)
+    return {}
+
+
+@route("POST", "/api/jobs/searches/<int:id>/remove")
+def remove_search(request: Request) -> dict:
+    saved_searches.remove(request.app.store, request.params["id"])
+    return {}
 
 
 def found(job: Job, words: list[str]) -> bool:

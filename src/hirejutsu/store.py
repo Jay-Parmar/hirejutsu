@@ -264,6 +264,18 @@ MIGRATIONS = [
         units INTEGER NOT NULL CHECK (units BETWEEN 1 AND 4000)
     );
     """,
+    """
+    CREATE TABLE saved_searches (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        query TEXT NOT NULL,
+        status TEXT NOT NULL,
+        age TEXT NOT NULL,
+        remote_only INTEGER NOT NULL,
+        open_only INTEGER NOT NULL,
+        seen INTEGER NOT NULL
+    );
+    """,
 ]
 
 
@@ -554,10 +566,14 @@ class Store:
         self, query: str, status: str, *,
         age: str = "", now: datetime | None = None,
         remote_only: bool = False, open_only: bool = False,
+        since_id: int = 0,
     ) -> tuple[str, list, str]:
         where = " FROM jobs WHERE 1 = 1"
         params = []
         timestamp = "posted_at" if age.startswith("posted") else "first_seen"
+        if since_id:
+            where += " AND id > ?"
+            params.append(since_id)
         if age:
             now = now or datetime.now(timezone.utc)
             # Timestamps and bounds are stored in UTC. BETWEEN also excludes missing dates.
@@ -587,6 +603,12 @@ class Store:
             where += " AND matches_job(title, company, location, remote)"
 
         return where, params, timestamp
+
+    def match_summary(self, **filters) -> tuple[int, int]:
+        """Count matches and capture the newest discovery in the same query."""
+        where, params, _ = self._job_filter(**filters)
+        count, latest = self.conn.execute("SELECT COUNT(*), COALESCE(MAX(id), 0)" + where, params).fetchone()
+        return count, latest
 
     def search_jobs(self, query: str, status: str, **options) -> tuple[list[Job], int | None]:
         """Find jobs, optionally skipping the count for agent lookups."""

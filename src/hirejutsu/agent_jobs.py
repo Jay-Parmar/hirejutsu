@@ -3,7 +3,7 @@
 from datetime import date
 from urllib.parse import urlsplit
 
-from . import agent_coverage, tailor
+from . import agent_coverage, saved_searches, tailor
 from .agent_common import AgentError, job_id, pagination, positive, short
 from .app import App
 from .applications import job_target
@@ -35,6 +35,11 @@ def register(sub) -> None:
     pagination(parser, search_cursor)
     parser.add_argument("--ids", action="store_true", help="return only job IDs")
     parser.set_defaults(action=search)
+
+    parser = sub.add_parser("searches", help="new saved-search counts, or matching job IDs for one search")
+    parser.add_argument("id", nargs="?", type=job_id)
+    parser.add_argument("--after", type=search_cursor, metavar="CURSOR", help="0 to start, then use next_after")
+    parser.set_defaults(action=searches)
 
     parser = sub.add_parser("today", help="list today's picks in rank order")
     parser.add_argument("--page", type=positive, default=1)
@@ -81,6 +86,23 @@ def search(app: App, args) -> dict:
     data = page(app, args, jobs[:PAGE_SIZE], more and args.after is None)
     if more and args.after is not None:
         data["next_after"] = cursor_for(jobs[PAGE_SIZE - 1], args.age)
+    return data
+
+
+def searches(app: App, args) -> dict:
+    if args.id is None:
+        if args.after is not None:
+            raise AgentError("missing_search_id")
+        return saved_searches.unread(app.store)
+    search = saved_searches.find(app.store, args.id)
+    if not search:
+        raise AgentError("unknown_search")
+    jobs, _ = app.store.search_jobs(
+        **search.filters(), limit=PAGE_SIZE + 1, offset=0, after=args.after, count=False,
+    )
+    data = {"ids": [job.id for job in jobs[:PAGE_SIZE]]}
+    if len(jobs) > PAGE_SIZE:
+        data["next_after"] = cursor_for(jobs[PAGE_SIZE - 1], search.age)
     return data
 
 

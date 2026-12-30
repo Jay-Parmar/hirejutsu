@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 from ...desktop import open_url
 from ...followups import unreviewed
 from ...report import web_link
+from ...saved_searches import unread
 from ..routes import ApiError, Request, route
 
 # What no web address has as it is: spaces, quotes and control characters. The program a link is handed to
@@ -18,7 +19,10 @@ def status(request: Request) -> dict:
     """What the status area says, and how many of the day's picks are still new, for the count beside Today."""
     store, now = request.app.store, datetime.now().astimezone()
     left = len(unreviewed(store.picks(now.date())))
-    return {"fetched": fetched(store.last_refresh(), now), "left": left}
+    data = {"fetched": fetched(store.last_refresh(), now), "left": left}
+    if count := len(unread(store)):
+        data["searches"] = count
+    return data
 
 
 @route("POST", "/api/open")
