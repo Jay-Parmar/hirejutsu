@@ -1,10 +1,13 @@
 """Manual links share history without enabling browser fill."""
 
 from datetime import datetime, timezone
+from types import SimpleNamespace
 
 import pytest
 
 from fakes import fixture
+from hirejutsu.agent_jobs import details
+from hirejutsu.app import App
 from hirejutsu.daily import candidates
 from hirejutsu.destinations import manual_destination, posting_for, target_for
 from hirejutsu.models import Job
@@ -19,6 +22,16 @@ POSTINGS = [
     ("workable", WORKABLE, WORKABLE + "apply/?utm_source=board"),
     ("recruitee", RECRUITEE, RECRUITEE + "/c/new?utm_medium=email&utm_campaign=jobs"),
 ]
+
+
+@pytest.mark.parametrize("portal, url, alias", POSTINGS)
+def test_job_lookup_marks_a_manual_handoff_without_disclosing_the_url(tmp_path, portal, url, alias):
+    app = App(tmp_path)
+    with app.store as store:
+        store.upsert_jobs([Job(portal, "role", "Engineer", "Acme", alias)], NOW)
+        args = SimpleNamespace(id=1, url=False, offset=None, description=False, fit=False)
+        result = details(app, args)
+        assert result["manual"] == portal and "portal" not in result and "url" not in result
 
 
 def test_smartrecruiters_listing_and_apply_link_identify_the_same_vacancy():

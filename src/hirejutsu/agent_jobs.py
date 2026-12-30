@@ -9,6 +9,7 @@ from .agent_common import AgentError, job_id, pagination, positive, short
 from .app import App
 from .applications import job_target
 from .bank import Bank, load_bank
+from .destinations import manual_destination
 from .errors import HirejutsuError
 from .fit import OPTIONAL, fits, resume_texts
 from .models import Job
@@ -123,6 +124,8 @@ def details(app: App, args) -> dict:
     else:
         data = summary(app, job)
         data["source"] = short(job.source, 32)
+        if not job.closed_at and job.status in ("new", "saved") and (manual := manual_destination(job.url)):
+            data["manual"] = manual[0]
         if pay := salary(job):
             data["salary"] = short(pay, 64)
     if args.url:
