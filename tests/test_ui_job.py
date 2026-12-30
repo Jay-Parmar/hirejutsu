@@ -186,6 +186,62 @@ def test_a_status_change_is_saved(home, client):
     assert history(home, 2) == [("saved", ""), ("applied", "")]
 
 
+def test_undo_applied_removes_only_the_accidental_receipt(home, client):
+    client.post("/api/jobs/2/status", {"status": "applied"})
+    client.post("/api/jobs/2/status", {"status": "saved"})
+    client.post("/api/jobs/2/notes", {"text": "Keep this"})
+    with Store(home / "hirejutsu.db") as store:
+        previous = store.get_job(2), store.history(2), store.receipts(2)
+    action = client.post("/api/jobs/2/status", {"status": "applied", "undoable": True})
+    event = {"event_id": action["event_id"]}
+    assert len(client.get("/api/jobs/2")["receipts"]) == 2
+    assert client.send("POST", "/api/jobs/1/undo", event).status == 409
+    assert client.post("/api/jobs/2/undo", event) == {"id": 2, "status": "saved"}
+    with Store(home / "hirejutsu.db") as store:
+        assert (store.get_job(2), store.history(2), store.receipts(2)) == previous
+    assert client.send("POST", "/api/jobs/2/undo", event).status == 409
+
+
+def test_undo_first_application_restores_manual_logging(home, client):
+    body = {"title": "Engineer", "company": "Acme", "url": "https://jobs.lever.co/acme/45"}
+    with Store(home / "hirejutsu.db") as store:
+        store.upsert_jobs([Job("lever", "45", **body)], NOW)
+    action = client.post("/api/jobs/3/status", {"status": "applied", "undoable": True})
+    client.post("/api/jobs/3/undo", {"event_id": action["event_id"]})
+    with Store(home / "hirejutsu.db") as store:
+        assert store.get_job(3).status_at is None
+        assert not store.history(3) and not store.receipts(3)
+    assert client.post("/api/jobs/record-applied", body) == {"id": 3, "recorded": True}
+
+
+def test_undo_expires_on_another_action_even_if_that_action_is_undone(home, client):
+    first = client.post("/api/jobs/2/status", {"status": "saved", "undoable": True})
+    latest = client.post("/api/jobs/2/status", {"status": "skipped", "reason": "salary", "undoable": True})
+    assert history(home, 2)[-1] == ("skipped", "Skipped: salary")
+    assert client.send("POST", "/api/jobs/2/undo", first).status == 409
+    assert client.post("/api/jobs/2/undo", latest) == {"id": 2, "status": "saved"}
+    assert client.send("POST", "/api/jobs/2/undo", first).status == 409
+    assert history(home, 2) == [("saved", "")]
+
+
+def test_a_later_note_blocks_undo(home, client):
+    action = client.post("/api/jobs/2/status", {"status": "applied", "undoable": True})
+    client.post("/api/jobs/2/notes", {"text": "Contacted recruiter"})
+    assert client.send("POST", "/api/jobs/2/undo", action).status == 409
+    assert history(home, 2) == [("applied", ""), (None, "Contacted recruiter")]
+
+
+def test_undo_requires_an_event_from_today_actions(home, client):
+    client.post("/api/jobs/2/status", {"status": "applied"})
+    with Store(home / "hirejutsu.db") as store:
+        last = store.conn.execute("SELECT MAX(id) FROM events").fetchone()[0]
+    assert client.send("POST", "/api/jobs/2/undo", {"event_id": last}).status == 409
+    for invalid in (None, True, 0, -2, "1", 2**64):
+        assert client.send("POST", "/api/jobs/2/undo", {"event_id": invalid}).status == 400
+    assert client.send("POST", "/api/jobs/2/status", {"status": "saved", "undoable": "true"}).status == 400
+    assert history(home, 2) == [("applied", "")]
+
+
 def test_confirming_files_is_bound_to_the_plan_shown_to_the_applicant(home, client):
     plan = {"portal": "lever", "url": "https://jobs.lever.co/acme/1/apply", "job_key": "lever:1",
             "resume": {"path": "private/document.pdf", "sha256": "a" * 64}}

@@ -210,6 +210,19 @@ MIGRATIONS = [
     CREATE INDEX jobs_first_seen ON jobs (first_seen);
     CREATE INDEX jobs_posted_at ON jobs (posted_at);
     """,
+    """
+    CREATE TABLE status_undo (
+        job_id INTEGER PRIMARY KEY REFERENCES jobs (id) ON DELETE CASCADE,
+        event_id INTEGER NOT NULL REFERENCES events (id) ON DELETE CASCADE,
+        status TEXT NOT NULL,
+        status_at TEXT,
+        note TEXT NOT NULL
+    );
+    CREATE TRIGGER expire_undo AFTER INSERT ON events
+    BEGIN
+        DELETE FROM status_undo WHERE job_id = NEW.job_id;
+    END;
+    """,
 ]
 
 
@@ -611,14 +624,21 @@ class Store:
             return self.get_job(job_id), True
 
     def set_status(self, job_id: int, status: str, note: str | None = None, at: datetime | None = None,
-                   *, confirm_plan: dict | None = None, channel: str | None = None) -> None:
+                   *, confirm_plan: dict | None = None, channel: str | None = None,
+                   undoable: bool = False) -> int:
         if status not in STATUSES:
             raise HirejutsuError(f"Unknown status '{status}'. Use one of: {', '.join(STATUSES)}")
         at = _to_text(at or datetime.now(timezone.utc))
         if confirm_plan is not None and status != "applied":
             raise HirejutsuError("Confirm documents only when recording a submission.")
+        if undoable and (confirm_plan is not None or status not in ("saved", "skipped", "applied")):
+            raise HirejutsuError("Only a Today action can be undone.")
         condition = " AND status IN ('new', 'saved')" if confirm_plan is not None else ""
         with self._write():
+            if undoable:
+                prior = self.conn.execute(
+                    "SELECT status, status_at, note FROM jobs WHERE id = ?", (job_id,)
+                ).fetchone()
             cursor = self.conn.execute(
                 "UPDATE jobs SET status = ?, status_at = ?, note = COALESCE(?, note) WHERE id = ?" + condition,
                 (status, at, note, job_id),
@@ -633,6 +653,25 @@ class Store:
             )
             if status == "applied":
                 self._save_receipt(job_id, event.lastrowid, confirm_plan, channel)
+            if undoable:
+                self.conn.execute(
+                    "INSERT INTO status_undo (job_id, event_id, status, status_at, note) VALUES (?, ?, ?, ?, ?)",
+                    (job_id, event.lastrowid, *prior),
+                )
+            return event.lastrowid
+
+    def undo_status(self, job_id: int, event_id: int) -> str | None:
+        """Undo the latest Today action and its receipt, if no newer event replaced it."""
+        with self._write():
+            prior = self.conn.execute(
+                "SELECT status, status_at, note FROM status_undo WHERE job_id = ? AND event_id = ?",
+                (job_id, event_id),
+            ).fetchone()
+            if not prior:
+                return None
+            self.conn.execute("UPDATE jobs SET status = ?, status_at = ?, note = ? WHERE id = ?", (*prior, job_id))
+            self.conn.execute("DELETE FROM events WHERE id = ? AND job_id = ?", (event_id, job_id))
+            return prior["status"]
 
     def _save_receipt(self, job_id: int, event_id: int, confirm_plan: dict | None, channel: str | None) -> None:
         """Snapshot the posting and file references in the same transaction as the status."""

@@ -16,6 +16,7 @@ from ...models import Job
 from ...ranking import breakdown
 from ...report import salary, source_label, web_link
 from ...resume import load_profile
+from ...skips import skipped_note
 from ...store import AGE_WINDOWS, STATUSES
 from ...workday import hosted_job_link
 from ..routes import ApiError, NotFound, Request, route
@@ -187,9 +188,35 @@ def set_status(request: Request) -> dict:
         if not record or request.text("confirm_plan") != applications.revision(record["plan"]):
             raise ApiError("The plan changed. Check the application again.")
         plan = record["plan"]
-    request.app.store.set_status(job.id, status, confirm_plan=plan)
-    if status == "skipped":
-        note_reason(request.app.store, job.id, request.text("reason"))
+    undoable = request.body.get("undoable", False)
+    if not isinstance(undoable, bool):
+        raise ApiError("undoable must be true or false")
+    reason = request.text("reason").strip() if status == "skipped" else ""
+    result = {"id": job.id, "status": status}
+    if undoable:
+        # Keep a skip and its reason in the same event so Undo covers both.
+        note = skipped_note(reason) if reason else None
+        result["event_id"] = request.app.store.set_status(job.id, status, note, confirm_plan=plan, undoable=True)
+    else:
+        request.app.store.set_status(job.id, status, confirm_plan=plan)
+        note_reason(request.app.store, job.id, reason)
+    return result
+
+
+class StaleAction(ApiError):
+    status = 409
+
+
+@route("POST", "/api/jobs/<int:id>/undo")
+def undo_status(request: Request) -> dict:
+    """Reverse a Today action while it is still the latest change."""
+    job = find(request)
+    event_id = request.body.get("event_id")
+    if type(event_id) is not int or not 0 < event_id < 2**63:
+        raise ApiError("Give a valid event ID.")
+    status = request.app.store.undo_status(job.id, event_id)
+    if status is None:
+        raise StaleAction("This job changed. Refresh Today to see its current status.")
     return {"id": job.id, "status": status}
 
 
