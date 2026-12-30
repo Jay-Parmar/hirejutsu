@@ -570,7 +570,8 @@ class Store:
             ids = {job_id for job_id, _ in rows}
         return [self.get_job(job_id) for job_id in sorted(ids)]
 
-    def record_application(self, posting: Job, note: str | None = None) -> tuple[Job, bool]:
+    def record_application(self, posting: Job, note: str | None = None, *, applied_at: datetime | None = None,
+                           channel: str = "manual") -> tuple[Job, bool]:
         """Record a first application by URL once, even if two commands run at the same time."""
         with self._write():
             matches = self._application_matches(posting.url)
@@ -598,11 +599,11 @@ class Store:
                 job_id = self.conn.execute("SELECT id FROM jobs WHERE key = ?", (posting.key,)).fetchone()[0]
             if self.application_conflict(job_id, posting.url):
                 raise DuplicateApplication("This posting is already tracked under another job.")
-            self.set_status(job_id, "applied", note, at=now)
+            self.set_status(job_id, "applied", note, at=applied_at or now, channel=channel)
             return self.get_job(job_id), True
 
     def set_status(self, job_id: int, status: str, note: str | None = None, at: datetime | None = None,
-                   *, confirm_plan: dict | None = None) -> None:
+                   *, confirm_plan: dict | None = None, channel: str | None = None) -> None:
         if status not in STATUSES:
             raise HirejutsuError(f"Unknown status '{status}'. Use one of: {', '.join(STATUSES)}")
         at = _to_text(at or datetime.now(timezone.utc))
@@ -623,9 +624,9 @@ class Store:
                 (job_id, status, at, note or ""),
             )
             if status == "applied":
-                self._save_receipt(job_id, event.lastrowid, confirm_plan)
+                self._save_receipt(job_id, event.lastrowid, confirm_plan, channel)
 
-    def _save_receipt(self, job_id: int, event_id: int, confirm_plan: dict | None) -> None:
+    def _save_receipt(self, job_id: int, event_id: int, confirm_plan: dict | None, channel: str | None) -> None:
         """Snapshot the posting and file references in the same transaction as the status."""
         job = self.conn.execute("SELECT key, source, url FROM jobs WHERE id = ?", (job_id,)).fetchone()
         record = self.application(job_id)
@@ -647,7 +648,7 @@ class Store:
             INSERT INTO application_receipts (event_id, job_key, channel, url, attachments, confirmed)
             VALUES (?, ?, ?, ?, ?, ?)
             """,
-            (event_id, job["key"], plan.get("portal", job["source"]) if confirmed else job["source"],
+            (event_id, job["key"], plan.get("portal", job["source"]) if confirmed else channel or job["source"],
              plan.get("url", job["url"]) if confirmed else job["url"], json.dumps(attachments), confirmed),
         )
 
@@ -677,16 +678,16 @@ class Store:
             self.conn.execute("INSERT INTO events (job_id, at, note) VALUES (?, ?, ?)", (job_id, at, note))
 
     def history(self, job_id: int) -> list[tuple[str | None, datetime, str]]:
-        """(status, at, note) for each change to a job, oldest first. status is None for a plain note."""
+        """Changes in entry order. A backfilled application can predate the save that led to it."""
         rows = self.conn.execute(
-            "SELECT status, at, note FROM events WHERE job_id = ? ORDER BY at, id", (job_id,)
+            "SELECT status, at, note FROM events WHERE job_id = ? ORDER BY id", (job_id,)
         ).fetchall()
         return [(row["status"], _to_datetime(row["at"]), row["note"]) for row in rows]
 
     def histories(self) -> dict[int, list[tuple[str | None, datetime, str]]]:
         """The history of every job that has one, by job id."""
         found: dict[int, list] = {}
-        for row in self.conn.execute("SELECT job_id, status, at, note FROM events ORDER BY at, id"):
+        for row in self.conn.execute("SELECT job_id, status, at, note FROM events ORDER BY id"):
             found.setdefault(row["job_id"], []).append((row["status"], _to_datetime(row["at"]), row["note"]))
         return found
 
@@ -713,7 +714,7 @@ class Store:
             SELECT jobs.id, jobs.company, events.status, events.at
             FROM jobs JOIN events ON events.job_id = jobs.id
             WHERE jobs.status IN ('applied', 'interview', 'offer', 'rejected') AND events.status IS NOT NULL
-            ORDER BY jobs.id, events.at, events.id
+            ORDER BY jobs.id, events.id
             """
         )
         found = []

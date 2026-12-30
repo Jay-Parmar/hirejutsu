@@ -1,7 +1,7 @@
 """Record a submission from a job link without fetching the page or claiming to have sent files."""
 
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from threading import Barrier
 
 import pytest
@@ -10,6 +10,7 @@ from hirejutsu import store as storage
 from hirejutsu.app import App
 from hirejutsu.cli import main
 from hirejutsu.commands import track
+from hirejutsu.followups import open_followups
 from hirejutsu.models import Job
 from hirejutsu.store import Store
 
@@ -46,6 +47,32 @@ def test_record_once_without_opening_the_link(tmp_path, store, monkeypatch, caps
     [receipt] = store.receipts(job.id)
     assert receipt["url"] == URL and receipt["channel"] == "manual"
     assert not receipt["confirmed"] and not receipt["attachments"]
+
+
+def test_backfill_starts_a_followup_even_when_the_job_was_saved_later(tmp_path, store):
+    store.upsert_jobs([Job("lever", "a", "Engineer", "Acme", LEVER)], datetime.now(timezone.utc))
+    store.set_status(1, "saved")
+    day = date.today() - timedelta(days=10)
+    args = ["--home", str(tmp_path), "record-applied", "--company", "Acme", "--title", "Engineer",
+            "--url", LEVER, "--date", day.isoformat(), "--channel", "referral"]
+    assert main(args) == 0
+    assert record(tmp_path, LEVER) == 0
+    [receipt] = store.receipts(1)
+    assert receipt["at"].astimezone().date() == day
+    assert receipt["channel"] == "referral" and not receipt["confirmed"]
+    assert store.get_job(1).first_seen > receipt["at"] == store.get_job(1).status_at
+    assert store.applications() == [("Acme", receipt["at"], False)]
+    [followup] = open_followups(store.histories()[1], 5)
+    assert followup.at == receipt["at"]
+    store.set_status(1, "interview")
+    assert store.applications() == [("Acme", receipt["at"], True)]
+
+
+@pytest.mark.parametrize("day", ["2026-02-30", "20250101", "2025-W02-1", "9999-12-31", "0000-01-01"])
+def test_invalid_submission_date_leaves_history_empty(tmp_path, store, day):
+    assert main(["--home", str(tmp_path), "record-applied", "--company", "Acme", "--title", "Engineer",
+                 "--url", URL, "--date", day]) == 2
+    assert not store.find_jobs()
 
 
 def test_preserve_distinct_postings_with_the_same_title_and_company(tmp_path, store):
