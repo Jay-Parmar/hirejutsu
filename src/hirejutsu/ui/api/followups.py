@@ -41,7 +41,9 @@ def reminders(due: followups.Due, settings: dict, today: date) -> dict:
     for item, draft in zip(due.followups, due.steps):
         target = item.who or "Application"
         step = {"key": item.key, "target": target}
-        if item.done:
+        if item.quiet:
+            step.update(note=followups.what_you_did(item), quiet=item.quiet.astimezone().date().isoformat())
+        elif item.done:
             step.update(note=followups.what_you_did(item), done=item.done.astimezone().date().isoformat())
         else:
             day = followups.due_date(item, settings["after_days"])
@@ -63,10 +65,8 @@ def for_job(request: Request) -> dict:
     app = request.app
     job = find(request)
     settings = app.config.section("followups", followups.FOLLOWUPS_DEFAULTS)
-    history = app.store.followup_events(job.id).get(job.id, [])
-    found = followups.open_followups(history, settings["after_days"])
-    due = followups.Due(job, [item for item in found if not item.replied],
-                        all(item.kind == "applied" for item in found))
+    items, plain = followups.job_steps(app.store, job.id, settings)
+    due = followups.Due(job, items, plain)
     name = load_applicant(app.config).name
     address = followups.found_addresses(app.config.reports_dir).get(job.id, "") if due.plain else ""
     due.steps = [followups.step(due, item, name, address) for item in due.followups]

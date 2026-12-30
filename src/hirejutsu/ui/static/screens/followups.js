@@ -69,6 +69,7 @@ function dueItem(due, load, single = false) {
 }
 
 function timing(step) {
+  if (step.quiet) return `No reply as of ${step.quiet}`;
   if (step.done) return `Waiting for a reply since ${step.done}`;
   if (step.snoozed) return `Snoozed until ${step.due}`;
   if (step.overdue === undefined) return `Due ${step.due}`;
@@ -78,7 +79,7 @@ function timing(step) {
 
 function reminder(job, step, load) {
   const actions = h("div", { class: "actions" },
-    !step.done && button("Followed up", () => record("done"), { kind: "primary" }),
+    !step.done && !step.quiet && button("Followed up", () => record("done"), { kind: "primary" }),
     button("Reply received", () => record("reply")),
     step.earliest && button("Snooze", () => snooze(step, (until) => record("snooze", { until }))));
 

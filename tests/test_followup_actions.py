@@ -141,6 +141,22 @@ def test_reply_after_nudge_closes_one_contact_and_keeps_original_note(store):
     assert due(store, NOW + timedelta(days=90)) == ["", "two@example.org", "Ravi"]
 
 
+def test_late_reply_after_no_reply_note_never_reopens_old_drafts(store):
+    key = steps(store)[1].key
+    when = NOW + timedelta(days=25)
+    store.add_note(1, "No reply after 21 days", when)
+    later = steps(store)[1]
+    assert later.quiet == when and later.key != key
+    with pytest.raises(HirejutsuError, match="changed"):
+        record_action(store, 1, SETTINGS, "done", later.key, when)
+    record_action(store, 1, SETTINGS, "reply", later.key, when)
+    assert due(store, when) == []
+    assert [item.who for item in steps(store)] == ["", "two@example.org", "Ravi"]
+    assert [note for _, _, note in store.history(1)][-2:] == [
+        "No reply after 21 days", "Reply from one@example.org",
+    ]
+
+
 def test_reject_ambiguous_replayed_wrong_job_and_old_attempt_actions(store):
     key = steps(store)[0].key
     before = store.histories()

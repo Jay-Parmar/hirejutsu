@@ -63,7 +63,9 @@ def step_page(app: App, args) -> dict:
     result = {"steps": []}
     for item in page:
         row = {"id": item.key, "kind": item.kind}
-        if item.done:
+        if item.quiet:
+            row["quiet"] = item.quiet.astimezone().date().isoformat()
+        elif item.done:
             row["done"] = item.done.astimezone().date().isoformat()
         else:
             row["due"] = followups.due_date(item, settings["after_days"]).isoformat()

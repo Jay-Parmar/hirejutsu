@@ -42,6 +42,7 @@ class Followup:
     done: datetime | None = None
     replied: datetime | None = None
     until: date | None = None
+    quiet: datetime | None = None
     origin_id: int = field(default=0, compare=False)
     recipient: int = field(default=0, compare=False)
     revision: int = field(default=0, compare=False)
@@ -53,7 +54,7 @@ class Followup:
 
     @property
     def waiting(self) -> bool:
-        return not self.done and not self.replied
+        return not self.done and not self.replied and not self.quiet
 
 
 @dataclass
@@ -111,7 +112,7 @@ def due_date(followup: Followup, after_days: int) -> date:
     return followup.until or working_days_after(followup.at.astimezone().date(), after_days)
 
 
-def open_followups(history: list, after_days: int) -> list[Followup]:
+def open_followups(history: list, after_days: int, *, include_quiet: bool = False) -> list[Followup]:
     """Replay contact events and older, job-wide notes in entry order."""
     found = []
     if history and not isinstance(history[0], FollowupEvent):
@@ -131,6 +132,10 @@ def open_followups(history: list, after_days: int) -> list[Followup]:
                     elif event.action == "reply":
                         item.replied = at
                     break
+        elif not status and include_quiet and NO_REPLY.fullmatch(note):
+            for item in found:
+                item.quiet = at
+                item.revision = event.id
         elif status in MOVED_ON or NO_REPLY.fullmatch(note):
             found = []
         elif status:
@@ -163,10 +168,16 @@ def follow_up(found: list[Followup], at: datetime, after_days: int, revision: in
         item.revision = revision
 
 
-def for_job(store: Store, job_id: int, settings: dict) -> list[Followup]:
-    """Include early, snoozed and already nudged contacts that can still reply."""
+def job_steps(store: Store, job_id: int, settings: dict) -> tuple[list[Followup], bool]:
+    """Include contacts that can still reply after a reminder left today's list."""
     history = store.followup_events(job_id).get(job_id, [])
-    return [item for item in open_followups(history, settings["after_days"]) if not item.replied]
+    found = open_followups(history, settings["after_days"], include_quiet=True)
+    plain = all(item.kind == "applied" for item in found)
+    return [item for item in found if not item.replied], plain
+
+
+def for_job(store: Store, job_id: int, settings: dict) -> list[Followup]:
+    return job_steps(store, job_id, settings)[0]
 
 
 def record_action(store: Store, job_id: int, settings: dict, action: str, key: str | None,
@@ -222,7 +233,7 @@ def pending_followups(store: Store, settings: dict, today: date) -> tuple[list, 
             quiet[job_id] = True
             continue
         for event in reversed(history):
-            if event.status or event.at.astimezone().date() != today:
+            if event.status or event.action == "reply" or event.at.astimezone().date() != today:
                 break
             if NO_REPLY.fullmatch(event.note):
                 quiet[job_id] = False

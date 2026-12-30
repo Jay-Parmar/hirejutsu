@@ -81,7 +81,12 @@ def list_steps(app, args) -> int:
         app.console.print("No open follow-ups.")
     for item in items:
         due = followups.due_date(item, settings["after_days"])
-        state = "Waiting for reply" if item.done else f"Snoozed to {due}" if item.until else f"Due {due}"
+        if item.quiet:
+            state = "No reply recorded"
+        elif item.done:
+            state = "Waiting for reply"
+        else:
+            state = f"Snoozed to {due}" if item.until else f"Due {due}"
         app.console.print(Text(f"--step {item.key}  {followups.what_you_did(item)}. {state}"))
     return 0
 
