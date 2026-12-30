@@ -51,6 +51,8 @@ def test_personal_decisions_stay_manual(label):
     "Project portfolio URL",
     "Rate your skills on a scale from 1 to 10",
     "Do you have technical experience?",
+    "Are you interested in this position?",
+    "Relevant experience (yes or no)",
 ])
 def test_factual_fields_are_never_sent_for_writing(label):
     assert writing.category({"label": label, "kind": "text", "id": "q"}) == "decision"
@@ -58,6 +60,8 @@ def test_factual_fields_are_never_sent_for_writing(label):
 
 @pytest.mark.parametrize("label", [
     "Describe a time you solved a difficult problem.",
+    "Describe a time when you solved a difficult problem.",
+    "Why are you interested in the role?",
     "Why are you applying to Acme?",
     "Why do you want to join Acme?",
     "Tell us about a project you worked on.",

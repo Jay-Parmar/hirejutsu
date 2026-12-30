@@ -23,9 +23,11 @@ WRITING = re.compile(
     r"(?:why|describe|tell us)\b.{0,70}\b(?:job|team|role|position|company|challenge|contribution))\b", re.I
 )
 FACTUAL = re.compile(
-    r"\b(how (?:many|much|long)|number of|years?|yrs?|months?|weeks?|days?|dates?|when|"
+    r"\b(how (?:many|much|long)|number of|years?|yrs?|months?|weeks?|days?|dates?|"
+    r"when (?:did|does|can|will|was|is|are)|"
     r"mm[/.-]yyyy|links?|urls?|website|portfolio|https?|numeric|digits?|rate|rating|"
-    r"yes[/ ]no|do you have|have you ever|are you willing|where (?:is|are|do))\b", re.I
+    r"yes(?:/| (?:or )?)no|do you have|have you ever|are you willing|where (?:is|are|do))\b|"
+    r"^\s*are you interested in\b", re.I
 )
 MANUAL = re.compile(
     r"\b(salary|pay|gender|citizen\w*|visa|residen\w*|disabilit\w*|veteran\w*|race|ethnic\w*|"
