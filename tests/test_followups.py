@@ -71,7 +71,8 @@ def test_applying_emailing_and_asking_each_need_a_follow_up():
         (None, at(5), "recruiter called back"),
     ) == [
         Followup("applied", at(2)),
-        Followup("emailed", at(3), "jane@acme.com, jobs@acme.com"),
+        Followup("emailed", at(3), "jane@acme.com"),
+        Followup("emailed", at(3), "jobs@acme.com"),
         Followup("asked", at(4), "Priya Sharma"),
     ]
 
@@ -338,7 +339,8 @@ def test_a_follow_up_goes_to_every_address_you_emailed():
 def full_todo():
     """A to-do list with something in every part."""
     pick = Match(RAZORPAY, 0.5)
-    due = Due(ACME, [Followup("applied", at(3)), Followup("emailed", at(3), "jobs@acme.com")], False)
+    due = Due(ACME, [Followup("applied", at(3), origin_id=1),
+                     Followup("emailed", at(3), "jobs@acme.com", origin_id=2)], False)
     todo = Todo([(2, pick)], [(pick, PRIYA)], [due], [GLOBEX])
     draft(todo, "Asha Rao", {})
     return todo
@@ -359,11 +361,12 @@ def test_markdown_shows_each_follow_up_with_its_message():
     text = markdown(todo, DAY)
     assert ("## Follow up\n\n### Backend Engineer at Acme\nhttps://acme.com/jobs/1 | id 12\n\n"
             "Applied on 3 November. Check the status on the site where you applied.\n\n"
+            "After following up: `hirejutsu followups done 12 --step 1.0.0`\n\n"
             "Emailed jobs@acme.com on 3 November.\n\n"
             "```\nSubject: Re: Backend Engineer role at Acme\n\nHi Acme team,\n\nI wrote to you on 3 November") in text
     emailed = todo.due[0].steps[1]
     assert f"[Write email]({mailto('jobs@acme.com', emailed.subject, emailed.text)})" in text
-    assert "After following up: `hirejutsu followups done 12`" in text
+    assert "After following up: `hirejutsu followups done 12 --step 2.0.0`" in text
 
 
 def test_markdown_says_when_there_is_nothing_to_do():
@@ -374,7 +377,7 @@ def test_html_page_shows_each_part_in_order():
     page = html_page(full_todo(), DAY)
     assert "<title>To do for 2026-11-12</title>" in page
     assert "Thursday, 12 November 2026" in page
-    assert "3 things to do today" in page
+    assert "4 things to do today" in page
     parts = ["<h2>Apply</h2>", "<h2>Ask for a referral</h2>", "<h2>Follow up</h2>", "<h2>No reply</h2>"]
     assert [page.index(part) for part in parts] == sorted(page.index(part) for part in parts)
     assert ('<span class="number">#2</span><a class="job" href="https://razorpay.com/jobs/2" target="_blank" '
@@ -396,8 +399,9 @@ def test_html_page_gives_each_follow_up_a_message_to_copy():
     assert f'<button type="button" data-copy="{text}">Copy message</button>' in page
     link = html.escape(mailto(emailed.to, emailed.subject, emailed.text))
     assert f'<a class="open" href="{link}">Write email</a>' in page
-    done = "hirejutsu followups done 12"
-    assert f'<code>{done}</code><button type="button" data-copy="{done}">Copy</button>' in page
+    for key in ("1.0.0", "2.0.0"):
+        done = f"hirejutsu followups done 12 --step {key}"
+        assert f'<code>{done}</code><button type="button" data-copy="{done}">Copy</button>' in page
 
 
 def test_html_page_says_when_there_is_nothing_to_do():

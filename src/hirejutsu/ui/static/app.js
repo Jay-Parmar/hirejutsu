@@ -14,6 +14,7 @@ import * as insights from "./screens/insights.js";
 import * as job from "./screens/job.js";
 import * as jobs from "./screens/jobs.js";
 import * as people from "./screens/people.js";
+import * as pipeline from "./screens/pipeline.js";
 import * as run from "./screens/run.js";
 import * as schedule from "./screens/schedule.js";
 import * as settings from "./screens/settings.js";
@@ -25,6 +26,8 @@ import { check, follow, running } from "./tasks.js";
 const SCREENS = [
   ["/today", today, "Today", "today"],
   ["/applications", applications, "Applications", "fill"],
+  ["/pipeline", pipeline, "Pipeline", "pipeline"],
+  ["/pipeline/:id", pipeline],
   ["/jobs", jobs, "Jobs", "jobs"],
   ["/jobs/:id", job],
   ["/people", people, "People", "people"],
@@ -70,6 +73,7 @@ showFetched();
 window.addEventListener("focus", showFetched);
 // A job marked on a screen changes the count beside Today.
 window.addEventListener("marked", showFetched);
+window.addEventListener("saved-searches", showFetched);
 document.getElementById("quit").addEventListener("click", quit);
 
 // A request that failed has said so in a toast. Other errors nothing catches still reach the console.
@@ -112,6 +116,14 @@ function showFetched() {
     if (!running()) status(data.fetched);
     if (data.left > 0) links[0].dataset.count = data.left;
     else delete links[0].dataset.count;
+    const jobs = nav.querySelector('a[href="#/jobs"]');
+    if (data.searches > 0) {
+      jobs.dataset.count = data.searches;
+      jobs.title = data.searches === 1 ? "1 saved search has new matches" : `${data.searches} searches have new matches`;
+    } else {
+      delete jobs.dataset.count;
+      jobs.removeAttribute("title");
+    }
   }, () => {});
 }
 

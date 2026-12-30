@@ -1,6 +1,8 @@
 """What the Today screen gets: the day's picks and what to do today."""
 
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from shutil import copyfile
 
 import pytest
 
@@ -49,10 +51,13 @@ def test_today_has_the_picks_in_order_with_what_the_screen_shows(client):
     assert first == {
         "number": 1, "id": 1, "title": "Backend Engineer", "company": "Acme", "place": "Pune", "remote": True,
         "salary": "INR 18,00,000 - 25,00,000 / year", "posted": "2 days ago", "source": "Lever career pages",
-        "score": 0.82,
+        "score": 0.82, "stage": "unsupported",
         "status": "new", "closed": False, "url": "https://x/a", "reasons": REASONS,
     }
     assert (second["number"], second["id"], second["status"], second["remote"]) == (2, 2, "applied", False)
+    assert second["stage"] is None
+    assert data["queue"]["counts"] == client.get("/api/applications")["counts"]
+    assert data["queue"]["earlier"] == 0
 
 
 def test_a_pick_whose_link_is_not_a_web_link_gets_none(client):
@@ -63,6 +68,29 @@ def test_a_day_without_picks_has_none(tmp_path):
     with AppClient(tmp_path) as client:
         data = client.get("/api/today")
     assert (data["picks"], data["todo"]) == ([], [])
+    assert data["queue"]["counts"]["all"] == 0
+    assert not data["queue"]["preview"]
+
+
+def test_previous_plans_are_visible_even_with_no_picks(client, home):
+    (home / "applicant.yaml").write_text("first_name: Asha\nlast_name: Rao\nemail: asha@example.org\n")
+    (home / "config.yaml").write_text("resume: resume.pdf\n")
+    copyfile(Path(__file__).parent / "fixtures" / "resume.pdf", home / "resume.pdf")
+    with Store(home / "hirejutsu.db") as store:
+        store.upsert_jobs([job("d", url="https://jobs.lever.co/acme/d")], datetime.now(timezone.utc))
+    client.post("/api/applications/4/prepare")
+    data = client.get("/api/today")
+    assert data["queue"]["counts"] == client.get("/api/applications")["counts"]
+    assert data["queue"]["earlier"] == 1
+    assert not data["queue"]["preview"]
+    with Store(home / "hirejutsu.db") as store, store.conn:
+        store.conn.execute("DELETE FROM picks")
+        store.upsert_jobs([job("d", title="Senior Engineer", url="https://jobs.lever.co/acme/d")],
+                          datetime.now(timezone.utc))
+    queue = client.get("/api/today")["queue"]
+    assert queue["counts"] == client.get("/api/applications")["counts"]
+    assert queue["counts"]["changed"] == 1 and queue["counts"]["fill"] == 0
+    assert queue["preview"] == [{"id": 4, "title": "Senior Engineer", "company": "Company d", "stage": "changed"}]
 
 
 @pytest.fixture

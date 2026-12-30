@@ -31,6 +31,20 @@ def test_empty_coverage_and_date_bounds(tmp_path, capsys):
     assert coverage(tmp_path, capsys, "--days", "366", code=1) == {"error": "invalid_days"}
 
 
+def test_only_verified_workday_postings_are_assisted(tmp_path, capsys):
+    with Store(tmp_path / "hirejutsu.db") as store:
+        matches = seed(store, [
+            ("linkedin", "https://acme.wd5.myworkdayjobs.com/External/job/Pune/Engineer_R1?token=private"),
+            ("workday", "https://acme.wd5.myworkdayjobs.com/External"),
+        ])
+        store.record_picks(date.today(), matches)
+    assert coverage(tmp_path, capsys) == {
+        "days": 30, "picks": 2, "supported": 0, "manual": 1, "assisted": 1,
+        "sources": {"linkedin": {"assisted": 1}, "workday": {"manual": 1}},
+        "manual_hosts": {"acme.wd5.myworkdayjobs.com": 1},
+    }
+
+
 def test_recent_picks_use_the_destination_even_when_the_source_differs(tmp_path, capsys):
     with Store(tmp_path / "hirejutsu.db") as store:
         matches = seed(store, [
@@ -73,7 +87,7 @@ def test_recent_picks_use_the_destination_even_when_the_source_differs(tmp_path,
 
 def test_backlog_is_bounded_and_unsafe_values_stay_out(tmp_path, capsys):
     links = [("private", f"https://h{i}.example.org/private") for i in range(10)]
-    links.extend([("private", "https://h9.example.org/private"), ("private", "https://private@user.example.org")])
+    links.extend([("private", "https://h9.example.org/private/2"), ("private", "https://private@user.example.org")])
     with Store(tmp_path / "hirejutsu.db") as store:
         store.record_picks(date.today(), seed(store, links))
     data = coverage(tmp_path, capsys)

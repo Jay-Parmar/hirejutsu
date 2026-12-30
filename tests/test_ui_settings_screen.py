@@ -87,7 +87,8 @@ def saved(home) -> str:
 
 def test_settings_show_in_groups_with_their_values_and_hints(page, home):
     assert texts(page, ".card > h2") == ["What you are looking for", "Ranking and filters", "Fresh job alerts",
-                                         "Notifications", "Recruiter emails and referrals"]
+                                         "Notifications", "Recruiter emails and referrals", "Saved answers"]
+    expect(page.get_by_role("button", name="Forget saved answers", exact=True)).to_be_visible()
     assert texts(page, ".head .sub") == [str(home / "config.yaml")]
     expect(page.get_by_label("Target titles")).to_have_value("Backend Engineer")
     expect(page.get_by_label("Years of experience")).to_have_value("5")
@@ -103,7 +104,7 @@ def test_settings_show_in_groups_with_their_values_and_hints(page, home):
 def test_save_writes_only_what_you_changed(page, home):
     page.get_by_label("Target titles").fill("Backend Engineer, Data Engineer")
     page.get_by_label("Prefer remote jobs").check()
-    page.get_by_role("button", name="Save").click()
+    page.get_by_role("button", name="Save", exact=True).click()
     expect(page.locator(".toast span")).to_have_text("Saved")
     expected = CONFIG.replace("[Backend Engineer]  #", "[Backend Engineer, Data Engineer]  #")
     assert saved(home) == expected.replace("  top: 12\n", "  top: 12\n  prefer_remote: true\n")
@@ -121,7 +122,7 @@ def test_what_is_wrong_shows_next_to_the_setting_and_nothing_is_saved(page, home
     page.get_by_label("Picks a day").fill("ten")
     page.get_by_label("Lowest score", exact=True).fill("2")
     page.get_by_label("Target titles").fill("Data Engineer")
-    page.get_by_role("button", name="Save").click()
+    page.get_by_role("button", name="Save", exact=True).click()
     expect(page.locator(".toast.error span")).to_have_text("Nothing was saved. Fix the settings marked below.")
     top = page.get_by_label("Picks a day")
     expect(top).to_be_focused()
@@ -132,13 +133,13 @@ def test_what_is_wrong_shows_next_to_the_setting_and_nothing_is_saved(page, home
     assert saved(home) == CONFIG
     page.get_by_label("Picks a day").fill("10")
     page.get_by_label("Lowest score", exact=True).fill("0.5")
-    page.get_by_role("button", name="Save").click()
+    page.get_by_role("button", name="Save", exact=True).click()
     expect(page.locator(".toast").last).to_have_text("Saved")
     expect(page.locator(".field .wrong:not(:empty)")).to_have_count(0)
 
 
 def test_saving_with_nothing_changed_says_so(page, home):
-    page.get_by_role("button", name="Save").click()
+    page.get_by_role("button", name="Save", exact=True).click()
     expect(page.locator(".toast span")).to_have_text("Nothing to save")
     assert saved(home) == CONFIG
 
@@ -209,7 +210,7 @@ def test_back_can_be_cancelled_and_saved_changes_need_no_warning(page, home):
     page.keyboard.press("Escape")
     expect(page).to_have_url(re.compile(r"#/settings$"))
     expect(page.get_by_label("Prefer remote jobs")).to_be_checked()
-    page.get_by_role("button", name="Save").click()
+    page.get_by_role("button", name="Save", exact=True).click()
     expect(page.locator(".toast span")).to_have_text("Saved")
     page.go_back()
     expect(page.locator("h1")).to_have_text("Today")
@@ -254,7 +255,7 @@ def test_save_locks_the_form_until_the_new_values_arrive(page):
 
     page.route("**/api/settings", during_save)
     page.get_by_label("Picks a day").fill("13")
-    page.get_by_role("button", name="Save").click()
+    page.get_by_role("button", name="Save", exact=True).click()
     expect(page.locator(".toast span")).to_have_text("Saved")
     assert requests == ["POST", "GET"]
     assert not page.locator("main form").evaluate("form => form.inert")

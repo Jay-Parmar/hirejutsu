@@ -46,6 +46,12 @@ data when testing changes that write to disk.
 
 ## Follow a job through the app
 
+For routine agent runs, keep the last `rev` or worker event ID. An unchanged
+`hj agent --since REV` returns `{}`. A successful empty `hj agent writing --silent`
+means stop. Use [writing reservations](writing.md) when more than one agent
+shares the queue. [Saved searches](saved-searches.md) and [worker events](agent-worker.md)
+return IDs for targeted lookups.
+
 1. Start at `src/hirejutsu/cli.py` and the matching module under `commands/`. The app object
    in `app.py` provides configuration, HTTP and storage.
 2. `sources/` supplies postings. `pipeline.py` coordinates fetching and records source failures.

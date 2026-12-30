@@ -98,7 +98,8 @@ def test_the_box_only_robots_fill_in_is_left_out(window):
 
 
 def test_my_information_is_filled_in_the_browser(window):
-    report = fill_step(open_page(window, "my-information.html"), "My Information", DETAILS)
+    page = open_page(window, "my-information.html")
+    report = fill_step(page, "My Information", replace(DETAILS, email="signed.in@example.com"))
     fields = by_id(window)
     assert {key: field.value for key, field in fields.items()} == {
         "source": "LinkedIn", "candidateIsPreviousWorker": "", "country": "India", "legalName--firstName": "Asha",
@@ -111,8 +112,41 @@ def test_my_information_is_filled_in_the_browser(window):
 
 
 def test_save_and_continue_is_never_clicked(window):
-    fill_step(open_page(window, "my-information.html"), "My Information", DETAILS)
+    page = open_page(window, "my-information.html")
+    fill_step(page, "My Information", replace(DETAILS, email="signed.in@example.com"))
     assert window.tab.evaluate("document.body.dataset.next") is None
+
+
+def test_read_only_email_stops_automatic_entry(window):
+    page = open_page(window, "my-information.html")
+    before = page.fields()
+    with pytest.raises(HirejutsuError, match="Workday account") as error:
+        fill_step(page, "My Information", DETAILS)
+    assert page.fields() == before
+    assert "signed.in@example.com" not in str(error.value)
+
+
+def test_an_account_switch_while_the_dropdown_opens_stops_the_pick(window):
+    page = open_page(window, "my-information.html")
+    page.tab.evaluate("""() => {
+        const source = document.getElementById('source--source');
+        source.addEventListener('click', () => document.getElementById('emailAddress').textContent = 'other@example.org');
+    }""")
+    with pytest.raises(HirejutsuError, match="Workday account"):
+        fill_step(page, "My Information", replace(DETAILS, email="signed.in@example.com"))
+    assert by_id(page)["source"].value == ""
+
+
+def test_account_button_conflict_prevents_resume_upload_and_new_entries(window, tmp_path):
+    page = open_page(window, "my-experience.html")
+    page.tab.evaluate("""() => document.body.insertAdjacentHTML(
+        'afterbegin', '<button data-automation-id="accountButton">other@example.org</button>')""")
+    resume = tmp_path / "resume.pdf"
+    resume.write_bytes(b"%PDF-1.4\n%%EOF\n")
+    for step in ("Autofill with Resume", "My Experience"):
+        with pytest.raises(HirejutsuError, match="Workday account"):
+            fill_step(page, step, EXPERIENCE, resume=resume)
+    assert not any(field.entry or field.value for field in page.fields())
 
 
 def test_an_older_page_is_filled_by_its_ids(window):

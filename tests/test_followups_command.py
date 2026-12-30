@@ -140,3 +140,37 @@ def test_todo_is_short_for_followups(home, capsys):
     assert "Backend Engineer at Acme (id 1)" in capsys.readouterr().out
     assert main(["--home", str(home), "todo", "done", "1"]) == 0
     assert notes(home, 1)[-1] == "Followed up"
+
+
+def test_saved_commands_and_cli_target_only_the_selected_contact(home, capsys):
+    with Store(home / "hirejutsu.db") as store:
+        store.set_status(1, "applied", at=days_ago(12))
+        store.add_note(1, "Emailed first@example.org, second@example.org", at=days_ago(12))
+    assert run(home, "done", "1") == 2
+    assert "Choose one --step" in capsys.readouterr().out
+    assert run(home) == 0
+    assert run(home, "list", "1") == 0
+    out = capsys.readouterr().out
+    for key in ("1.0.1", "2.0.0", "2.1.0"):
+        assert f"--step {key}" in out
+        assert f"hirejutsu followups done 1 --step {key}" in saved(home)
+        assert f"hirejutsu followups done 1 --step {key}" in saved(home, "html")
+    assert run(home, "done", "1", "--step", "2.1.0") == 0
+    assert run(home, "done", "1", "--step", "2.1.0") == 2
+    assert run(home, "reply", "1", "--step", "2.0.0") == 0
+    until = (today() + timedelta(days=20)).isoformat()
+    assert run(home, "snooze", "1", "--step", "1.0.1", "--until", until) == 0
+    assert notes(home, 1)[-3:] == [
+        "Followed up with second@example.org", "Reply from first@example.org", f"Snoozed the hiring team until {until}",
+    ]
+    capsys.readouterr()
+    assert run(home, "list", "1") == 0
+    out = capsys.readouterr().out
+    assert "first@example.org" not in out
+    assert "Waiting for reply" in out
+    assert f"Snoozed to {until}" in out
+
+
+def test_cli_rejects_one_step_for_several_jobs(home):
+    assert run(home, "done", "1", "2", "--step", "1.0.0") == 2
+    assert notes(home, 1) == notes(home, 2) == []

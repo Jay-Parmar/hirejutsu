@@ -50,13 +50,15 @@ def register(sub) -> None:
 
     parser = sub.add_parser(
         "record-applied", help="record an application by job link without a saved ID",
-        description="Record a job you already applied to elsewhere. Uses the current time and never opens the link. "
+        description="Record a job you already applied to elsewhere without opening the link. "
                     "Reuses a matching job and leaves previous applications unchanged.",
     )
     parser.add_argument("--title", required=True, help="job title")
     parser.add_argument("--company", required=True, help="employer name")
     parser.add_argument("--url", required=True, help="public HTTP or HTTPS link to the posting")
     parser.add_argument("--note", metavar="TEXT", help="a note to keep with a new application")
+    parser.add_argument("--date", default="", metavar="YYYY-MM-DD", help="local submission date, defaults to today")
+    parser.add_argument("--channel", choices=application_history.CHANNELS, help="how you applied")
     parser.set_defaults(func=record_applied)
 
     parser = sub.add_parser("status", help="set any status, like interview, offer or rejected")
@@ -171,6 +173,7 @@ def mark(app, args) -> int:
 def record_applied(app, args) -> int:
     job, recorded = application_history.record_applied(
         app.store, title=args.title, company=args.company, url=args.url, note=args.note,
+        applied_on=args.date, channel=args.channel or "",
     )
     if recorded:
         app.console.print(Text(f"Marked job {job.id} as applied: {job.title} at {job.company}"))
@@ -225,6 +228,11 @@ def receipt_line(item: dict) -> str:
                                    item["channel"], details]))
 
 
+def timeline(history: list) -> list:
+    """Display changes by date while keeping the entry order for status and follow-ups."""
+    return sorted(history, key=lambda event: event[1])
+
+
 def print_job(console, job: Job, history: list) -> None:
     console.print(Text(f"{job.title} at {job.company}", style=Style(bold=True, link=job.url)))
     current = f"{job.status} since {local(job.status_at)}" if job.status_at else job.status
@@ -248,6 +256,7 @@ def print_job(console, job: Job, history: list) -> None:
         if value:
             details.add_row(label, Text(value))
     console.print(details)
+    history = timeline(history)
     notes = [f"{local(at)}  {text}" for _, at, text in history if text]
     changes = [f"{local(at, '%Y-%m-%d %H:%M')}  {status}" for status, at, _ in history if status]
     print_section(console, "Notes", notes)
@@ -319,6 +328,12 @@ def per_week(days: list[date], today: date, weeks: int = 8) -> list[tuple[date, 
     return [(monday, counts[monday]) for monday in mondays]
 
 
+def submission_weeks(applications: list[Application]) -> list[tuple[date, int]]:
+    """Count known submission dates. The first response can arrive weeks later."""
+    days = [item.applied.astimezone().date() for item in applications if item.submission_known]
+    return per_week(days, date.today())
+
+
 def stats(app, args) -> int:
     console = app.console
     counts = app.store.status_counts()
@@ -328,9 +343,9 @@ def stats(app, args) -> int:
     console.print(table)
 
     applications = app.store.applications()
-    days = [at.astimezone().date() for _, at, _ in applications]
+    attempts = load_applications(app.store)
     table = Table("Week of", Column("Applied", justify="right"), "", title="Applications per week")
-    for monday, count in per_week(days, datetime.now().astimezone().date()):
+    for monday, count in submission_weeks(attempts):
         table.add_row(monday.isoformat(), str(count), "#" * count)
     console.print(table)
 
@@ -346,7 +361,7 @@ def stats(app, args) -> int:
     top = Counter(company for company, _, _ in applications).most_common(5)
     if top:
         console.print(Text("Top companies: " + ", ".join(f"{company} ({count})" for company, count in top)))
-    print_answers(console, load_applications(app.store))
+    print_answers(console, attempts)
     reasons = skip_reasons(app.store, datetime.now(timezone.utc))
     print_skips(console, reasons, app.config.section("ranking", RANKING_DEFAULTS))
     return 0

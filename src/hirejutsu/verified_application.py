@@ -9,14 +9,19 @@ from pathlib import Path
 
 from . import browser
 from .applicant import Applicant
+from .form_fixture import describe, encode
 from .errors import HirejutsuError
 from .fill import ANYTHING_ELSE, COVER_LETTER, RESUME, contact, fill_form
-from .forms import PAUSE, Field, WindowClosed, best_option, dump_fields, fillable, place_option, settle, words
+from .forms import PAUSE, Field, Report, WindowClosed, best_option, dump_fields, fillable, place_option, settle, words
 from .resume import read_text
 
 
 class Handoff(Exception):
     """The page changed or could not be verified for automatic filling."""
+
+
+class ManualReview(Handoff):
+    """Stop filling and leave the selected posting open."""
 
 
 class VerifiedPage(browser.FormPage):
@@ -26,6 +31,11 @@ class VerifiedPage(browser.FormPage):
     identity_fields: set[str]
     form_selector = "form#application-form"
     resume_id: str | None = None
+    fixture: bytes | None = None
+
+    def check_fixture(self, fields: list[Field]) -> None:
+        if self.fixture is not None and self.fixture != encode(describe(self.system, fields)):
+            raise Handoff("form_changed")
 
     def matches(self, link: str) -> bool:
         """Check a page or form action against the chosen posting."""
@@ -36,6 +46,7 @@ class VerifiedPage(browser.FormPage):
         self.application_tab = window.tab
         self.expected_url = url
         self.form = None
+        self.form_settings = None
         self.expected_identity: dict[str, str] = {}
         self.review_fields: list[Field] = []
         self.answer_sources: list[dict] = []
@@ -67,14 +78,21 @@ class VerifiedPage(browser.FormPage):
         return rows
 
     def verify_form(self, form) -> None:
-        action = form.evaluate("""form => {
-            for (const control of form.querySelectorAll('input[form], select[form], textarea[form]')) {
-                if (control.form !== form) return null;
+        settings = form.evaluate("""form => {
+            if (!form.isConnected || typeof form.action !== "string") return null;
+            if (form.target && form.target !== "_self") return null;
+            if (document.querySelector("base[target]")) return null;
+            if (form.querySelector("[formaction], [formtarget], [formmethod], [formenctype]")) return null;
+            for (const control of document.querySelectorAll("input[form], select[form], textarea[form], button[form]")) {
+                if (form.contains(control) !== (control.form === form)) return null;
             }
-            return form.action;
+            const url = new URL(form.action);
+            if (url.search || url.hash) return null;
+            return [form.action, form.target, form.method, form.enctype];
         }""")
-        if not action or not self.matches(action):
+        if not settings or not self.matches(settings[0]) or (self.form_settings and settings != self.form_settings):
             raise Handoff("unexpected_form_action")
+        self.form_settings = settings
 
     def pin_form(self) -> None:
         self.form = self.call(lambda tab: tab.main_frame.locator(self.form_selector).element_handle())
@@ -92,6 +110,7 @@ class VerifiedPage(browser.FormPage):
         return element
 
     def verify_control(self, element, kind: str) -> None:
+        self.verify_form(self.form)
         allowed = element.evaluate("""element => {
             const form = element.closest('form#application-form');
             const control = element.matches('label') ? element.control : element;
@@ -111,6 +130,7 @@ class VerifiedPage(browser.FormPage):
     def checked_fields(self, *, complete: bool = False) -> list[Field]:
         """Check the pinned form and applicant again after the portal processes each write."""
         fields = self.fields()
+        self.check_fixture(fields)
         if not self.call(lambda tab: self.form.evaluate("form => form.isConnected")):
             raise Handoff("form_changed")
         current = identity(fields, self.identity_fields)
@@ -125,6 +145,9 @@ class VerifiedPage(browser.FormPage):
         if self.run("busy") is not False:
             raise Handoff("form_changed")
         return True
+
+    def fill_fields(self, details: Applicant, resume: Path, letter: Path | None, cover_text: str) -> Report:
+        return fill_form(self, self.system, details, resume, letter, cover_text)
 
     def fill(self, field: Field, value: str) -> bool:
         """Re-resolve the unambiguous empty field and check the page accepted the write."""
@@ -270,6 +293,7 @@ def fill_for_review(page: VerifiedPage, details: Applicant, resume: Path, letter
     settle(page)
     page.pin_form()
     fields = page.fields()
+    page.check_fixture(fields)
     original = identity(fields, page.identity_fields)
     if not original:
         return result("needs_user", "unrecognized_form")
@@ -289,7 +313,7 @@ def fill_for_review(page: VerifiedPage, details: Applicant, resume: Path, letter
         except HirejutsuError:
             pass
     try:
-        report = fill_form(page, page.system, details, resume, letter, cover_text)
+        report = page.fill_fields(details, resume, letter, cover_text)
         page.answer_sources = report.answer_sources
         settle(page)
         fields = page.checked_fields()
@@ -350,12 +374,15 @@ def run(settings: dict, expected: str | None, details: Applicant, resume: Path, 
             return
         try:
             page = page_type(window, expected)
+            page.fixture = settings.get("fixture")
             page.goto(expected)
             outcome = fill_for_review(page, details, resume, letter, form_wait)
             if settings.get("dump_folder") and outcome["status"] in ("ready_for_review", "needs_input"):
                 dump_fields(page, page.system, "form", expected, settings["dump_folder"])
         except WindowClosed:
             outcome = result("needs_user", "window_closed_before_review")
+        except ManualReview as exc:
+            outcome = result("needs_user", str(exc))
         except Handoff as exc:
             outcome = result("blocked", str(exc))
         except HirejutsuError:

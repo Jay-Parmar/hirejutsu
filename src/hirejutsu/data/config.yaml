@@ -11,6 +11,13 @@ resumes: []
 # Your details for forms and emails. Run "hirejutsu applicant --edit" to start them from your resume.
 applicant: applicant.yaml
 
+# Optional single-page forms. List only the exact boards you want to use.
+# These three portals stay manual by default. See docs/portal-playbooks.md.
+# playbooks:
+#   smartrecruiters: [Acme]
+#   workable: [acme]
+#   recruitee: [acme]
+
 # "hirejutsu tailor <id>" writes a resume and cover note for a job from your lines in resume.yaml.
 # Its settings, shown here with their defaults. Uncomment a line to change it.
 # tailor:
@@ -168,8 +175,12 @@ ranking:
   # currencies without converting them.
   salary_currency: ""
 
+# Optional daily goals shown on Today and Insights. Zero turns a goal off.
+goals:
+  reviews: 0
+  applications: 0
+
 # Learning from your applications. Once there are enough of them, they move the picks a little.
-# "hirejutsu stats" shows the answer rates behind it.
 learning:
   enabled: true
   # A company that answered none of your applications, when at least min_ignored of them are
@@ -177,8 +188,8 @@ learning:
   min_ignored: 3
   wait_days: 30
   penalty: 0.1
-  # When career pages or job boards answer at least twice as often as the other, with 10 or more
-  # applications to each, their jobs gain boost.
+  # After 10 applications per channel have had wait_days to get an interview or offer, boost a
+  # channel with at least twice the other's positive rate in that window. Rejections never earn it.
   boost: 0.05
 
 # AI second opinion, off by default. When on, your resume and the job details go to the provider.

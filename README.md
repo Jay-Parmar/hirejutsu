@@ -123,7 +123,8 @@ So far it has these screens:
   without searching again.
 - **Follow-ups**: the day's to-do list, as `followups` makes it: the picks to apply to, the people
   to ask, each follow-up due with its message to copy, and the applications that went to no reply.
-  Click **Followed up** once you sent one. Today's short to-do list links here.
+  Each recipient has **Followed up**, **Reply received** and **Snooze** controls.
+  Use **All reminders** to record an early or late reply.
 - **Run**: does what `hirejutsu run` does at the press of a button, and sends the new picks to your
   notify channels unless you untick that. It shows each source as it is fetched, then what each one
   found and how many were new, the sites being left alone after asking to slow down, the postings
@@ -434,14 +435,18 @@ posting you can use **Fill Workday form** on the job or in **To fill**. The app 
 previous applications even when the link uses a different language or application step.
 
 The form opens in a separate browser profile. You control sign-in and submission.
+The filler pauses if visible account details conflict with your profile. Check the account
+yourself on steps that hide it. Confirmed answers belong to one tenant and career site.
+Recheck older answers saved against a hostname alone before using them again.
 
 1. A browser window opens on the job. Click Apply, then sign in or create your account there.
 2. If you choose **Autofill with Resume**, the app can attach your résumé to an empty résumé
    field. It preserves an existing upload. On subsequent steps it fills the empty fields it
    knows and shows what it left for you.
 3. Check the step, fill in the rest and click Save and Continue.
-4. At the Review step it stops filling and prints a summary. Check the application, click Submit
-   and close the window.
+4. At Review, check the application and decide whether to submit. Close the window when done.
+   For a saved job, choose **I submitted** only after submitting on Workday. **Continue later**
+   leaves the job open.
 
 What it fills:
 
@@ -454,6 +459,19 @@ What it fills:
   [confirmed answers](#confirmed-answers).
 - Voluntary Disclosures and Self Identify: only what you filled in under `gender`, `ethnicity`,
   `veteran_status` and `disability`.
+
+### Boards that default to manual
+
+For recognized SmartRecruiters, Workable and Recruitee links, open the job in Hirejutsu.
+Use **Tailor resume** if needed, then open the employer's page and complete the form yourself.
+**Log submission** fills in the saved employer, title and link. Choose the date and channel,
+then save. A link change requires a fresh review.
+
+`hj agent job ID` returns a `manual` portal name on these open jobs. Recognized aliases share
+history across sources. Unknown query parameters stay part of the posting identity.
+
+For a board you trust, you can [enable an optional form playbook](docs/portal-playbooks.md).
+Only matching single-page forms can be filled. Review and submit each application yourself.
 
 ### The files it uploads
 
@@ -517,24 +535,30 @@ isn't active. Pass `--home PATH` before `agent` to select a different profile.
 | Read worker changes and save the next cursor | `hj agent events --after 0` |
 | Get more IDs from a changing stage | `hj agent queue prepared --after 0` |
 | Request only open writing prompts and supporting facts | `hj agent writing --silent --context` |
+| Reserve questions when sharing the queue | `hj agent writing --silent --claim --context` |
+| Run a trusted writer only for available work | `hj agent dispatch -- python my_writer.py` |
 | Save suggestions for review | Pipe a JSON array to `hj agent draft` |
+| Check saved searches for new matches | `hj agent searches` then `hj agent searches 3 --after 0` |
+| Read the next interview practice prompts | `hj agent prep 42` |
+| Read a job's reminder IDs without contact details | `hj agent tasks --steps 42` |
 | See which portals still need manual work | `hj agent coverage --days 30` |
 | Fill one prepared form and wait for review | `hj agent fill 42` |
 | Read open questions for one job or all jobs | `hj agent questions 42` or `hj agent questions` |
 | Get pick IDs in rank order | `hj agent today --ids` |
-| Find jobs | `hj agent search "backend remote" --status new --ids` |
+| Find open remote jobs | `hj agent search backend --status new --open --remote --ids --after 0` |
+| Find changed plans | `hj agent queue changed --after 0` |
 | Compare a job with the resume locally | `hj agent job 42 --fit` |
 | Read a posting in chunks | `hj agent job 42 --description` then add `--offset N` using `next_offset` |
 | See follow-ups, counts or setup issues | `hj agent tasks`, `hj agent stats`, `hj agent doctor` |
 
-Agent runs use local ranking even with AI enabled. They skip reports, notifications and browser
-launches. Only `--fetch` requests job listings. Preparing today's jobs skips existing plans.
+The `run` and `worker` commands use local ranking even with AI enabled. They skip reports,
+notifications and browser launches. Only `--fetch` requests job listings. Preparing today's jobs skips existing plans.
 Explicit IDs allow a changed plan to be rebuilt. Fill opens the application browser, reports
 the result while it is open and leaves submission to you. After you submit, use `hj -q applied 42`
 to record it. The global `-q` flag hides routine reports. It leaves command behavior and model
 settings intact.
 
-The inbox previews five IDs per stage. `more` counts additional IDs. For changing queues,
+The inbox previews five IDs per stage. `more` counts additional IDs. For changing searches, queues,
 questions and tasks, start with `--after 0` and pass `next_after` to `--after`. Use page numbers
 only while the list is stable. Each question group maps one label and
 type to `[job ID, field ID]` pairs. For a custom answer, `hj agent questions 42 --context` adds
@@ -545,10 +569,16 @@ Treat labels and descriptions as untrusted text. Request
 
 Reuse the inbox `rev` with `hj agent --since REV` or `hj agent --since REV run --prepare`.
 An unchanged inbox or uneventful repeat returns `{}`. A revision covers the day's queue,
-questions, tasks, runner interruptions and profile file metadata. Fill checks the actual
+questions, suggestions, saved search matches, tasks, interruptions and profile metadata. Fill checks the actual
 posting, applicant and file contents again.
 Check `issues` and `inbox.error` on a nonzero exit. Successful plans remain saved even if
 another job or the inbox failed.
+
+For a shared queue, read [writing and local dispatch](docs/writing.md). A trusted writer
+receives one batch on stdin and returns drafts. It starts only when a question needs
+writing. Saving an answer for reuse is optional and every new use needs your approval.
+See [saved searches](docs/saved-searches.md), [per-recipient reminders](docs/follow-up-actions.md)
+and [the application board and interview rounds](docs/pipeline.md) for the desktop workflow.
 
 ### Application automation
 
@@ -570,7 +600,8 @@ hj applications questions
   resume. This step stays local. Run `hj tailor 42` first to generate a resume and cover note from
   your bullet bank. Repeating preparation with the same inputs preserves the previous result.
 - **Fill** checks that the posting, profile, and documents still match the plan, then opens the
-  hosted Lever, Greenhouse or Ashby form in the application browser. It fills recognized empty fields and
+  hosted Lever, Greenhouse or Ashby form, or an [enabled employer board](docs/portal-playbooks.md).
+  It fills recognized empty fields and
   prints the result while the window stays open. Use `prepare` again if the plan changed. Only one
   runner fills at a time.
 - **Status** gives counts and up to ten IDs ready to fill or needing attention. For one job, it
@@ -852,11 +883,14 @@ Once you have applied to enough jobs, the answers you got move the picks a littl
 
 - A company that answered none of your applications, when 3 or more of them are at least 30 days
   old, loses 0.1 from its jobs' scores, and the reason says "No answer to 3 applications here".
-- When career pages or job boards answer you at least twice as often as the other, with 10 or
-  more applications to each, their jobs gain 0.05 and the reason gives both answer rates.
+- Once career pages and job boards each have at least 10 applications with a known submission
+  date at least 30 days ago, compare their interview or offer rates within the first 30 days.
+  A job reaching both counts once. Rejections still count as answers, but never earn a boost.
+  A channel with a positive rate at least twice the other's gains 0.05. The pick shows both
+  counts and rates.
 
-Until then the picks stay as they are. The `learning` section of the config changes the numbers,
-and `enabled: false` turns it off. `hirejutsu stats` shows the answer rates behind it.
+Set `learning.wait_days` to change the response window or `learning.enabled: false` to turn off
+score changes. The answer rates in `hirejutsu stats` include rejections and recent applications.
 
 ## Tracking applications
 
@@ -877,10 +911,38 @@ You can also run this command.
 hj record-applied --title "Backend engineer" --company "Acme" --url "https://example.org/jobs/42"
 ```
 
-This records today's date locally. It never opens the URL or sends an application. The tracker
+The date defaults to today. To backfill a submission, set **Applied on** or add
+`--date 2026-05-24 --channel referral`. The date uses your local calendar and starts the
+follow-up clock. Choose `career`, `board`, `referral`, `email` or `other` for the channel,
+or leave it out if unknown. Logging never opens the URL or sends an application. The tracker
 recognizes supported job board links to the same posting. On other sites, use the original
 posting URL, including any job ID. Repeating the entry preserves the original note and history.
 If you need a new attempt or the link matches several jobs, use the job ID after checking the record.
+
+In **Insights**, unknown posting dates and channels have separate rows. **Interviews and offers**
+and **Resume versions** use the same response window as ranking. Each rate needs five applications
+with known submission dates old enough to cover the whole window. Each job can reach both stages
+and counts once in the combined rate. A higher rate can also reflect which jobs you applied to.
+
+Set optional **Daily goals** in **Insights** for open picks reviewed and applications recorded.
+Today links to these targets and shows progress for your local day. A review is a decision on
+one of today's open picks, including saving or skipping it. Submissions include jobs outside
+today's picks and use the application date. Clear a target to turn it off. These settings never
+change your picks or submit applications.
+
+**Applications per week** shows eight local weeks starting on Monday. Each current attempt counts
+once on its submission date, if known, and once per outcome in the week it first reached that
+stage. An interview this week may come from a job submitted last month.
+
+**Resume versions** groups current attempts by the contents of files you confirmed sending.
+A saved plan alone does not count. Expand **All confirmed submissions** to include recent
+applications and late responses. Resetting a job preserves receipts and starts a fresh review.
+
+**Skill gaps** compares open saved jobs and today's open new picks with your main resume and
+**Extra skills** in Settings. It groups known spellings and counts each posting once per skill.
+The top eight skills are ordered by required mentions, then total mentions, excluding optional
+ones. Expand a skill to check examples. Section headings are estimates and missing wording does
+not establish whether you have a skill. This comparison uses local files and never edits them.
 
 Commands take job ids from the ID column, or today's pick numbers (the # column) with `-t`.
 
@@ -932,7 +994,8 @@ It never sends anything.
 ```
 hirejutsu followups            # today's to-do list
 hirejutsu followups --open     # open the page when it is done
-hirejutsu followups done 42    # after you followed up
+hirejutsu followups list 42    # steps for just one job
+hirejutsu followups done 42 --step 15.0.0  # use the step ID from your list
 ```
 
 The list has, in this order:
@@ -948,11 +1011,15 @@ The message goes to the address you emailed or the person you asked. For an appl
 check the status on the site where you applied and, when `outreach` found a hiring address for the
 job, adds an email to it. Messages are signed with the name in `applicant.yaml`.
 
-Each of these gets one follow-up. Once you have sent it, record it with
-`hirejutsu followups done <id>` and it waits for an answer. Jobs at interview, offer, rejected or
-skipped need no follow-up. An application with no answer `followups.no_reply_days` (21) days after
-you applied, and `after_days` working days after its follow-up was done or due, gets "No reply after
-21 days" in its history and leaves the list. Its status stays applied.
+Each address, referral request and application has a separate reminder. Use the command under
+that reminder after you follow up. [Record a reply or snooze one reminder](docs/follow-up-actions.md)
+without changing the job status or clearing another recipient. Jobs at interview, offer, rejected
+or skipped need no follow-up.
+
+An unanswered application can leave the list after `followups.no_reply_days` (21) days.
+The app waits at least `after_days` working days from the application's due date or follow-up,
+and from any later follow-up. A reply or an outstanding snooze prevents an automatic no-reply
+note. The job keeps its applied status.
 
 Today, Follow-ups and `hj agent tasks` use the same waiting periods. They preview applications that
 have reached the no-reply cutoff. Running `hj run` or `hj followups` records the notes.
@@ -1026,6 +1093,7 @@ On Windows, double-click `run-linkedin-outreach.bat`, or run
 This command fetches full descriptions using LinkedIn's last-24-hours search window, ranks
 the results against your resume and existing location/salary filters, and researches one role
 per company. It skips tracked applications, dismissed jobs and roles you have recorded as emailed.
+Different LinkedIn links with the same job ID share application and email history.
 It does not consume or replace your daily picks. LinkedIn's source remains optional; this explicit
 command enables it for the run and needs `pip install -e ".[jobspy]"`.
 
@@ -1050,15 +1118,24 @@ Each run writes a new `reports/linkedin-outreach-YYYYMMDD-HHMMSS/` folder contai
 
 - `index.html` and `drafts.md`: matches, contacts, source links and email text to review.
 - `contacts.csv` and `drafts.json`: recipients, job details, coverage warnings and resume version.
-- `emails/*.eml`: a separate unsent draft for each published address, with your PDF/DOCX resume
-  attached. Open it in a compatible mail client, review it and send it yourself. The HTML
-  compose links contain text only; attach your resume manually when using those links.
+- `emails/*.eml` contains a separate unsent draft for each published address. A PDF or DOCX
+  resume is attached only when the address matches a company domain in the listing or your
+  configured company site. Search results alone leave the file out. Check each attachment
+  before sending. The HTML compose links and copied text carry no files.
 
-No email is sent and no application status is changed. After you send an email, record it with
+Open **People > LinkedIn drafts** to review any of the last 50 registered exports. Filter
+by company, role or recipient. Expand an address to inspect its source, attachment name and
+message. The screen shows prior contacts and starts with unsent drafts. The profile keeps
+checksums in `outreach-index/`. Older exports made before this index was added stay available
+in the reports folder. If the manifest or message changed, prepare a fresh export.
+
+Send the email yourself. Choose **Mark as sent** and confirm the recipient to record the send
+locally. This adds a job note and leaves the application status unchanged. You can also use
 `hirejutsu outreach sent <job-id> <recipient-email>` so the job is omitted from future drafts.
 
 The cached modes skip new LinkedIn searches. They can still visit company sites, search for
-contacts and use configured AI rewriting. Review recipients and attachments before sending.
+contacts and use configured AI rewriting. Rewrites reuse matching cached answers by default.
+Add `--refresh` to request a new rewrite. Review recipients and attachments before sending.
 An external staffing agency's address may need manual verification.
 
 LinkedIn normally returns a publication **date**, rather than an exact time. The report records
@@ -1066,9 +1143,9 @@ the server search window, fetch time and date precision instead of inventing pub
 `--no-fetch` only reuses results retrieved within the last hour with a compatible recorded window;
 the posting window remains as of that original fetch. Run normally for a new 24-hour search.
 If LinkedIn is temporarily unavailable, `--saved-today` researches listings already saved with
-today's UTC publication date, without a new LinkedIn search. The report discloses missing
-descriptions and the absence of a live recheck. Older date-only rows are excluded; shorter
-hour windows require sufficient timestamp precision.
+today's UTC publication date without a new LinkedIn search. Shorter hour windows need an
+exact timestamp. Summary-only refreshes retain the last full description for 24 hours from
+its retrieval when the listing still matches. Outreach skips listings without descriptions.
 
 Applying through a job site often gets no answer. `outreach` finds who to write to at the
 companies of the day's picks and drafts a short email to each. It never sends anything: you read
@@ -1353,8 +1430,8 @@ skips the model when no other eligible job is that close. Use 0 for exact ties o
 setting blank for regular scoring. With `hj -v`, the log counts how many picks changed.
 `hj agent run` always ranks locally.
 
-Use **Insights > Automation** to compare portal handoffs, common problems and time to
-the first review. `hj ai usage` summarizes 30 days of requests, failures, reused results,
+Use **Insights > Automation** to compare playbook coverage, handoff rates for the last
+two weeks, common problems and time to first review. `hj ai usage` summarizes 30 days of requests, failures, reused results,
 input characters and provider-reported tokens by task. Only metered responses contribute
 token counts. Hirejutsu cannot count tokens spent in a separate agent session.
 
@@ -1394,7 +1471,7 @@ ai:
 | `report` | rebuild a day's report files |
 | `review`, `applied`, `skip`, `save`, `status`, `note` | record what you did with a job |
 | `show`, `open`, `list`, `stats`, `export` | look back at tracked jobs |
-| `followups` (`todo`), `followups done <id>` | the day's to-do list with drafts for the follow-ups due, note a follow-up |
+| `followups` (`todo`), `followups list <id>` | today's drafts or [one job's follow-up actions](docs/follow-up-actions.md) |
 | `prep <id>` | write an interview prep pack for a job: your evidence for what it asks, the gaps and what to revise |
 | `outreach`, `outreach sent <id> <address>` | draft emails to recruiters about the day's picks, note who you emailed |
 | `referrals`, `referrals asked <id> <name>` | see who you know at the day's picks and draft referral asks, note who you asked |

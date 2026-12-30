@@ -138,6 +138,23 @@ def test_saved_date_is_not_a_precise_time_for_shorter_windows():
     assert saved_today_jobs([row], 2, now) == []
 
 
+def test_saved_listings_need_a_description_even_inside_the_window():
+    listing = job(description="  ")
+    now = datetime.now(timezone.utc)
+    listing.last_seen = now
+    assert cached_window_jobs([listing], 24, now) == []
+    assert saved_today_jobs([listing], 24, now) == []
+
+
+def test_a_summary_alone_cannot_trigger_contact_research(home, finder, monkeypatch):
+    monkeypatch.setattr(LinkedIn, "fetch", lambda source: [job(description="")])
+    assert run(home) == 0
+    report = manifest(home)
+    assert report["metadata"]["candidate_jobs"] == 0
+    assert any("without descriptions" in note for note in report["metadata"]["warnings"])
+    assert report["drafts"] == []
+
+
 def test_verified_company_site_works_without_a_search_provider(home, monkeypatch):
     config_path = home / "config.yaml"
     config = yaml.safe_load(config_path.read_text())
@@ -174,6 +191,25 @@ def test_previously_applied_role_stays_excluded_after_a_status_reset(home, finde
     assert manifest(home)["counts"]["jobs"] == 0
 
 
+@pytest.mark.parametrize("action", ["applied", "emailed", "skipped"])
+def test_alias_of_manually_tracked_linkedin_job_is_not_researched(home, finder, action):
+    alias = Job("manual", "pasted", "Backend Engineer", "Acme",
+                "https://in.linkedin.com/jobs/view/backend-engineer-acme-123/?trk=jobs")
+    with Store(home / "hirejutsu.db") as store:
+        store.upsert_jobs([alias, job("123"), job("1234")], datetime.now(timezone.utc))
+        if action == "applied":
+            store.set_status(1, "applied")
+            store.set_status(1, "saved")
+        elif action == "skipped":
+            store.set_status(1, "skipped")
+        else:
+            store.add_note(1, "Emailed jobs@acme.com")
+    assert run(home, "--no-fetch") == 0
+    report = manifest(home)
+    assert report["metadata"]["candidate_jobs"] == 1
+    assert [row["job_key"] for row in report["jobs"]] == ["linkedin:1234"]
+
+
 @pytest.mark.parametrize("rewrite_body, keep", [
     ("Can we have a short call?", False),
     ("Let's set up a call. " + job().url, False),
@@ -185,12 +221,19 @@ def test_rewrite_preserves_the_job_link_and_direct_referral(home, finder, monkey
     with Store(home / "hirejutsu.db") as store:
         store.upsert_jobs([job()], datetime.now(timezone.utc))
 
-    def rewrite(app, drafts, profile):
-        assert "Please refer me" not in drafts[0].body
-        drafts[0].body = rewrite_body
+    requests = []
 
-    monkeypatch.setattr("hirejutsu.commands.linkedin.rewrite_with_ai", rewrite)
+    def provider(system, prompt, settings, client, *, store, task):
+        requests.append((task, prompt))
+        return rewrite_body
+
+    monkeypatch.setattr("hirejutsu.ai.ask", provider)
     assert run(home, "--no-fetch") == 0
+    assert run(home, "--no-fetch") == 0
+    assert len(requests) == 1 and requests[0][0] == "email"
+    assert "Please refer me" not in requests[0][1]
+    assert run(home, "--no-fetch", "--refresh") == 0
+    assert len(requests) == 2
     body = manifest(home)["drafts"][0]["body"]
     assert job().url in body and body.count("Please refer me") == 1
     assert (rewrite_body in body) is keep

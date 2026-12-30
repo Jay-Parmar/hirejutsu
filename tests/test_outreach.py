@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from hirejutsu import outreach
+from hirejutsu import outreach, outreach_batches
 from hirejutsu.applicant import Applicant
 from hirejutsu.config import Config, template
 from hirejutsu.contacts import Contact, Person, guesses
@@ -293,6 +293,45 @@ def test_linkedin_exports_one_unsent_email_per_published_recipient_with_resume(t
     assert "[jane@acme.com](emails/001-Acme-jane-acme-com.eml)" in paths[1].read_text(encoding="utf-8")
 
 
+@pytest.mark.parametrize("evidence", ["configured", "listing", "neither"])
+def test_search_hits_alone_do_not_receive_resume_attachments(tmp_path, evidence):
+    resume = tmp_path / "resume.pdf"
+    resume.write_bytes(b"%PDF-1.7 example")
+    link = "https://www.linkedin.com/jobs/view/123"
+    description = "Apply at https://acme.com/jobs" if evidence == "listing" else ""
+    sites = {"Acme": "https://acme.com/"} if evidence == "configured" else {}
+    config = Config({"linkedin_outreach": {"company_sites": sites}}, tmp_path)
+    email = draft(pick("linkedin", url=link, description=description), contacts=[
+        Contact("jobs@acme.com", "https://acme.com/jobs", "site"),
+        Contact("careers@acme.example", "https://acme.example/team", "site"),
+    ])
+    paths = outreach.save_linkedin_drafts([email], config, NOW, resume_path=resume)
+    manifest = json.loads(paths[2].read_text(encoding="utf-8"))
+    for path, record, expected in zip(paths[4:], manifest["drafts"], (evidence != "neither", False), strict=True):
+        message = BytesParser(policy=policy.default).parsebytes(path.read_bytes())
+        assert bool(list(message.iter_attachments())) is expected
+        assert record["resume_attached"] is expected
+        assert bool(record["resume_path"]) is expected
+        assert ("I've attached my resume" in record["body"]) is expected
+        assert ("Confirm the company domain" in record["company_evidence"]) is not expected
+    for path in paths[:2]:
+        assert "No resume attached. Confirm the company domain" in path.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("configured", [False, True])
+def test_competing_domains_need_a_configured_site_for_attachments(tmp_path, configured):
+    resume = tmp_path / "resume.pdf"
+    resume.write_bytes(b"%PDF-1.7 example")
+    sites = {"Acme": "https://acme.com/"} if configured else {}
+    config = Config({"linkedin_outreach": {"company_sites": sites}}, tmp_path)
+    posting = pick("linkedin", url="https://linkedin.com/jobs/view/42",
+                   description="Contact jobs@acme.net or hiring@acme.com")
+    contacts = [Contact(address, "job post", "stated") for address in ("jobs@acme.net", "hiring@acme.com")]
+    paths = outreach.save_linkedin_drafts([draft(posting, contacts=contacts)], config, NOW, resume)
+    messages = [BytesParser(policy=policy.default).parsebytes(path.read_bytes()) for path in paths[4:]]
+    assert [bool(list(message.iter_attachments())) for message in messages] == [False, configured]
+
+
 def test_linkedin_exports_drop_guesses_invalid_addresses_and_duplicate_contacts(tmp_path):
     contacts = [Contact("jobs@acme.com", "job post", "stated"),
                 Contact("JOBS@ACME.COM", "https://acme.com/careers", "site"),
@@ -319,6 +358,28 @@ def test_linkedin_export_runs_do_not_overwrite_previous_results(tmp_path):
     assert second[0].parent.name == "linkedin-outreach-20261106-123001-1"
     assert first[0].read_bytes() == previous
     assert first[0].parent != second[0].parent
+    assert outreach_batches.recent(cfg) == [second[0].parent.name, first[0].parent.name]
+
+
+def test_only_original_exports_are_reviewable_by_the_profile_that_created_them(tmp_path):
+    cfg = Config({"reports_dir": str(tmp_path / "shared")}, tmp_path / "profile")
+    other = Config(cfg.data, tmp_path / "another")
+    files = outreach.save_linkedin_drafts([draft(contacts=[Contact("jobs@acme.com", "job post", "stated")])],
+                                          cfg, NOW)
+    batch = files[0].parent.name
+    assert outreach_batches.recent(other) == []
+    with pytest.raises(ValueError):
+        outreach_batches.load(other, batch)
+    with pytest.raises(ValueError):
+        outreach_batches.load(cfg, "../" + batch)
+    records = outreach_batches.load(cfg, batch)
+    assert outreach_batches.email_matches(cfg, batch, records[0])
+    assert not outreach_batches.email_matches(cfg, batch, {**records[0], "eml": "../elsewhere.eml"})
+    files[4].write_bytes(b"changed")
+    assert not outreach_batches.email_matches(cfg, batch, records[0])
+    files[2].write_bytes(b"{}")
+    with pytest.raises(ValueError):
+        outreach_batches.load(cfg, batch)
 
 
 def test_linkedin_export_without_contacts_keeps_review_and_search_links(tmp_path):

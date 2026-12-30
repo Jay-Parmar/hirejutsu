@@ -11,6 +11,7 @@ from hirejutsu.models import Job
 from hirejutsu.skips import skipped_note
 from hirejutsu.store import Store
 from hirejutsu.ui.api import shell, tailor
+from test_application_receipts import JOB, PLAN, review
 from uiclient import AppClient
 
 sync_api = pytest.importorskip("playwright.sync_api")
@@ -149,7 +150,7 @@ def test_what_works_shows_the_response_rate_and_what_gets_answers(applied, page)
     assert [texts(row, "td") for row in answers.locator("tbody tr").all()] == [
         ["on a career page", "6", "3", "50%"],
         ["on a job board", "4", "1", "too few to tell"],
-        ["within a day of posting", "10", "4", "40%"],
+        ["posting date unknown", "10", "4", "40%"],
     ]
     expect(answers.locator("tbody")).to_have_count(2)
     # A group too small to tell has no bar.
@@ -158,15 +159,59 @@ def test_what_works_shows_the_response_rate_and_what_gets_answers(applied, page)
     assert [bar.evaluate("bar => bar.style.width") for bar in bars.all()] == ["50%", "40%"]
 
 
+def test_today_links_to_optional_daily_goals(page, home):
+    with Store(home / "hirejutsu.db") as store:
+        apply(store, "first", "lever", days=0)
+    page.get_by_role("link", name="Set daily goals").click()
+    goals = card(page, "Daily goals")
+    goals.get_by_role("button", name="Set goals").click()
+    goals.get_by_label("Picks reviewed").fill("5")
+    goals.get_by_label("Applications recorded").fill("2")
+    goals.get_by_role("button", name="Save goals").click()
+    expect(goals.get_by_role("progressbar", name="Applications recorded")).to_have_attribute("value", "1")
+    goals.get_by_role("link", name="Go to Today").click()
+    page.get_by_role("link", name="Daily goals · 0/5 reviewed · 1/2 applied").click()
+    goals.get_by_role("button", name="Edit goals").click()
+    goals.get_by_label("Picks reviewed").fill("")
+    goals.get_by_label("Applications recorded").fill("")
+    goals.get_by_role("button", name="Save goals").click()
+    expect(goals.get_by_role("button", name="Set goals")).to_be_visible()
+    expect(goals.get_by_role("progressbar")).to_have_count(0)
+
+
 def test_what_works_counts_the_applications_of_each_week(applied, page):
     show_insights(page)
     weeks = card(page, "Applications per week")
     expect(weeks.locator("tbody tr")).to_have_count(8)
     counts = [int(cell) for cell in texts(weeks, "td:nth-child(2)")]
     assert sum(counts) == 10 and counts.count(10) == 1
+    assert [sum(map(int, texts(weeks, f"td:nth-child({column})"))) for column in (4, 5, 6)] == [2, 1, 1]
+    expect(weeks.locator("tr").last).to_contain_text("(so far)")
     widths = [bar.evaluate("bar => bar.style.width") for bar in weeks.locator(".share span").all()]
     assert sorted(widths) == ["0%"] * 7 + ["100%"]
     assert texts(page, ".head .sub") == ["10 applications"]
+
+
+def test_equal_windows_keep_the_full_resume_history_available(page, home):
+    with Store(home / "hirejutsu.db") as store:
+        store.upsert_jobs([JOB], NOW)
+        review(store)
+        store.set_status(1, "applied", at=NOW, confirm_plan=PLAN)
+        store.set_status(1, "interview", at=NOW)
+        for number in range(5):
+            apply(store, f"page{number}", "lever", answer="offer" if number < 2 else None, days=32)
+    show_insights(page)
+    channels = card(page, "Interviews and offers")
+    assert texts(channels, "td") == ["on a career page", "5 / 6", "0 (0%)", "2 (40%)", "2 (40%)"]
+    versions = card(page, "Resume versions")
+    expect(versions).to_contain_text("first 30 days")
+    assert texts(versions, ".table:first-of-type td")[:5] == ["one.pdf aaaaaaaa", "0 / 1", "0", "0", "0"]
+    versions.get_by_text("All confirmed submissions").click()
+    expect(versions.locator("details table")).to_be_visible()
+    assert texts(versions, "details td") == ["one.pdf aaaaaaaa", "1", "0", "1", "0"]
+    page.set_viewport_size({"width": 390, "height": 844})
+    for table in page.locator(".insight-table .table").all():
+        assert table.evaluate("el => el.scrollWidth <= el.clientWidth")
 
 
 def test_skip_reasons_come_with_a_setting_to_try(page, home):
@@ -181,6 +226,23 @@ def test_skip_reasons_come_with_a_setting_to_try(page, home):
     assert texts(skips, "tbody td") == ["too senior", "3", "try ranking.max_years_over: 2"]
     skips.get_by_role("link", name="Settings").click()
     expect(page.locator("h1")).to_have_text("Settings")
+
+
+def test_skill_gaps_link_to_jobs_without_inserting_posting_markup(page, home):
+    with Store(home / "hirejutsu.db") as store:
+        found = Job("lever", "one", "<b>Engineer</b>", "Acme", "https://x/one",
+                    description="Required:\nPython and K8s")
+        store.upsert_jobs([found], NOW)
+        store.set_status(1, "saved")
+    show_insights(page)
+    gaps = card(page, "Skill gaps")
+    expect(gaps.locator("summary")).to_have_text("Kubernetes")
+    gaps.locator("summary").click()
+    link = gaps.get_by_role("link", name="<b>Engineer</b> at Acme")
+    expect(link).to_have_attribute("href", "#/jobs/1")
+    expect(link.locator("b")).to_have_count(0)
+    link.click()
+    expect(page.locator("h1")).to_have_text("<b>Engineer</b>")
 
 
 def show_resume(page):
@@ -202,7 +264,23 @@ def test_the_tabs_lead_to_your_resume_and_back(page):
     page.get_by_role("link", name="Automation", exact=True).click()
     expect(card(page, "Model usage")).to_have_count(1)
     expect(card(page, "Form handoffs")).to_contain_text("0 of 0")
+    expect(page.get_by_text("No attempts yet", exact=True)).to_be_visible()
     expect(card(page, "Recent picks")).to_contain_text("0 supported")
+
+
+def test_automation_breaks_down_stops_and_links_to_open_cases(page, home):
+    from hirejutsu import usage
+
+    with Store(home / "hirejutsu.db") as store:
+        usage.handoff(store, "lever", {"status": "ready_for_review"}, 1)
+        usage.handoff(store, "lever", {"status": "needs_input", "reason": "required_fields"}, 1)
+    page.goto(page.url.split("#")[0] + "#/insights?part=automation")
+    expect(page.locator(".handoff-metrics")).to_contain_text("50%")
+    stops = card(page, "Where forms stopped")
+    expect(stops).to_contain_text("Review unanswered questions")
+    stops.get_by_role("link").click()
+    expect(page.get_by_role("heading", name="Applications", exact=True)).to_be_visible()
+    assert page.url.endswith("applications?stage=attention")
 
 
 def test_your_resume_shows_what_hirejutsu_read_from_it(page, home):

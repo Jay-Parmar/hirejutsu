@@ -87,7 +87,7 @@ def test_workday_identity_keeps_tenant_site_and_full_requisition():
     assert job_identity(POSTING) == job_identity(RECRUITING.replace("en-US/recruiting/acme", "recruiting/acme/en-US"))
     for before, after in (("acme", "other"), ("wd5", "wd1"), ("External", "University"), ("JR123-1", "JR123")):
         assert job_identity(POSTING) != job_identity(RECRUITING.replace(before, after))
-    assert employer_board(RECRUITING) == "wd5.myworkdaysite.com/recruiting/acme"
+    assert employer_board(RECRUITING) == employer_board(POSTING) == "acme.wd5.myworkdayjobs.com/external"
     assert employer_board(RECRUITING) != employer_board(RECRUITING.replace("acme", "other"))
 
 
@@ -186,11 +186,70 @@ def test_my_information_is_filled_from_the_details():
 
 def test_fields_that_have_a_value_are_kept():
     fields = my_information()
-    fields[3] = replace(fields[3], value="Priya")
+    fields[3] = replace(fields[3], value="ASHA")
     page = FakePage(fields)
     fill_step(page, "My Information", DETAILS)
-    assert page.value(4) == "Priya"
+    assert page.value(4) == "ASHA"
     assert "Given Name(s)" not in [label for label, _ in page.filled]
+
+
+@pytest.mark.parametrize("field", [
+    Field(20, ("email",), "Email", value="other@example.org"),
+    Field(20, (), "Email Address", value="other@example.org"),
+    Field(20, ("legalName--firstName",), "Given Name(s)", value="Priya"),
+    Field(20, ("legalNameSection_lastName",), "Family Name", value="Singh"),
+    Field(20, ("phone-number",), "Phone", value="9876543211"),
+])
+def test_a_conflicting_account_stops_before_any_field_is_filled(field):
+    page = FakePage([*my_information(), field])
+    with pytest.raises(HirejutsuError, match="Workday account") as error:
+        fill_step(page, "My Information", DETAILS)
+    assert page.filled == [] and field.value not in str(error.value)
+
+
+def test_matching_contact_details_allow_formatting_differences():
+    page = FakePage([
+        Field(1, ("email",), "Email", value=" ASHA@example.com "),
+        Field(2, ("phoneNumber",), "Phone Number", value="+91 98765-43210"),
+        Field(3, FIRST_NAME, "Given Name(s)"),
+    ])
+    fill_step(page, "My Information", DETAILS)
+    assert page.filled == [("Given Name(s)", "Asha")]
+
+
+@pytest.mark.parametrize("step", ["Autofill with Resume", "My Experience"])
+def test_account_mismatch_blocks_uploads_and_adding_entries(tmp_path, step):
+    fields = [resume_box(), Field(2, ("email",), "Email", value="other@example.org")]
+    page = FakePage(fields, entries={"Work Experience": work_entry()})
+    with pytest.raises(HirejutsuError, match="Workday account"):
+        fill_step(page, step, DETAILS, resume=tmp_path / "resume.pdf")
+    assert page.filled == [] and page.fields() == fields
+
+
+def test_account_is_checked_again_just_before_an_upload(tmp_path):
+    class ChangedAccount(FakePage):
+        def fields(self):
+            fields = super().fields()
+            self.items[2] = replace(self.items[2], value="other@example.org")
+            return fields
+
+    page = ChangedAccount([resume_box(), Field(2, ("email",), "Email", value=DETAILS.email)])
+    with pytest.raises(HirejutsuError, match="Workday account"):
+        fill_step(page, "Autofill with Resume", DETAILS, resume=tmp_path / "resume.pdf")
+    assert page.filled == []
+
+
+def test_a_different_account_after_refresh_stops_the_next_write():
+    class ChangedAccount(FakePage):
+        def fill(self, field, value):
+            result = super().fill(field, value)
+            self.items[3] = Field(3, ("email",), "Email", value="other@example.org")
+            return result
+
+    page = ChangedAccount([Field(1, FIRST_NAME, "First Name"), Field(2, (), "Last Name")])
+    with pytest.raises(HirejutsuError, match="Workday account"):
+        fill_step(page, "My Information", DETAILS)
+    assert page.filled == [("First Name", "Asha")]
 
 
 @pytest.mark.parametrize("ids", [("addressLine2",), ("addressSection_addressLine2",), ()])
@@ -268,6 +327,70 @@ def test_an_entry_workday_filled_from_the_resume_is_completed():
     assert len(jobs) == 2
 
 
+def parsed_position(number=1, title="Backend Engineer", start="04/2021", end="", current="", company="Acme"):
+    values = {"jobTitle": title, "startDate": start, "endDate": end, "companyName": company, "currentlyWorkHere": current}
+    return [replace(item, ref=number * 10 + i, section="Work Experience", entry=number,
+                    value=values.get(item.ids[0], "")) for i, item in enumerate(work_entry())]
+
+
+@pytest.mark.parametrize("change", [
+    {"title": "Senior Backend Engineer"}, {"title": ""}, {"start": "04/2019"}, {"end": "01/2023"},
+])
+def test_different_or_unclear_positions_at_an_employer_stay_manual(change):
+    fields = parsed_position(**change)
+    page = FakePage(fields, entries={"Work Experience": work_entry()})
+    fill_step(page, "My Experience", Applicant(work=DETAILS.work[:1]))
+    assert page.fields() == fields
+    assert page.filled == []
+
+
+def test_a_previous_position_cannot_overwrite_a_current_one():
+    page = FakePage(parsed_position(title="Developer", company="Globex", start="07/2018", current="Yes"))
+    fill_step(page, "My Experience", Applicant(work=DETAILS.work[1:]))
+    assert page.filled == []
+
+
+def test_positions_with_the_same_title_at_one_employer_follow_the_dates():
+    older = replace(DETAILS.work[0], start="2018-07", end="2021-03", description="Wrote the first reports.")
+    page = FakePage([*parsed_position(start="07/2018", end="03/2021"), *parsed_position(2, start="4/2021")])
+    fill_step(page, "My Experience", Applicant(work=[DETAILS.work[0], older]))
+    rows = page.entry_values("Work Experience")
+    assert rows[1]["Role Description"] == older.description
+    assert rows[2]["Role Description"] == DETAILS.work[0].description
+    assert rows[1]["I currently work here"] == ""
+
+
+@pytest.mark.parametrize("old_first", [True, False])
+def test_a_distinct_position_can_be_added_when_the_other_one_is_identified(old_first):
+    current = DETAILS.work[0]
+    older = replace(current, start="2018-07", end="2021-03", description="Earlier role.")
+    work = [older, current] if old_first else [current, older]
+    page = FakePage(parsed_position(start="07/2018", end="03/2021"), entries={"Work Experience": work_entry()})
+    fill_step(page, "My Experience", Applicant(work=work))
+    rows = page.entry_values("Work Experience")
+    assert rows[1]["Role Description"] == older.description
+    assert rows[2]["Role Description"] == current.description
+
+
+def test_conflicting_positions_without_dates_do_not_get_the_first_description():
+    older = replace(DETAILS.work[0], start="2018-07", end="2021-03")
+    page = FakePage(parsed_position(start=""), entries={"Work Experience": work_entry()})
+    fill_step(page, "My Experience", Applicant(work=[DETAILS.work[0], older]))
+    assert page.filled == [] and len(page.entry_values("Work Experience")) == 1
+
+
+def test_two_identical_existing_positions_stay_manual():
+    page = FakePage([*parsed_position(), *parsed_position(2)])
+    fill_step(page, "My Experience", Applicant(work=DETAILS.work[:1]))
+    assert page.filled == []
+
+
+def test_the_company_name_is_not_a_bag_of_words():
+    page = FakePage(parsed_position(company="Acme Real Estate"))
+    fill_step(page, "My Experience", Applicant(work=DETAILS.work[:1]))
+    assert page.filled == []
+
+
 def test_jobs_need_a_section_to_go_in():
     page = FakePage([Field(1, ("other",), "Other")])
     report = fill_step(page, "My Experience", DETAILS)
@@ -308,6 +431,18 @@ def test_skills_already_in_the_box_are_kept():
     page = FakePage([Field(1, ("skills",), "Skills", "prompt", "Java")])
     fill_step(page, "My Experience", DETAILS, skills=["Python"])
     assert page.value(1) == "Java"
+
+
+def test_a_skills_box_removed_after_a_pick_keeps_the_successful_pick():
+    class LimitedSkills(FakePage):
+        def fill(self, field, value):
+            result = super().fill(field, value)
+            del self.items[field.ref]
+            return result
+
+    page = LimitedSkills([Field(1, ("skills",), "Skills", "prompt")])
+    report = fill_step(page, "My Experience", DETAILS, skills=["Python", "Django"])
+    assert page.filled == report.filled == [("Skills", "Python")]
 
 
 def resume_box(value="", section="Resume/CV"):

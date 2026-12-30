@@ -7,9 +7,11 @@ import pytest
 import yaml
 
 from hirejutsu.app import App
+from hirejutsu.applications import attachment
 from hirejutsu.backup import backup, digest, restore
 from hirejutsu.cli import main
 from hirejutsu.commands.data import cleanup
+from hirejutsu.commands.prep import build_pack, preview
 from hirejutsu.errors import HirejutsuError
 from hirejutsu.models import Job, Match
 from hirejutsu.report import markdown
@@ -84,6 +86,7 @@ def test_snapshot_round_trip_excludes_sessions_and_provider_data(tmp_path):
     home.mkdir()
     (home / "config.yaml").write_text(
         "resume: me.txt\nresumes: [../external.pdf]\nranking: {top: 8}\n"
+        "goals: {reviews: 9, applications: 3, other: private}\n"
         "ai: {base_url: private}\nsources: {lever: {enabled: true, api_key: private}}\n", encoding="utf-8")
     (home / "me.txt").write_text("Example")
     (home / "browser").mkdir()
@@ -111,11 +114,42 @@ def test_snapshot_round_trip_excludes_sessions_and_provider_data(tmp_path):
         assert not db.application_plans()
     config = yaml.safe_load((restored / "config.yaml").read_text(encoding="utf-8"))
     assert config["ranking"]["top"] == 8
+    assert config["goals"] == {"reviews": 9, "applications": 3}
     assert (restored / config["resume"]).read_text() == "Example"
     assert (restored / "tailored" / "Example.docx").read_bytes() == b"example"
     assert not (restored / "browser").exists()
     with pytest.raises(HirejutsuError):
         restore(saved, restored, True)
+
+
+@pytest.mark.parametrize("submitted", ["general.txt", "backend.txt"])
+def test_restored_practice_uses_the_confirmed_resume_after_renaming(tmp_path, submitted):
+    home, saved, restored = (tmp_path / name for name in ("home", "saved", "restored"))
+    home.mkdir()
+    (home / "config.yaml").write_text("resume: general.txt\nresumes: [backend.txt]\n")
+    (home / "general.txt").write_text("Built Python services on AWS")
+    (home / "backend.txt").write_text("Deployed Kubernetes clusters")
+    job = Job("demo", "1", "Developer", "Acme", "https://example.org", description="Python, AWS and Kubernetes")
+    plan = {"portal": "demo", "job_key": job.key, "url": job.url, "resume": attachment(home / submitted)}
+    app = App(home)
+    with app.store as store:
+        store.upsert_jobs([job], datetime.now(timezone.utc))
+        store.prepare_application(1, plan)
+        assert store.claim_application(1, plan)
+        store.finish_application(1, {"status": "ready_for_review"})
+        store.release_application(1)
+        store.set_status(1, "applied", confirm_plan=plan)
+        expected = preview(app, store.get_job(1))
+        assert expected.basis == "submitted" and expected.examples
+        backup(app, saved, True)
+    restore(saved, restored, True)
+    copy = App(restored)
+    with copy.store as store:
+        job = store.get_job(1)
+        assert store.receipts(1)[0]["attachments"]["resume"]["name"] == submitted
+        assert not (restored / submitted).exists()
+        assert preview(copy, job) == expected
+        assert build_pack(copy, job).practice == expected
 
 
 def test_restore_does_not_publish_a_damaged_or_invalid_snapshot(tmp_path):

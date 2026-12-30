@@ -8,8 +8,12 @@ from datetime import datetime, timezone
 import pytest
 from fakes import FakeClient, fixture
 
+from hirejutsu import outreach
 from hirejutsu.app import App
-from hirejutsu.models import Job, Match
+from hirejutsu.applicant import Applicant
+from hirejutsu.config import Config
+from hirejutsu.contacts import Contact
+from hirejutsu.models import Job, Match, Profile
 from hirejutsu.store import Store
 from hirejutsu.ui.api import shell
 from uiclient import AppClient
@@ -159,6 +163,54 @@ def test_a_name_opens_their_profile_in_your_own_browser(page, opened):
 def notes(home, job_id: int) -> list[str]:
     with Store(home / "hirejutsu.db") as store:
         return [note for _, _, note in store.history(job_id) if note]
+
+
+def test_linkedin_review_on_mobile_only_marks_a_confirmed_send(page, home, opened):
+    page.set_viewport_size({"width": 360, "height": 730})
+    tab = page.get_by_role("button", name="LinkedIn drafts")
+    tab.click()
+    expect(page.get_by_role("heading", name="No LinkedIn drafts yet")).to_be_visible()
+    config = Config({}, home)
+    now = datetime.now(timezone.utc)
+    link = "https://linkedin.com/jobs/view/987"
+    recipient = "careers@acme.com"
+    with Store(config.db_path) as store:
+        store.upsert_jobs([Job("linkedin", "987", "Engineer", "Acme", link,
+                               description="Apply to " + recipient)], now)
+        match = Match(store.get_job(4), 0.8)
+    resume = home / "Backend Engineer.pdf"
+    resume.write_bytes(b"%PDF-1.7 synthetic")
+    message = outreach.draft(match, [Contact(recipient, "job post", "stated")], [], Profile(), Applicant(),
+                             outreach.load_settings(config))
+    outreach.save_linkedin_drafts([message], config, now, resume)
+    tab.click()
+    summary = page.locator(".linkedin-review summary")
+    expect(summary).to_contain_text("Backend Engineer.pdf")
+    search = page.get_by_role("searchbox", name="Filter drafts")
+    search.fill("somebody else")
+    expect(page.get_by_role("heading", name="No matching drafts")).to_be_visible()
+    search.fill("acme")
+    summary.click()
+    expect(page.get_by_role("link", name="Job post")).to_have_attribute("href", link)
+    expect(page.locator(".linkedin-review pre")).to_contain_text("I've attached my resume")
+    plain = copied(page, page.get_by_role("button", name="Copy email", exact=True))
+    assert outreach.REFERRAL in plain and "I've attached my resume" not in plain
+    assert page.locator("main").evaluate("main => main.scrollWidth === main.clientWidth")
+    mark = page.get_by_role("button", name="Mark as sent")
+    mark.click()
+    dialog = page.get_by_role("dialog")
+    expect(dialog).to_contain_text(recipient)
+    dialog.get_by_role("button", name="Cancel").click()
+    assert notes(home, 4) == []
+    mark.click()
+    dialog.get_by_role("button", name="Record send").click()
+    expect(page.locator(".head .sub")).to_contain_text("0 to review")
+    page.get_by_role("checkbox", name="Unsent only").uncheck()
+    expect(summary).to_contain_text("Sent")
+    expect(page.get_by_role("button", name="Mark as sent")).to_have_count(0)
+    expect(page.get_by_role("button", name="Copy email", exact=True)).to_have_count(0)
+    assert notes(home, 4) == ["Emailed " + recipient]
+    assert opened == []
 
 
 def test_asked_notes_it_and_they_are_not_drafted_again(page, home):

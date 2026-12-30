@@ -43,7 +43,7 @@ def test_followups_has_the_days_to_do_list_in_order(client):
     data = client.get("/api/followups")
     day = datetime.now().astimezone()
     assert (data["date"], data["count"], data["unsigned"]) == (f"{day:%A}, {day.day} {day:%B}",
-                                                               "3 things to do today", False)
+                                                               "4 things to do today", False)
     assert data["apply"] == [{"number": 1, "id": 2, "title": "Platform Engineer", "company": "Razorpay"}]
     assert data["asks"] == [{"id": 2, "title": "Platform Engineer", "company": "Razorpay", "person": "Priya Sharma"}]
     assert [(due["id"], due["title"], due["company"], due["url"]) for due in data["due"]] == [
@@ -54,8 +54,11 @@ def test_followups_has_the_days_to_do_list_in_order(client):
 
 def test_each_follow_up_due_has_its_message(client):
     applied, emailed = client.get("/api/followups")["due"][0]["steps"]
-    assert applied == {"note": f"Applied on {day_text(APPLIED)}. Check the status on the site where you applied.",
-                       "to": "", "subject": "", "text": ""}
+    assert applied["note"] == f"Applied on {day_text(APPLIED)}. Check the status on the site where you applied."
+    assert applied["to"] == applied["subject"] == applied["text"] == ""
+    assert applied["key"] != emailed["key"]
+    assert applied["target"] == "Application"
+    assert emailed["target"] == "jobs@acme.com"
     assert emailed["note"] == f"Emailed jobs@acme.com on {day_text(APPLIED)}."
     assert (emailed["to"], emailed["subject"]) == ("jobs@acme.com", "Re: Backend Engineer role at Acme")
     assert emailed["text"].startswith(f"Hi Acme team,\n\nI wrote to you on {day_text(APPLIED)} about the Backend "
@@ -118,12 +121,50 @@ def notes(home, job_id):
 
 
 def test_done_notes_that_you_followed_up_and_the_job_waits_for_an_answer(client, home):
-    assert client.post("/api/followups/1/done") == {"id": 1}
-    assert notes(home, 1) == ["Emailed jobs@acme.com", "Followed up"]
+    applied, emailed = client.get("/api/followups")["due"][0]["steps"]
+    assert client.post("/api/followups/1/done", {"step": emailed["key"]}) == {
+        "id": 1, "note": "Followed up with jobs@acme.com",
+    }
+    assert notes(home, 1) == ["Emailed jobs@acme.com", "Followed up with jobs@acme.com"]
+    assert client.get("/api/followups")["due"][0]["steps"] == [applied]
+    client.post("/api/followups/1/done", {"step": applied["key"]})
     data = client.get("/api/followups")
     assert (data["due"], data["count"]) == ([], "2 things to do today")
     with Store(home / "hirejutsu.db") as store:
         assert store.get_job(1).status == "applied"
+
+
+@pytest.mark.parametrize("body", [{}, {"step": None}, {"step": ""}, {"step": "1", "email": "bad@example.org"}])
+def test_done_requires_exactly_one_step(client, home, body):
+    assert client.send("POST", "/api/followups/1/done", body).status == 400
+    assert notes(home, 1) == ["Emailed jobs@acme.com"]
+
+
+def test_one_job_includes_snoozed_waiting_and_early_steps_without_stale_drafts(client, home):
+    applied, emailed = client.get("/api/followups/1")["steps"]
+    until = (datetime.now().astimezone().date() + timedelta(days=4)).isoformat()
+    client.post("/api/followups/1/snooze", {"step": applied["key"], "until": until})
+    client.post("/api/followups/1/done", {"step": emailed["key"]})
+    assert client.get("/api/followups")["due"] == []
+    with Store(home / "hirejutsu.db") as store:
+        store.add_note(1, "Asked Ravi for a referral")
+    later, waiting, early = client.get("/api/followups/1")["steps"]
+    assert later["snoozed"] and later["due"] == until
+    assert waiting["done"] and not early["snoozed"]
+    assert all("text" not in item for item in (later, waiting, early))
+    assert client.send("POST", "/api/followups/1/reply", {"step": applied["key"]}).status == 409
+    client.post("/api/followups/1/reply", {"step": waiting["key"]})
+    assert client.get("/api/followups/1")["steps"] == [later, early]
+    assert notes(home, 1)[-1] == "Reply from jobs@acme.com"
+
+
+def test_stale_or_replayed_step_cannot_modify_a_different_job(client, home):
+    key = client.get("/api/followups/1")["steps"][0]["key"]
+    assert client.send("POST", "/api/followups/2/done", {"step": key}).status == 409
+    client.post("/api/followups/1/reply", {"step": key})
+    assert client.send("POST", "/api/followups/1/reply", {"step": key}).status == 409
+    assert notes(home, 1).count("Reply from the hiring team") == 1
+    assert not notes(home, 2)
 
 
 def test_done_for_a_job_that_is_not_there(client):

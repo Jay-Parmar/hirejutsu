@@ -7,21 +7,39 @@ from ...app import App
 from ...models import Match
 from ...report import age, salary, source_label, web_link, where
 from ..routes import Request, route
+from .applications import STAGES, queue_index
+from .goals import progress
+
 
 @route("GET", "/api/today")
 def today(request: Request) -> dict:
     """The day's picks, numbered as the report and the -t option of the commands number them."""
     now = datetime.now().astimezone()
-    picks = request.app.store.picks(now.date())
+    day = now.date()
+    picks = request.app.store.picks(day)
+    queue = queue_index(request.app, day)
+    stages = {item["id"]: item["stage"] for item in queue}
+    counts = dict.fromkeys(STAGES, 0)
+    for item in queue:
+        counts[item["group"]] += 1
+    earlier = len(stages.keys() - {match.job.id for match in picks})
     return {
-        "day": now.date().isoformat(),
+        "day": day.isoformat(),
         "date": f"{now:%A}, {now.day} {now:%B}",
-        "picks": [pick(number, match, now.date()) for number, match in enumerate(picks, start=1)],
+        "goals": progress(request.app, picks, now, active_only=True),
+        "picks": [pick(number, match, day, stages.get(match.job.id)) for number, match in enumerate(picks, start=1)],
+        "queue": {
+            "counts": {"all": len(queue), **counts},
+            "earlier": earlier,
+            "preview": [] if picks else [
+                {key: item[key] for key in ("id", "title", "company", "stage")} for item in queue[:3]
+            ],
+        },
         "todo": todo(request.app, picks, now),
     }
 
 
-def pick(number: int, match: Match, day: date) -> dict:
+def pick(number: int, match: Match, day: date, stage: str | None = None) -> dict:
     """One pick as the Today screen shows it."""
     job = match.job
     return {
@@ -36,6 +54,7 @@ def pick(number: int, match: Match, day: date) -> dict:
         "source": source_label(job.source),
         "score": match.score,
         "status": job.status,
+        "stage": stage,
         "closed": job.closed_at is not None,
         "url": web_link(job.url),
         "reasons": match.reasons if job.closed_at is None else [],

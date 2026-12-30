@@ -74,6 +74,7 @@ def test_health_distinguishes_empty_partial_and_failed_fetches(client, home):
         store.log_fetch("demo", now - timedelta(minutes=1), 1, 0, 0, "offline")
         failed, = client.get("/api/health")["sources"]
         assert failed["status"] == "failed" and failed["found"] is None
+        assert failed["retry_after"] == (now + timedelta(minutes=14, seconds=1)).astimezone().strftime("%d %b %H:%M")
         assert failed["last_complete"] == partial["last_complete"]
         store.log_fetch("demo", now, 1, 0, 0)
     empty, = client.get("/api/health")["sources"]

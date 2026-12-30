@@ -5,7 +5,7 @@ from datetime import date
 from urllib.parse import urlsplit
 
 from .applicant import Applicant, ConfirmedAnswer
-from .companies import GREENHOUSE_HOSTS, LOCALE
+from .companies import GREENHOUSE_HOSTS
 from .forms import ANSWERABLE, Field, Report, answer_key, fillable, words
 
 WORK_RIGHTS = {"authorized_to_work", "needs_sponsorship"}
@@ -25,13 +25,11 @@ def employer_board(link: str) -> str:
     host = parsed.netloc.lower()
     if parsed.scheme != "https" or host != parsed.hostname or re.search(r"[\s\\]", link):
         return ""
+    if host.endswith((".myworkdayjobs.com", ".myworkdaysite.com")):
+        from .workday import career_site
+
+        return career_site(link)
     parts = parsed.path.strip("/").split("/")
-    if host.endswith(".myworkdayjobs.com"):
-        return host
-    if host.endswith(".myworkdaysite.com") and LOCALE.fullmatch(parts[0]):
-        parts = parts[1:]
-    if host.endswith(".myworkdaysite.com") and len(parts) >= 2 and parts[0] == "recruiting":
-        return f"{host}/recruiting/{parts[1]}" if re.fullmatch(r"[\w-]+", parts[1]) else ""
     if host in GREENHOUSE_HOSTS:
         if host.startswith("boards."):
             host = "job-" + host

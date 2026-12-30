@@ -10,9 +10,13 @@ from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime
 from itertools import islice
 
-from .. import agent_jobs, agent_run, agent_schedule, agent_state, agent_tasks, agent_worker, doctor, writing
-from ..agent_common import AgentError, invoke, job_id, pagination
+from .. import (
+    agent_dispatch, agent_fixture, agent_jobs, agent_run, agent_schedule, agent_state,
+    agent_tasks, agent_worker, doctor, writing,
+)
+from ..agent_common import AgentError, invoke, job_id, pagination, short
 from .applications import STAGES, fill_job, parse_cursor
+from .prep import preview
 
 PREVIEW = 5
 PAGE_SIZE = 20
@@ -24,6 +28,8 @@ def register(sub) -> None:
     parser.set_defaults(func=dispatch, action=inbox)
     commands = parser.add_subparsers(dest="operation", metavar="action")
     agent_run.register(commands)
+    agent_fixture.register(commands)
+    agent_dispatch.register(commands)
     agent_jobs.register(commands)
     agent_tasks.register(commands)
     agent_worker.register(commands)
@@ -34,7 +40,7 @@ def register(sub) -> None:
     fill.add_argument("job_id", type=job_id, metavar="ID")
 
     queue = commands.add_parser("queue", help="page through job IDs in a stage")
-    queue.add_argument("stage", choices=("unprepared", "manual", *STAGES))
+    queue.add_argument("stage", choices=("unprepared", "manual", "assisted", *STAGES))
     pagination(queue, parse_cursor)
     queue.set_defaults(action=list_stage)
 
@@ -43,6 +49,11 @@ def register(sub) -> None:
     pagination(pending, field_cursor)
     pending.add_argument("--context", action="store_true", help="include matching bullets for one job")
     pending.set_defaults(action=questions)
+
+    prep = commands.add_parser("prep", help="read practice prompts for one job without writing reports")
+    prep.add_argument("id", type=job_id)
+    prep.add_argument("--context", action="store_true", help="include up to three short resume examples")
+    prep.set_defaults(action=practice)
 
     check = commands.add_parser("doctor", help="list only failed checks and warnings")
     check.set_defaults(action=health)
@@ -66,9 +77,10 @@ def dispatch(app, args) -> int:
     if args.operation == "fill":
         # Report the handoff immediately, while the browser is still open.
         return fill_job(app, args, brief=True)
-    level = logging.root.manager.disable
+    # Board loggers still need to record failed searches.
+    handlers = logging.root.handlers
     try:
-        logging.disable(logging.CRITICAL)
+        logging.root.handlers = [logging.NullHandler()]
         with open(os.devnull, "w") as sink, redirect_stdout(sink), redirect_stderr(sink):
             result = invoke(args.action, app, args)
             if args.operation in ("run", "prepare") and "error" not in result:
@@ -76,8 +88,10 @@ def dispatch(app, args) -> int:
                 if args.since and unchanged(result):
                     result = {}
     finally:
-        logging.disable(level)
+        logging.root.handlers = handlers
     if args.operation == "writing" and args.silent and result == {"jobs": []}:
+        return 0
+    if args.operation == "dispatch" and not result:
         return 0
     if args.operation != "worker" or (result and not args.silent):
         write(result)
@@ -109,8 +123,33 @@ def inbox(app, args) -> dict:
             data["interrupted"] = row["job_id"]
     if state.pending:
         data["questions"] = sum(map(len, state.pending.values()))
+    if state.drafts is None:
+        data["writing_unavailable"] = True
+    elif state.drafts:
+        data["drafts_ready"] = sum(map(len, state.drafts.values()))
+    if state.searches:
+        data["search_alerts"] = len(state.searches)
     if state.tasks:
         data["tasks"] = {key: len(ids) for key, ids in state.tasks.items()}
+    return data
+
+
+def practice(app, args) -> dict:
+    job = app.store.get_job(args.id)
+    if not job:
+        raise AgentError("unknown_job")
+    result = preview(app, job)
+    session = result.sessions[0]
+    data = {"id": job.id, "basis": result.basis, "questions": session.questions}
+    if session.starts_at:
+        data.update(round=short(session.name, 64), starts_at=session.starts_at)
+    if result.gaps:
+        data["gaps"] = [short(name, 40) for name in result.gaps]
+    if result.examples:
+        if args.context:
+            data["examples"] = [[short(name, 40), short(line, 100)] for name, line in result.examples]
+        else:
+            data["shown"] = [short(name, 40) for name, _ in result.examples]
     return data
 
 
@@ -140,11 +179,8 @@ def field_cursor(value: str) -> tuple[int, str, int]:
         raise ArgumentTypeError("expected a question cursor") from None
 
 
-def open_fields(store, number: int | None, after):
-    start = max(number or 1, after[0] if after else 1)
-    for item in store.application_questions(start - 1):
-        if number and number != item["job_id"]:
-            break
+def open_fields(forms, after):
+    for item in forms:
         fields = item["questions"]
         if after:
             fields = sorted(fields, key=lambda field: field["id"])
@@ -163,14 +199,33 @@ def questions(app, args) -> dict:
     start = (args.page - 1) * PREVIEW
     if args.id and args.after and args.after[0] not in (0, args.id):
         raise AgentError("cursor_job_mismatch")
-    entries = list(islice(open_fields(app.store, args.id, args.after), start, start + PREVIEW + 1))
+    context_job = None
+    if args.id:
+        form = app.store.open_form(args.id)
+        if not form:
+            return {"questions": []}
+        job, record, stamps = form
+        if agent_state.PlanCheck(app).changes(job, record["plan"], stamps):
+            return {"questions": []}
+        fields = record["result"].get("questions", [])
+        if args.context:
+            # IDs can repeat beyond the visible page.
+            kinds = writing.question_types(record["result"])
+            fields = [{**field, "category": kind} for field, kind in zip(fields, kinds)]
+            if any(kind != "browser" for kind in kinds):
+                context_job = job
+        forms = [{"job_id": args.id, "questions": fields}]
+    else:
+        after = max(0, args.after[0] - 1) if args.after else 0
+        forms = agent_state.questions(app, after)
+    entries = list(islice(open_fields(forms, args.after), start, start + PREVIEW + 1))
     grouped = {}
     for (number, _, _), field in entries[:PREVIEW]:
         key = (field["label"], field["kind"], tuple(field.get("options", ())),
-               field.get("max_length"), field.get("truncated", False))
+               field.get("max_length"), field.get("truncated", False), field.get("category") if args.context else None)
         group = grouped.setdefault(key, {"label": key[0], "kind": key[1], "fields": []})
         if args.context:
-            group["category"] = writing.category(field)
+            group["category"] = field["category"]
             for name in ("options", "max_length", "truncated"):
                 if name in field:
                     group[name] = field[name]
@@ -182,8 +237,8 @@ def questions(app, args) -> dict:
             result["next_after"] = f"{number}.{repeat}.{field_id.encode().hex()}"
         else:
             result["next"] = args.page + 1
-    if args.context and entries and args.page == 1 and (not args.after or not args.after[0]):
-        result["context"] = agent_jobs.answer_context(app, args.id)
+    if context_job and args.page == 1 and (not args.after or not args.after[0]):
+        result["context"] = agent_jobs.examples_for(context_job, agent_jobs.answer_bank(app))
     return result
 
 

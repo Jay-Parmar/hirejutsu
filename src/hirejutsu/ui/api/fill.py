@@ -38,12 +38,12 @@ def fill_job(request: Request) -> dict:
     if "workday_revision" in request.body:
         if not found or found[0] != "workday" or request.text("workday_revision") != workday_revision(job):
             raise ApiError("This Workday job changed. Reopen the posting before filling it.")
+    if applications.job_target(request.app, job):
+        return fill_prepared(request)
     if found is None:
         if job.source == "workday":
             raise ApiError("Check the public link to this Workday job.")
         raise ApiError(f"{link} is not a job on Greenhouse, Lever, Ashby or Workday")
-    if applications.target_for(link):
-        return fill_prepared(request)
     if not assisted(link, found):
         raise ApiError(message("unsupported_portal"))
     return start_assisted(request, job, found[0], form_page(link, found[0]))
@@ -85,7 +85,7 @@ def fill(app: App, task: Task, job: Job | None, details: Applicant, settings: di
         page.goto(link)
         if system == "workday":
             skills = resume_skills(app, settings["max_skills"], resume, auto_selected=True)
-            return fill_steps(task, page, details, skills, resume, link)
+            return fill_steps(task, page, details, skills, resume, link, job)
         return fill_page(task, page, system, details, resume, letter)
 
 
@@ -103,7 +103,8 @@ def fill_page(task: Task, page, system: str, details: Applicant, resume: Path | 
     return {"summary": f"Filled {count(len(report.filled), 'field')} on the {NAMES[system]} form."}
 
 
-def fill_steps(task: Task, page, details: Applicant, skills: list[str], resume: Path | None, link: str) -> dict:
+def fill_steps(task: Task, page, details: Applicant, skills: list[str], resume: Path | None, link: str,
+               job: Job | None = None) -> dict:
     """Fill each step of a Workday application as it shows, until the Review step, then wait for the window."""
     task.say("Click Apply and sign in yourself. hirejutsu fills each step when it shows.")
     reports: list[Report] = []
@@ -117,7 +118,10 @@ def fill_steps(task: Task, page, details: Applicant, skills: list[str], resume: 
         return {"summary": f"The window was closed. {summary(reports)}"}
     task.say(f"{summary(reports)} Check the Review step and submit it, then close the window")
     wait_closed(page)
-    return {"summary": summary(reports)}
+    result = {"summary": summary(reports)}
+    if job:
+        result["workday_revision"] = workday_revision(job)
+    return result
 
 
 def say_report(task: Task, report: Report) -> None:

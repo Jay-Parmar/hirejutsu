@@ -67,7 +67,7 @@ def load_settings(config: Config) -> dict:
     return settings
 
 
-def _hosted_job(value: str) -> tuple[str, str]:
+def _hosted_job(value: str, *, allow_board: bool = False) -> tuple[str, str]:
     """The safe URL to open and the same job's identity across hosted Workday URL variants."""
     if not isinstance(value, str) or re.search(r"[\s\x00-\x1f\x7f\\]", value):
         return "", ""
@@ -85,7 +85,7 @@ def _hosted_job(value: str) -> tuple[str, str]:
     if parts and LOCALE.fullmatch(parts[0]):
         parts = parts[1:]
     if SITE_HOST.fullmatch(host):
-        if len(parts) < 5 or parts[0] != "recruiting" or not re.fullmatch(r"[a-z0-9-]+", parts[1]):
+        if len(parts) < 3 or parts[0] != "recruiting" or not re.fullmatch(r"[a-z0-9-]+", parts[1]):
             return "", ""
         board = f"{parts[1]}.{host.split('.')[0]}.myworkdayjobs.com"
         parts = parts[2:]
@@ -93,6 +93,8 @@ def _hosted_job(value: str) -> tuple[str, str]:
             parts = parts[1:]
     elif not JOBS_HOST.fullmatch(host):
         return "", ""
+    if allow_board and len(parts) == 1:
+        return "", f"{board}/{parts[0]}"
     if len(parts) < 3 or parts[1] != "job":
         return "", ""
     site, posting = parts[0], parts[2:]
@@ -118,6 +120,11 @@ def hosted_job_link(value: str) -> str:
 def job_identity(link: str) -> str:
     """The tenant, career site and posting of a supported job link, else empty."""
     return _hosted_job(link)[1]
+
+
+def career_site(link: str) -> str:
+    """The tenant and career site of a Workday board or posting."""
+    return _hosted_job(link, allow_board=True)[1].partition("/job/")[0]
 
 
 def require_job(link: str, expected: str) -> None:
@@ -175,8 +182,61 @@ def step_name(text: str) -> str:
     return STEP_NUMBER.sub("", text).strip()
 
 
+def require_applicant(fields: list[Field], details: Applicant) -> None:
+    """Stop on a conflicting account without logging contact details."""
+    for item in fields:
+        if item.entry or not item.value.strip() or item.kind not in ("text", "other"):
+            continue
+        ids = set(item.ids)
+        if ids & {"email", "emailAddress"} or re.fullmatch(r"e-?mail( address)?", item.label, re.I):
+            expected = details.email
+        elif ids & {"legalName--firstName", "legalNameSection_firstName"} or re.fullmatch(
+                r"(first|given) name(\(s\))?", item.label, re.I):
+            expected = details.first_name
+        elif ids & {"legalName--lastName", "legalNameSection_lastName"} or re.fullmatch(
+                r"(last|family) name(\(s\))?", item.label, re.I):
+            expected = details.last_name
+        elif ids & {"phoneNumber", "phone-number"} or item.label.casefold() == "phone number":
+            phone = re.sub(r"\D", "", details.phone)
+            code = re.sub(r"\D", "", details.phone_code)
+            if phone and re.sub(r"\D", "", item.value) in (phone, code + phone):
+                continue
+            expected = details.phone
+        else:
+            continue
+        if item.value.casefold().split() != expected.casefold().split():
+            raise HirejutsuError("The Workday account does not match your details. Check the account before filling.")
+
+
+class CheckedStep:
+    """Recheck a changing form before adding a row or writing to a control."""
+
+    def __init__(self, page, details: Applicant):
+        self.page = page
+        self.details = details
+        if hasattr(page, "expected_applicant"):
+            page.expected_applicant = details
+
+    @property
+    def url(self) -> str:
+        return self.page.url
+
+    def fields(self) -> list[Field]:
+        fields = self.page.fields()
+        require_applicant(fields, self.details)
+        return fields
+
+    def fill(self, field: Field, value: str) -> bool:
+        return field in self.fields() and self.page.fill(field, value)
+
+    def add(self, section: str) -> bool:
+        self.fields()
+        return self.page.add(section)
+
+
 def fill_step(page, step: str, details: Applicant, skills: list[str] = (), resume: Path | None = None) -> Report:
     """Fill the empty fields hirejutsu knows on one step of the application."""
+    page = CheckedStep(page, details)
     report = Report(step)
     if step == "Autofill with Resume":
         fill_resume(page, resume, report)
@@ -229,14 +289,17 @@ def fill_skills(page, skills: list[str], report: Report) -> None:
     found = find(page.fields(), want)
     if not found or not fillable(found):
         return
+    label = found.label
     added = []
     for skill in skills:
         # Looked up again for each skill, as the box changes with every pick.
         found = find(page.fields(), want)
-        if found and page.fill(found, skill):
+        if not found:
+            break
+        if page.fill(found, skill):
             added.append(skill)
     if added:
-        report.filled.append((found.label, ", ".join(added)))
+        report.filled.append((label, ", ".join(added)))
 
 
 def fill_links(page, links: dict, report: Report) -> None:
@@ -283,17 +346,20 @@ def information(details: Applicant) -> list[Want]:
 
 
 def fill_entries(page, section: str, rows: list[list[Want]], report: Report) -> None:
-    """Fill an entry of a repeating section for each row of values, adding entries as needed.
-
-    The first value of a row tells entries apart. An entry that already holds it, like one Workday
-    filled in from the resume, is completed instead of getting a second entry.
-    """
+    """Complete matching entries or add new ones. Leave ambiguous positions alone."""
     used: set[int] = set()
     for row in rows:
         entries = entries_of(page.fields(), section)
-        number = holding(entries, row[0], used) or empty_entry(entries, used) or added_entry(page, section, entries)
+        if section == WORK:
+            matches = work_matches(entries, row, rows, used)
+            if matches is not None and len(matches) != 1:
+                continue
+            number = matches[0] if matches else None
+        else:
+            number = holding(entries, row[0], used)
+        number = number or empty_entry(entries, used) or added_entry(page, section, entries)
         if not number:
-            return
+            continue
         used.add(number)
         fill_values(page, [replace(want, section=section, entry=number) for want in row], report)
 
@@ -305,6 +371,55 @@ def entries_of(fields: list[Field], section: str) -> dict[int, list[Field]]:
         if item.entry and re.search(section, item.section, re.IGNORECASE):
             found.setdefault(item.entry, []).append(item)
     return found
+
+
+def employer(value: str) -> str:
+    """Ignore company suffixes without treating unrelated names as the same employer."""
+    return re.sub(r"(?: (?:inc|llc|ltd|limited|corp|corporation|pvt|private))+$", "", words(value))
+
+
+def work_matches(entries: dict[int, list[Field]], row: list[Want], rows: list[list[Want]],
+                 used: set[int]) -> list[int] | None:
+    """Return compatible rows, or None when a new row is safe to add."""
+    company = employer(row[0].value)
+    candidates = {}
+    for number, items in entries.items():
+        field = find(items, replace(row[0], entry=number))
+        if number not in used and field and company and employer(field.value) == company:
+            candidates[number] = items
+    if not candidates:
+        return None
+    positions = [position for position in rows if employer(position[0].value) == company]
+    repeated = len(positions) > 1 or len(candidates) > 1
+    matches = []
+    unresolved = False
+    for number, items in candidates.items():
+        compatible = [position for position in positions if matches_role(items, position, repeated)]
+        if len(compatible) != 1:
+            unresolved = True
+        elif compatible[0] == row:
+            matches.append(number)
+    return matches if matches or unresolved else None
+
+
+def matches_role(items: list[Field], row: list[Want], repeated: bool) -> bool:
+    """A repeated employer requires dates as well as a matching title."""
+    def value(want: Want) -> str:
+        field = find(items, replace(want, entry=items[0].entry))
+        return field.value.strip() if field else ""
+
+    _, title, _, current, start, end, _ = row
+    if not title.value or value(title).casefold().split() != title.value.casefold().split():
+        return False
+    if value(current) and not current.value:
+        return False
+    if repeated and not start.value:
+        return False
+    for date in (start, end):
+        shown = re.sub(r"^(\d)/", r"0\1/", value(date))
+        if (shown or repeated) and (month_year(shown) or shown) != date.value:
+            return False
+    return True
 
 
 def holding(entries: dict[int, list[Field]], want: Want, used: set[int]) -> int | None:
@@ -328,8 +443,12 @@ def added_entry(page, section: str, entries: dict[int, list[Field]]) -> int | No
     """The number of a new entry after clicking the section's Add button."""
     if not page.add(section):
         return None
-    number = max(entries_of(page.fields(), section), default=None)
-    return None if number in entries else number
+    current = entries_of(page.fields(), section)
+    added = current.keys() - entries.keys()
+    if len(added) != 1:
+        return None
+    number = added.pop()
+    return None if any(item.value for item in current[number]) else number
 
 
 def same(first: str, second: str) -> bool:

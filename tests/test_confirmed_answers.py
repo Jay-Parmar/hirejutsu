@@ -70,24 +70,40 @@ def test_conflicting_facts_are_left_for_review():
 def test_workday_prior_employment_is_specific_to_the_board(tmp_path):
     (tmp_path / "applicant.yaml").write_text("""
 confirmed_answers:
-  - board: https://acme.wd5.myworkdayjobs.com
+  - board: https://acme.wd5.myworkdayjobs.com/External
     question: Have you worked here before?
     answer: no
     confirmed_on: 2025-01-01
 """, encoding="utf8")
     details = load_applicant(Config({}, tmp_path))
     page = FakePage([Field(1, ("previousWorker",), "Have you worked here before?", "radio", options=("Yes", "No"))])
-    page.goto("https://other.wd5.myworkdayjobs.com/External/job/123")
-    fill_step(page, "My Information", details)
-    assert page.value(1) == ""
-    page.goto("https://acme.wd5.myworkdayjobs.com/External/job/123")
+    for board in ("other.wd5.myworkdayjobs.com/External", "acme.wd5.myworkdayjobs.com/Internal",
+                  "wd5.myworkdaysite.com/recruiting/acme/University"):
+        page.goto(f"https://{board}/job/123")
+        fill_step(page, "My Information", details)
+        assert page.value(1) == ""
+    page.goto("https://wd5.myworkdaysite.com/recruiting/acme/en-US/External/job/123/apply")
     fill_step(page, "My Information", details)
     assert page.value(1) == "No"
 
 
+@pytest.mark.parametrize("board", [
+    "https://acme.wd5.myworkdayjobs.com",
+    "https://acme.wd5.myworkdayjobs.com/en-US",
+    "https://acme.wd5.myworkdayjobs.com/External%2Ffoo",
+    "https://acme.wd5.myworkdayjobs.com/External/../Internal",
+    "https://wd5.myworkdaysite.com/recruiting/acme",
+    "https://wd5.myworkdaysite.com/en-US/recruiting/acme/en-US",
+])
+def test_workday_facts_without_a_valid_site_stay_manual(board):
+    assert not employer_board(board)
+    details = replace(DETAILS, confirmed_answers=[replace(PAY_FACT, board=board)])
+    assert not answer(details, Field(0, label=PAY), "https://acme.wd5.myworkdayjobs.com/External/job/123")
+
+
 def test_board_names_keep_their_region_and_tenant():
     assert employer_board("https://boards.eu.greenhouse.io/Acme/jobs/1") == "job-boards.eu.greenhouse.io/Acme"
-    assert employer_board("https://wd5.myworkdaysite.com/recruiting/acme/a") == "wd5.myworkdaysite.com/recruiting/acme"
+    assert employer_board("https://wd5.myworkdaysite.com/recruiting/acme/a") == "acme.wd5.myworkdayjobs.com/a"
     assert not employer_board("https://job-boards.greenhouse.io/embed/job_app?for=acme")
     assert not employer_board("https://jobs.lever.co.invalid/acme")
 

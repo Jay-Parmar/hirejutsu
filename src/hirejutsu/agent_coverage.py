@@ -6,7 +6,7 @@ from collections import Counter, defaultdict
 from datetime import date, timedelta
 from urllib.parse import urlsplit
 
-from . import applications
+from . import agent_state, applications
 from .agent_common import AgentError
 from .app import App
 from .models import Job
@@ -59,10 +59,17 @@ def recent(app: App, days: int) -> dict:
     hosts = Counter()
     outcomes = defaultdict(Counter)
     total = 0
+    assisted = 0
     for row in rows:
         total += 1
         job = Job(row["source"], row["external_id"], row["title"], row["company"], row["url"], id=row["id"])
         target = applications.job_target(app, job)
+        _, stage = agent_state.initial_stage(job, target)
+        if stage == "assisted":
+            assisted += 1
+            if job.source in known:
+                sources[job.source]["assisted"] += 1
+            continue
         if job.source in known:
             sources[job.source]["supported" if target else "manual"] += 1
         if target:
@@ -78,8 +85,10 @@ def recent(app: App, days: int) -> dict:
         elif host := public_host(job.url):
             hosts[host] += 1
 
-    manual = total - portals.total()
+    manual = total - portals.total() - assisted
     result = {"days": days, "picks": total, "supported": portals.total(), "manual": manual}
+    if assisted:
+        result["assisted"] = assisted
     if portals:
         result["portals"] = dict(sorted(portals.items()))
     if outcomes:

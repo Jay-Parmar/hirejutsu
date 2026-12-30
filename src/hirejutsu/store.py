@@ -4,20 +4,23 @@ import json
 import re
 import sqlite3
 from contextlib import contextmanager
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from itertools import groupby
 from pathlib import Path, PureWindowsPath
-from typing import Iterable
+from typing import Iterable, NamedTuple
 from urllib.parse import urlsplit
 
-from .destinations import target_for, target_url
+from .destinations import manual_destination, posting_for, source_posting, target_for, target_url
 from .errors import HirejutsuError
+from .linkedin_details import with_details
 from .models import Job, Match
+from .salary import salary_bounds
 
 APPLIED = ("applied", "interview", "offer", "rejected")
 STATUSES = ("new", "saved", "applied", "interview", "offer", "rejected", "skipped")
 # Jobs you are still going for. Their history notes it when their posting is taken down or comes back.
 ACTIVE = ("saved", "applied", "interview")
+AGE_WINDOWS = {"posted24": timedelta(days=1), "seen24": timedelta(days=1), "posted7": timedelta(days=7)}
 
 JOB_FIELDS = (
     "source", "external_id", "title", "company", "url", "location", "remote", "description",
@@ -207,6 +210,99 @@ MIGRATIONS = [
     CREATE INDEX jobs_first_seen ON jobs (first_seen);
     CREATE INDEX jobs_posted_at ON jobs (posted_at);
     """,
+    """
+    CREATE TABLE status_undo (
+        job_id INTEGER PRIMARY KEY REFERENCES jobs (id) ON DELETE CASCADE,
+        event_id INTEGER NOT NULL REFERENCES events (id) ON DELETE CASCADE,
+        status TEXT NOT NULL,
+        status_at TEXT,
+        note TEXT NOT NULL
+    );
+    CREATE TRIGGER expire_undo AFTER INSERT ON events
+    BEGIN
+        DELETE FROM status_undo WHERE job_id = NEW.job_id;
+    END;
+    """,
+    """
+    ALTER TABLE application_plans ADD COLUMN document_stamps TEXT;
+    """,
+    """
+    ALTER TABLE writing_drafts ADD COLUMN answer_revision TEXT;
+    """,
+    """
+    CREATE TABLE writing_claims (
+        job_id INTEGER NOT NULL REFERENCES application_plans (job_id) ON DELETE CASCADE,
+        field TEXT NOT NULL,
+        revision TEXT NOT NULL,
+        claim_digest TEXT NOT NULL,
+        expires INTEGER NOT NULL,
+        PRIMARY KEY (job_id, field)
+    );
+    CREATE TRIGGER reset_claims AFTER UPDATE OF session, plan ON application_plans
+    BEGIN
+        DELETE FROM writing_claims WHERE job_id = NEW.job_id;
+    END;
+    """,
+    """
+    CREATE TABLE writing_contexts (
+        job_id INTEGER PRIMARY KEY REFERENCES application_plans (job_id) ON DELETE CASCADE,
+        revision TEXT NOT NULL,
+        context TEXT NOT NULL CHECK (json_valid(context))
+    );
+    CREATE TRIGGER finish_writing_context AFTER UPDATE OF status ON jobs
+    WHEN NEW.status NOT IN ('new', 'saved')
+    BEGIN
+        DELETE FROM writing_claims WHERE job_id = NEW.id;
+        DELETE FROM writing_contexts WHERE job_id = NEW.id;
+    END;
+    """,
+    """
+    CREATE TABLE writing_memory (
+        prompt_key TEXT PRIMARY KEY,
+        answer_revision TEXT NOT NULL,
+        answer TEXT NOT NULL,
+        units INTEGER NOT NULL CHECK (units BETWEEN 1 AND 4000)
+    );
+    """,
+    """
+    CREATE TABLE saved_searches (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        query TEXT NOT NULL,
+        status TEXT NOT NULL,
+        age TEXT NOT NULL,
+        remote_only INTEGER NOT NULL,
+        open_only INTEGER NOT NULL,
+        seen INTEGER NOT NULL
+    );
+    """,
+    """
+    CREATE TABLE followup_actions (
+        event_id INTEGER PRIMARY KEY REFERENCES events (id) ON DELETE CASCADE,
+        origin_id INTEGER NOT NULL REFERENCES events (id) ON DELETE CASCADE,
+        recipient INTEGER NOT NULL CHECK (recipient >= 0),
+        action TEXT NOT NULL CHECK (action IN ('done', 'reply', 'snooze')),
+        until TEXT,
+        CHECK ((action = 'snooze') = (until IS NOT NULL))
+    );
+    CREATE INDEX followup_origin ON followup_actions (origin_id);
+    """,
+    """
+    CREATE TABLE interview_rounds (
+        event_id INTEGER PRIMARY KEY REFERENCES events (id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        starts_at TEXT NOT NULL,
+        note TEXT NOT NULL,
+        cancelled_by INTEGER REFERENCES events (id) ON DELETE SET NULL
+    );
+    CREATE INDEX interviews_due ON interview_rounds (starts_at) WHERE cancelled_by IS NULL;
+    """,
+    """
+    CREATE TRIGGER reset_writing_context AFTER UPDATE OF plan ON application_plans
+    BEGIN
+        DELETE FROM writing_contexts WHERE job_id = NEW.job_id;
+    END;
+    """,
 ]
 
 
@@ -259,10 +355,28 @@ class DuplicateApplication(HirejutsuError):
     """Another saved record owns this application."""
 
 
+class FollowupEvent(NamedTuple):
+    """A history entry with its stable ID and any recipient action."""
+
+    status: str | None
+    at: datetime
+    note: str
+    id: int
+    origin_id: int | None = None
+    recipient: int | None = None
+    action: str | None = None
+    until: date | None = None
+
+
+def _same_role(saved: Job, posting: Job) -> bool:
+    return (saved.title.casefold().split() == posting.title.casefold().split()
+            and saved.company.casefold().split() == posting.company.casefold().split())
+
+
 def current_attempt(history: list) -> list:
     """Keep the current application and the notes leading up to it."""
     start, applied = 0, False
-    for index, (status, _, _) in enumerate(history):
+    for index, (status, *_) in enumerate(history):
         if status == "skipped" or (applied and status in ("new", "saved")):
             start, applied = index, False
         elif status in APPLIED:
@@ -326,11 +440,12 @@ class Store:
             ).fetchone()
             yield newer is None
 
-    def _posting_conflicts(self, jobs: list[Job]) -> set[str]:
-        """Only a different verified page on the same provider proves a key was reused."""
+    def _posting_conflicts(self, jobs: list[Job], *, fetched: bool = False) -> set[str]:
+        """Check fill targets on import and all provider IDs on automatic refresh."""
+        identity = source_posting if fetched else target_url
         targets, conflicts = {}, set()
         for job in jobs:
-            url = target_url(job.url, job.source)
+            url = identity(job.url, job.source)
             if url and targets.setdefault(job.key, url) != url:
                 conflicts.add(job.key)
         keys = list(targets)
@@ -338,7 +453,7 @@ class Store:
             batch = keys[start:start + 500]
             slots = ", ".join("?" for _ in batch)
             for row in self.conn.execute(f"SELECT key, source, url FROM jobs WHERE key IN ({slots})", batch):
-                saved = target_url(row["url"], row["source"])
+                saved = identity(row["url"], row["source"])
                 if saved and targets[row["key"]] != saved:
                     conflicts.add(row["key"])
         return conflicts
@@ -349,14 +464,27 @@ class Store:
         with self._write():
             if self._posting_conflicts(jobs):
                 raise HirejutsuError("Cannot save conflicting posting IDs.")
-            return self._save_jobs(jobs, seen_at)
+            return self._save_jobs(self._refresh_summaries(jobs, seen_at), seen_at)
 
     def save_fetched(self, jobs: list[Job], seen_at: datetime) -> tuple[list[Job], int, set[str]]:
         """Keep the last copy of each job unless its ID points to two different postings."""
         with self._write():
-            skipped = self._posting_conflicts(jobs)
-            unique = {job.key: job for job in jobs if job.key not in skipped}
+            skipped = self._posting_conflicts(jobs, fetched=True)
+            unique = {job.key: job for job in self._refresh_summaries(jobs, seen_at) if job.key not in skipped}
             return list(unique.values()), self._save_jobs(unique.values(), seen_at), skipped
+
+    def _refresh_summaries(self, jobs: list[Job], seen_at: datetime) -> Iterable[Job]:
+        """An earlier search in this batch may have fetched the full posting."""
+        recent = {}
+        if any(job.source == "linkedin" and not job.description.strip() for job in jobs):
+            recent = self.recent_details("linkedin", seen_at - timedelta(hours=24))
+        batch = {}
+        for job in jobs:
+            if job.source == "linkedin":
+                previous = batch.get(job.key) or recent.get(job.key, (None, None))[0]
+                job = with_details(job, previous)
+                batch[job.key] = job
+            yield job
 
     def _save_jobs(self, jobs: Iterable[Job], seen_at: datetime) -> int:
         seen = _to_text(seen_at)
@@ -429,6 +557,7 @@ class Store:
     @staticmethod
     def _job_values(job: Job) -> dict:
         values = {name: getattr(job, name) for name in JOB_FIELDS}
+        values["salary_min"], values["salary_max"] = salary_bounds(job.salary_min, job.salary_max)
         values["posted_at"] = _to_text(job.posted_at)
         values["remote"] = None if job.remote is None else int(job.remote)
         values["tags"] = json.dumps(job.tags)
@@ -473,19 +602,26 @@ class Store:
         rows = self.conn.execute(query + " ORDER BY id", params).fetchall()
         return [self._row_to_job(row) for row in rows]
 
-    def search_jobs(
-        self, query: str, status: str, *, limit: int, offset: int,
-        window: tuple[datetime, datetime] | None = None, by_posted: bool = False,
+    def _job_filter(
+        self, query: str, status: str, *,
+        age: str = "", now: datetime | None = None,
         remote_only: bool = False, open_only: bool = False,
-    ) -> tuple[list[Job], int]:
-        """A page and total, filtering and sorting by first seen or the actual posting time."""
+        since_id: int = 0, through_id: int | None = None,
+    ) -> tuple[str, list, str]:
         where = " FROM jobs WHERE 1 = 1"
         params = []
-        timestamp = "posted_at" if by_posted else "first_seen"
-        if window:
+        timestamp = "posted_at" if age.startswith("posted") else "first_seen"
+        if since_id:
+            where += " AND id > ?"
+            params.append(since_id)
+        if through_id is not None:
+            where += " AND id <= ?"
+            params.append(through_id)
+        if age:
+            now = now or datetime.now(timezone.utc)
             # Timestamps and bounds are stored in UTC. BETWEEN also excludes missing dates.
             where += f" AND {timestamp} BETWEEN ? AND ?"
-            params.extend(_to_text(bound) for bound in window)
+            params.extend((_to_text(now - AGE_WINDOWS[age]), _to_text(now)))
         if remote_only:
             where += " AND remote = 1"
         if open_only:
@@ -509,12 +645,56 @@ class Store:
             self.conn.create_function("matches_job", 4, matches, deterministic=True)
             where += " AND matches_job(title, company, location, remote)"
 
-        total = self.conn.execute("SELECT COUNT(*)" + where, params).fetchone()[0]
-        if offset >= total:
-            return [], total
+        return where, params, timestamp
+
+    def match_summary(self, **filters) -> tuple[int, int]:
+        """Count matches and capture the newest discovery in the same query."""
+        where, params, _ = self._job_filter(**filters)
+        count, latest = self.conn.execute("SELECT COUNT(*), COALESCE(MAX(id), 0)" + where, params).fetchone()
+        return count, latest
+
+    def matching_ids(self, **filters) -> list[int]:
+        """Read saved search membership without loading the postings."""
+        where, params, _ = self._job_filter(**filters)
+        return [row[0] for row in self.conn.execute("SELECT id" + where + " ORDER BY id", params)]
+
+    def search_jobs(self, query: str, status: str, **options) -> tuple[list[Job], int | None]:
+        """Find jobs, optionally skipping the count for agent lookups."""
+        jobs, total, _ = self.search_window(query, status, **options)
+        return jobs, total
+
+    def search_window(
+        self, query: str, status: str, *, limit: int, offset: int,
+        after: tuple[datetime | None, int] | None = None,
+        before: tuple[datetime, int] | None = None, count: bool = True, **filters,
+    ) -> tuple[list[Job], int | None, int]:
+        """Return a window, its total and the number of matches ahead of it."""
+        where, params, timestamp = self._job_filter(query, status, **filters)
+        cursor = before or after
+        boundary, values = "", []
+        start, total = offset, None
+        if cursor and cursor[0] is not None:
+            op = ">" if before else "<"
+            boundary = f"({timestamp}, id) {op} (?, ?)"
+            values = [_to_text(cursor[0]), cursor[1]]
+            offset = 0
+        if count and boundary:
+            total, available = self.conn.execute(
+                f"SELECT COUNT(*), COUNT(CASE WHEN {boundary} THEN 1 END)" + where, [*values, *params]
+            ).fetchone()
+            start = max(0, available - limit) if before else total - available
+        elif count:
+            total = self.conn.execute("SELECT COUNT(*)" + where, params).fetchone()[0]
+            if offset >= total:
+                return [], total, offset
+        if boundary:
+            where += " AND " + boundary
+            params.extend(values)
+        direction = "ASC" if before else "DESC"
         rows = self.conn.execute(
             "SELECT id, source, external_id, title, company, url, location, remote, status, status_at, "
-            "note, first_seen, posted_at, closed_at" + where + f" ORDER BY {timestamp} DESC, id DESC LIMIT ? OFFSET ?",
+            "note, first_seen, posted_at, closed_at" + where
+            + f" ORDER BY {timestamp} {direction}, id {direction} LIMIT ? OFFSET ?",
             [*params, limit, offset],
         )
         jobs = []
@@ -524,7 +704,9 @@ class Store:
                 values[name] = _to_datetime(row[name])
             values["remote"] = None if row["remote"] is None else bool(row["remote"])
             jobs.append(Job(**values))
-        return jobs, total
+        if before:
+            jobs.reverse()
+        return jobs, total, start
 
     def workday_links(self) -> Iterable[tuple[int, str]]:
         """Look up possible Workday aliases without loading every saved description into memory."""
@@ -536,7 +718,7 @@ class Store:
         """):
             yield row[0], row[1]
 
-    def _application_matches(self, url: str) -> list[Job]:
+    def application_matches(self, url: str) -> list[Job]:
         """Match known hosted aliases, otherwise require the exact URL, including any job ID in the query."""
         query = """
             SELECT id, url FROM (
@@ -545,27 +727,46 @@ class Store:
                 SELECT e.job_id, r.url FROM application_receipts r JOIN events e ON r.event_id = e.id
             )
         """
-        if target := target_for(url):
+        if target := target_for(url) or manual_destination(url):
             # A posting path is common to every hosted alias. Verify the full destination, including region,
             # only for those candidates. instr treats URL characters like % and _ literally.
-            path = re.sub(r"/(?:apply|application)$", "", urlsplit(target[1]).path)
+            path = re.sub(r"/(?:apply|application)$", "", urlsplit(target[1]).path.rstrip("/"))
             rows = self.conn.execute(query + " WHERE instr(url, ?) > 0", (path,))
-            ids = {job_id for job_id, link in rows if target_for(link) == target}
+            ids = {job_id for job_id, link in rows if posting_for(link) == target}
+        elif (posting := posting_for(url)) and posting[0] == "workday":
+            ids = {job_id for job_id, link in self.workday_links() if posting_for(link) == posting}
+        elif posting and posting[0] == "linkedin":
+            rows = self.conn.execute(query + " WHERE url LIKE '%linkedin.com/jobs/%'")
+            ids = {job_id for job_id, link in rows if posting_for(link) == posting}
         else:
             rows = self.conn.execute(query + " WHERE url = ?", (url,))
             ids = {job_id for job_id, _ in rows}
         return [self.get_job(job_id) for job_id in sorted(ids)]
 
-    def record_application(self, posting: Job, note: str | None = None) -> tuple[Job, bool]:
+    def prior_application(self, url: str) -> int | None:
+        """Find the saved job with application history for this posting."""
+        return next((job.id for job in self.application_matches(url) if self._has_application(job)), None)
+
+    def _has_application(self, job: Job) -> bool:
+        return job.status in APPLIED or any(status in APPLIED for status, _, _ in self.history(job.id))
+
+    def record_application(self, posting: Job, note: str | None = None, *, applied_at: datetime | None = None,
+                           channel: str = "manual", expected_id: int | None = None) -> tuple[Job, bool]:
         """Record a first application by URL once, even if two commands run at the same time."""
         with self._write():
-            matches = self._application_matches(posting.url)
-            if len(matches) == 1 and not target_for(posting.url) and matches[0].fingerprint != posting.fingerprint:
-                raise HirejutsuError(f"The title or company differs. Check job {matches[0].id} before marking it.")
+            matches = self.application_matches(posting.url)
+            if expected_id is not None:
+                selected = next((job for job in matches if job.id == expected_id), None)
+                if not selected or selected.closed_at or selected.url != posting.url or not _same_role(selected, posting):
+                    raise HirejutsuError("This job changed. Reopen it before logging your application.")
+            if matches and not any(_same_role(saved, posting) for saved in matches):
+                raise HirejutsuError(f"The title or company differs. Check job {matches[0].id} before marking it by ID.")
             for job in matches:
-                # A previous receipt can identify the job even after a source changes its URL or a user resets it.
-                if job.status in APPLIED or any(status in APPLIED for status, _, _ in self.history(job.id)):
+                # A receipt still identifies the posting after a source changes its URL or a user resets it.
+                if self._has_application(job):
                     return job, False
+            if expected_id is not None:
+                matches = [selected]
             if len(matches) > 1:
                 ids = ", ".join(str(job.id) for job in matches)
                 raise DuplicateApplication(f"Several jobs match the link ({ids}). Mark the right job applied by ID.")
@@ -584,18 +785,38 @@ class Store:
                 job_id = self.conn.execute("SELECT id FROM jobs WHERE key = ?", (posting.key,)).fetchone()[0]
             if self.application_conflict(job_id, posting.url):
                 raise DuplicateApplication("This posting is already tracked under another job.")
-            self.set_status(job_id, "applied", note, at=now)
+            self.set_status(job_id, "applied", note, at=applied_at or now, channel=channel)
             return self.get_job(job_id), True
 
+    def record_assisted_application(self, expected: Job) -> bool:
+        """Mark a reviewed posting once if it is still open and unchanged."""
+        with self._write():
+            job = self.get_job(expected.id)
+            if job != expected or job.closed_at or job.status not in ("new", "saved") or self._has_application(job):
+                return False
+            self.set_status(job.id, "applied")
+            return True
+
     def set_status(self, job_id: int, status: str, note: str | None = None, at: datetime | None = None,
-                   *, confirm_plan: dict | None = None) -> None:
+                   *, confirm_plan: dict | None = None, channel: str | None = None,
+                   undoable: bool = False) -> int:
         if status not in STATUSES:
             raise HirejutsuError(f"Unknown status '{status}'. Use one of: {', '.join(STATUSES)}")
-        at = _to_text(at or datetime.now(timezone.utc))
         if confirm_plan is not None and status != "applied":
             raise HirejutsuError("Confirm documents only when recording a submission.")
+        if undoable and (confirm_plan is not None or status not in ("saved", "skipped", "applied")):
+            raise HirejutsuError("Only a Today action can be undone.")
         condition = " AND status IN ('new', 'saved')" if confirm_plan is not None else ""
         with self._write():
+            prior = self.conn.execute(
+                "SELECT status, status_at, note FROM jobs WHERE id = ?", (job_id,)
+            ).fetchone()
+            # A dated entry can describe a later attempt. An immediate repeat is usually a second click.
+            if prior and status == prior["status"] == "applied" and confirm_plan is None and at is None:
+                raise DuplicateApplication(f"Job {job_id} is already applied. Reset it before recording a new attempt.")
+            if prior and prior["status"] not in ("new", "saved") and status in ("new", "saved"):
+                self._reset_review(job_id)
+            at = _to_text(at or datetime.now(timezone.utc))
             cursor = self.conn.execute(
                 "UPDATE jobs SET status = ?, status_at = ?, note = COALESCE(?, note) WHERE id = ?" + condition,
                 (status, at, note, job_id),
@@ -609,9 +830,39 @@ class Store:
                 (job_id, status, at, note or ""),
             )
             if status == "applied":
-                self._save_receipt(job_id, event.lastrowid, confirm_plan)
+                self._save_receipt(job_id, event.lastrowid, confirm_plan, channel)
+            if undoable:
+                self.conn.execute(
+                    "INSERT INTO status_undo (job_id, event_id, status, status_at, note) VALUES (?, ?, ?, ?, ?)",
+                    (job_id, event.lastrowid, *prior),
+                )
+            return event.lastrowid
 
-    def _save_receipt(self, job_id: int, event_id: int, confirm_plan: dict | None) -> None:
+    def _reset_review(self, job_id: int) -> None:
+        """Keep the plan and past receipts but require a fresh review for another attempt."""
+        record = self.application(job_id)
+        if record and record["running"]:
+            raise HirejutsuError(f"Application {job_id} is still running.")
+        if record and record["result"]["status"] in ("ready_for_review", "needs_input"):
+            self.conn.execute(
+                "UPDATE application_plans SET result = ? WHERE job_id = ?",
+                (json.dumps({"status": "prepared"}), job_id),
+            )
+
+    def undo_status(self, job_id: int, event_id: int) -> str | None:
+        """Undo the latest Today action and its receipt, if no newer event replaced it."""
+        with self._write():
+            prior = self.conn.execute(
+                "SELECT status, status_at, note FROM status_undo WHERE job_id = ? AND event_id = ?",
+                (job_id, event_id),
+            ).fetchone()
+            if not prior:
+                return None
+            self.conn.execute("UPDATE jobs SET status = ?, status_at = ?, note = ? WHERE id = ?", (*prior, job_id))
+            self.conn.execute("DELETE FROM events WHERE id = ? AND job_id = ?", (event_id, job_id))
+            return prior["status"]
+
+    def _save_receipt(self, job_id: int, event_id: int, confirm_plan: dict | None, channel: str | None) -> None:
         """Snapshot the posting and file references in the same transaction as the status."""
         job = self.conn.execute("SELECT key, source, url FROM jobs WHERE id = ?", (job_id,)).fetchone()
         record = self.application(job_id)
@@ -628,13 +879,18 @@ class Store:
                 raise HirejutsuError("The plan changed. Check the application again.")
             if record["running"] or record["result"]["status"] not in ("ready_for_review", "needs_input"):
                 raise HirejutsuError("Finish reviewing the form and close its window before confirming the files.")
+        url = plan.get("url", job["url"]) if confirmed else job["url"]
+        if posting_for(url):
+            for other in self.application_matches(url):
+                if other.id != job_id and self._has_application(other):
+                    raise DuplicateApplication(f"This application is already recorded under job {other.id}.")
         self.conn.execute(
             """
             INSERT INTO application_receipts (event_id, job_key, channel, url, attachments, confirmed)
             VALUES (?, ?, ?, ?, ?, ?)
             """,
-            (event_id, job["key"], plan.get("portal", job["source"]) if confirmed else job["source"],
-             plan.get("url", job["url"]) if confirmed else job["url"], json.dumps(attachments), confirmed),
+            (event_id, job["key"], plan.get("portal", job["source"]) if confirmed else channel or job["source"],
+             url, json.dumps(attachments), confirmed),
         )
 
     def receipts(self, job_id: int) -> list[dict]:
@@ -653,26 +909,54 @@ class Store:
             for number, row in enumerate(rows, 1)
         ]
 
-    def add_note(self, job_id: int, note: str, at: datetime | None = None) -> None:
+    def add_note(self, job_id: int, note: str, at: datetime | None = None) -> int:
         """Note something about a job without changing its status."""
         at = _to_text(at or datetime.now(timezone.utc))
-        with self.conn:
+        with self._write():
             cursor = self.conn.execute("UPDATE jobs SET note = ? WHERE id = ?", (note, job_id))
             if not cursor.rowcount:
                 raise HirejutsuError(f"No job with id {job_id}")
-            self.conn.execute("INSERT INTO events (job_id, at, note) VALUES (?, ?, ?)", (job_id, at, note))
+            return self.conn.execute(
+                "INSERT INTO events (job_id, at, note) VALUES (?, ?, ?)", (job_id, at, note)
+            ).lastrowid
+
+    def followup_events(self, job_id: int | None = None) -> dict[int, list[FollowupEvent]]:
+        """Read follow-up history for one job or for the daily list."""
+        sql = """
+            SELECT e.job_id, e.status, e.at, e.note, e.id, a.origin_id, a.recipient, a.action, a.until
+            FROM events e LEFT JOIN followup_actions a ON a.event_id = e.id
+        """
+        if job_id is not None:
+            sql += " WHERE e.job_id = ?"
+        found = {}
+        for row in self.conn.execute(sql + " ORDER BY e.id", () if job_id is None else (job_id,)):
+            found.setdefault(row["job_id"], []).append(FollowupEvent(
+                row["status"], _to_datetime(row["at"]), row["note"], row["id"], row["origin_id"],
+                row["recipient"], row["action"], date.fromisoformat(row["until"]) if row["until"] else None,
+            ))
+        return found
+
+    def add_followup_note(self, job_id: int, note: str, at: datetime, origin_id: int, recipient: int,
+                          action: str, until: date | None) -> None:
+        """Save the visible note and its target together."""
+        with self._write():
+            event_id = self.add_note(job_id, note, at)
+            self.conn.execute(
+                "INSERT INTO followup_actions (event_id, origin_id, recipient, action, until) VALUES (?, ?, ?, ?, ?)",
+                (event_id, origin_id, recipient, action, until.isoformat() if until else None),
+            )
 
     def history(self, job_id: int) -> list[tuple[str | None, datetime, str]]:
-        """(status, at, note) for each change to a job, oldest first. status is None for a plain note."""
+        """Changes in entry order. A backfilled application can predate the save that led to it."""
         rows = self.conn.execute(
-            "SELECT status, at, note FROM events WHERE job_id = ? ORDER BY at, id", (job_id,)
+            "SELECT status, at, note FROM events WHERE job_id = ? ORDER BY id", (job_id,)
         ).fetchall()
         return [(row["status"], _to_datetime(row["at"]), row["note"]) for row in rows]
 
     def histories(self) -> dict[int, list[tuple[str | None, datetime, str]]]:
         """The history of every job that has one, by job id."""
         found: dict[int, list] = {}
-        for row in self.conn.execute("SELECT job_id, status, at, note FROM events ORDER BY at, id"):
+        for row in self.conn.execute("SELECT job_id, status, at, note FROM events ORDER BY id"):
             found.setdefault(row["job_id"], []).append((row["status"], _to_datetime(row["at"]), row["note"]))
         return found
 
@@ -680,17 +964,23 @@ class Store:
         return dict(self.conn.execute("SELECT status, COUNT(*) FROM jobs GROUP BY status").fetchall())
 
     def application_sources(self) -> dict[int, tuple]:
-        """Alert time, pick date and score for each tracked application."""
+        """Attribution and the latest receipt for each tracked application."""
         rows = self.conn.execute(
             """
-            SELECT jobs.id, alerts.at, picks.day, picks.score FROM jobs
+            SELECT jobs.id, alerts.at, picks.day, picks.score, r.channel,
+                   CASE WHEN r.confirmed THEN r.attachments END AS files
+            FROM jobs
             LEFT JOIN alerts ON alerts.job_id = jobs.id
             LEFT JOIN picks ON picks.job_id = jobs.id
+            LEFT JOIN application_receipts r ON r.event_id = (
+                SELECT id FROM events WHERE job_id = jobs.id AND status = 'applied' ORDER BY id DESC LIMIT 1
+            )
             WHERE jobs.status IN ('applied', 'interview', 'offer', 'rejected')
             ORDER BY picks.day
             """
         )
-        return {row["id"]: (_to_datetime(row["at"]), row["day"], row["score"]) for row in rows}
+        return {row["id"]: (_to_datetime(row["at"]), row["day"], row["score"], row["channel"],
+                            json.loads(row["files"]).get("resume") if row["files"] else None) for row in rows}
 
     def applications(self) -> list[tuple[str, datetime, bool]]:
         """Company, application date and interview or offer for each current attempt."""
@@ -699,7 +989,7 @@ class Store:
             SELECT jobs.id, jobs.company, events.status, events.at
             FROM jobs JOIN events ON events.job_id = jobs.id
             WHERE jobs.status IN ('applied', 'interview', 'offer', 'rejected') AND events.status IS NOT NULL
-            ORDER BY jobs.id, events.at, events.id
+            ORDER BY jobs.id, events.id
             """
         )
         found = []
@@ -723,8 +1013,8 @@ class Store:
         row = self.conn.execute("SELECT * FROM application_plans WHERE job_id = ?", (job_id,)).fetchone()
         return self._row_to_application(row) if row else None
 
-    def application_index(self, day: date) -> Iterable[sqlite3.Row]:
-        """Today's open picks and earlier active plans, without documents or questions."""
+    def application_index(self, day: date | None, after: int = 0) -> Iterable[sqlite3.Row]:
+        """Active plans and optionally one day's picks, without documents or questions."""
         return self.conn.execute(
             """
             WITH queued AS (
@@ -732,14 +1022,20 @@ class Store:
                 UNION SELECT job_id FROM application_plans
             )
             SELECT j.id, j.source, j.external_id, j.title, j.company, j.location, j.remote, j.url,
-                   json_extract(a.plan, '$.portal') AS portal, json_extract(a.result, '$.status') AS stage
+                   a.running, a.document_stamps, json_extract(a.plan, '$.portal') AS portal,
+                   json_extract(a.plan, '$.url') AS destination,
+                   json_extract(a.plan, '$.posting_revision') AS posting_revision,
+                   CASE WHEN json_extract(a.plan, '$.posting_revision') IS NOT NULL
+                        THEN j.description END AS description,
+                   json_extract(a.plan, '$.applicant_revision') AS applicant_revision,
+                   json_extract(a.result, '$.status') AS stage, json_extract(a.result, '$.reason') AS reason
             FROM queued q JOIN jobs j ON j.id = q.job_id
             LEFT JOIN picks p ON p.job_id = j.id AND p.day = :day
             LEFT JOIN application_plans a ON a.job_id = j.id
-            WHERE a.running = 1 OR (j.closed_at IS NULL AND j.status IN ('new', 'saved'))
+            WHERE j.id > :after AND (a.running = 1 OR (j.closed_at IS NULL AND j.status IN ('new', 'saved')))
             ORDER BY p.rank IS NULL, p.rank, j.id
             """,
-            {"day": day.isoformat()},
+            {"day": day.isoformat() if day else None, "after": after},
         )
 
     def application_cards(self, day: date, ids: list[int]) -> list[tuple[Job, dict | None, float | None]]:
@@ -792,6 +1088,76 @@ class Store:
             yield {"job_id": row["job_id"], "running": bool(row["running"]),
                    "status": result["status"], "reason": result.get("reason", "")}
 
+    def open_form(self, number: int) -> tuple[Job, dict, dict] | None:
+        """Read one job and its unanswered form together."""
+        row = self.conn.execute(
+            """
+            SELECT j.*, a.job_id, a.plan, a.result, a.running, a.document_stamps
+            FROM application_plans a JOIN jobs j ON j.id = a.job_id
+            WHERE a.job_id = ? AND j.closed_at IS NULL AND j.status IN ('new', 'saved')
+              AND json_extract(a.result, '$.status') = 'needs_input'
+            """,
+            (number,),
+        ).fetchone()
+        if row:
+            return self._row_to_job(row), self._row_to_application(row), json.loads(row["document_stamps"] or "{}")
+        return None
+
+    def writing_records(self, after: int, numbers: set[int] | None) -> Iterable[tuple[Job, dict, int, dict]]:
+        """Stream open forms and saved draft keys without reading the answer text."""
+        params = [after]
+        selection = ""
+        if numbers is not None:
+            if not numbers:
+                return
+            selection = f"AND a.job_id IN ({','.join('?' for _ in numbers)})"
+            params.extend(numbers)
+        rows = self.conn.execute(
+            f"""
+            SELECT j.*, a.job_id, a.plan, a.result, a.running, a.session, a.document_stamps,
+                   c.revision AS context_revision, c.context AS writing_context,
+                   CASE WHEN row_number() OVER (ORDER BY a.job_id) = 1 THEN
+                       (SELECT json_group_object(prompt_key, json_array(answer_revision, units))
+                        FROM writing_memory)
+                   END AS memory_index,
+                   (SELECT json_group_object(revision, json_array(approved, answer_revision))
+                    FROM writing_drafts WHERE job_id = j.id) AS drafts,
+                   (SELECT json_group_object(revision, json_array(claim_digest, expires))
+                    FROM writing_claims WHERE job_id = j.id) AS claims
+            FROM application_plans a JOIN jobs j ON j.id = a.job_id
+            LEFT JOIN writing_contexts c ON c.job_id = a.job_id
+            WHERE a.job_id > ? {selection} AND j.closed_at IS NULL AND j.status IN ('new', 'saved')
+              AND json_extract(a.result, '$.status') = 'needs_input'
+              AND json_extract(a.result, '$.reason') = 'required_fields'
+            ORDER BY a.job_id
+            """,
+            params,
+        )
+        memory = {}
+        for row in rows:
+            if row["memory_index"]:
+                memory = json.loads(row["memory_index"])
+            record = self._row_to_application(row)
+            record["document_stamps"] = json.loads(row["document_stamps"] or "{}")
+            record["claims"] = json.loads(row["claims"])
+            record["memory"] = memory
+            record["encoded_plan"] = row["plan"]
+            record["context_revision"] = row["context_revision"]
+            record["context"] = row["writing_context"]
+            yield self._row_to_job(row), record, row["session"], json.loads(row["drafts"])
+
+    def cache_writing_contexts(self, updates: list[tuple[int, str, str, str, int, str | None]]) -> None:
+        """Discard stale cache misses if another process replaced the plan or examples."""
+        if updates:
+            self.conn.executemany("""
+                INSERT OR REPLACE INTO writing_contexts (job_id, revision, context)
+                SELECT a.job_id, ?2, ?3 FROM application_plans a JOIN jobs j ON j.id = a.job_id
+                LEFT JOIN writing_contexts c ON c.job_id = a.job_id
+                WHERE a.job_id = ?1 AND j.closed_at IS NULL AND j.status IN ('new', 'saved')
+                  AND a.plan = ?4 AND a.session = ?5 AND c.revision IS ?6
+                  AND json_extract(a.result, '$.reason') = 'required_fields'
+            """, updates)
+
     def application_questions(self, after: int) -> Iterable[dict]:
         """Unanswered fields for open jobs in job ID order."""
         rows = self.conn.execute(
@@ -826,16 +1192,33 @@ class Store:
             """,
             (before.isoformat(),),
         )
+        return self._posting_keys(rows)
+
+    def outreach_exclusions(self, emailed_prefix: str | None = None) -> set[str]:
+        """Exclude skipped jobs and past applications. Include contacts when preparing fresh drafts."""
+        rows = self.conn.execute(
+            """
+            SELECT key, url FROM jobs WHERE status = 'skipped' OR id IN (
+                SELECT job_id FROM events WHERE status IN (?, ?, ?, ?) OR instr(note, ?) = 1
+            )
+            UNION ALL SELECT job_key, url FROM application_receipts
+            """,
+            (*APPLIED, emailed_prefix),
+        )
+        return self._posting_keys(rows)
+
+    @staticmethod
+    def _posting_keys(rows: Iterable[sqlite3.Row]) -> set[str]:
         seen = set()
         for row in rows:
             seen.add(row["key"])
-            if target := target_for(row["url"]):
-                seen.add(target[1])
+            if posting := posting_for(row["url"]):
+                seen.add(posting[1])
         return seen
 
     def application_conflict(self, job_id: int, url: str) -> bool:
-        """Another row has an active plan or a decision for this verified posting."""
-        target = target_for(url)
+        """Another row has an active plan or a decision for this posting."""
+        target = posting_for(url)
         if not target:
             return False
         rows = self.conn.execute(
@@ -852,10 +1235,15 @@ class Store:
             """,
             (job_id, job_id),
         )
-        return any(target_for(row["url"]) == target or
-                   (row["plan"] and json.loads(row["plan"]).get("url") == target[1]) for row in rows)
+        return any(posting_for(row["url"]) == target or
+                   (row["plan"] and posting_for(json.loads(row["plan"]).get("url", "")) == target) for row in rows)
 
-    def prepare_application(self, job_id: int, plan: dict, *, snapshot: dict | None = None) -> dict:
+    def document_stamps(self, job_id: int) -> dict:
+        row = self.conn.execute("SELECT document_stamps FROM application_plans WHERE job_id = ?", (job_id,)).fetchone()
+        return json.loads(row[0]) if row and row[0] else {}
+
+    def prepare_application(self, job_id: int, plan: dict, *, snapshot: dict | None = None,
+                            document_stamps: dict | None = None) -> dict:
         """Save the plan. Preserve the last result when preparing the same plan again."""
         encoded = json.dumps(plan, sort_keys=True)
         with self.conn:
@@ -868,7 +1256,7 @@ class Store:
                 """
                 INSERT INTO application_plans (job_id, plan, result)
                 SELECT id, ?, ? FROM jobs WHERE id = ?
-                ON CONFLICT (job_id) DO UPDATE SET plan = excluded.plan, result = excluded.result
+                ON CONFLICT (job_id) DO UPDATE SET plan = excluded.plan, result = excluded.result, document_stamps = NULL
                 WHERE application_plans.running = 0 AND application_plans.plan <> excluded.plan
                 """,
                 (encoded, json.dumps({"status": "prepared"}), job_id),
@@ -878,6 +1266,11 @@ class Store:
                 raise HirejutsuError(f"No job with id {job_id}")
             if record["running"] and json.dumps(record["plan"], sort_keys=True) != encoded:
                 raise HirejutsuError(f"Application {job_id} is still running")
+            if document_stamps is not None:
+                self.conn.execute(
+                    "UPDATE application_plans SET document_stamps = ?1 WHERE job_id = ?2 AND document_stamps IS NOT ?1",
+                    (json.dumps(document_stamps, sort_keys=True), job_id),
+                )
             if snapshot is not None:
                 self.conn.execute(
                     """
@@ -1017,6 +1410,28 @@ class Store:
 
     def failed_sources(self) -> list[str]:
         return [row["source"] for row in self.last_fetches() if row["outcome"] == "failed"]
+
+    def retry_times(self, now: datetime) -> dict[str, datetime]:
+        """Earliest worker retry after consecutive failed refreshes."""
+        delays = (15, 30, 60, 120, 240, 480, 720)
+        waiting = {}
+        for name in self.failed_sources():
+            recent = self.conn.execute(
+                "SELECT started_at, seconds, outcome FROM fetches WHERE source = ? "
+                "ORDER BY started_at DESC, id DESC LIMIT ?", (name, len(delays)),
+            ).fetchall()
+            streak = 0
+            for row in recent:
+                if row["outcome"] != "failed":
+                    break
+                streak += 1
+            if streak:
+                last = recent[0]
+                wait = timedelta(seconds=last["seconds"], minutes=delays[streak - 1])
+                due = datetime.fromisoformat(last["started_at"]) + wait
+                if due > now:
+                    waiting[name] = due
+        return waiting
 
     def source_health(self) -> list[sqlite3.Row]:
         """Compare the latest run with the previous complete fetch of the same source."""

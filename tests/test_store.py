@@ -51,6 +51,16 @@ def test_upsert_updates_existing_job(store):
     assert job.last_seen == later
 
 
+@pytest.mark.parametrize("low, high", [
+    (None, True), (False, 85_000), (float("nan"), 90_000), (10, float("inf")), ("unknown", 90_000),
+    (120_000, 95_000), (None, 2**100),
+])
+def test_bad_pay_ranges_stay_unknown_after_storage(store, low, high):
+    store.upsert_jobs([make_job(salary_min=low, salary_max=high, salary_period="year")], NOW)
+    job = store.get_job(1)
+    assert (job.salary_min, job.salary_max) == (None, None)
+
+
 def test_job_fields_round_trip(store):
     posted = datetime(2026, 10, 15, 12, 30, tzinfo=timezone.utc)
     original = make_job(

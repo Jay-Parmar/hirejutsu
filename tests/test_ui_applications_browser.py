@@ -2,10 +2,14 @@
 
 import json
 import re
-from datetime import date, datetime, timezone
+from contextlib import nullcontext
+from datetime import date, datetime, timedelta, timezone
 from threading import Event
 
+from fakes import FakePage
+
 from hirejutsu import applications, lever_application
+from hirejutsu import browser as forms
 from hirejutsu.models import Job, Match
 from hirejutsu.store import Store
 from test_applications_command import home
@@ -18,6 +22,84 @@ def open_inbox(page, home):
         store.record_picks(date.today(), picks)
     page.get_by_role("link", name="Applications", exact=True).click()
     return page.locator(".applications .card")
+
+
+def test_today_links_to_a_single_pick_and_the_changed_queue(page, home, client):
+    client.post("/api/applications/1/prepare")
+    with Store(home / "hirejutsu.db") as store:
+        job = store.get_job(1)
+        job.title = "Senior Backend Engineer"
+        store.upsert_jobs([job], datetime.now(timezone.utc))
+        store.record_picks(date.today(), [Match(store.get_job(number), 0.8) for number in (1, 2, 3)])
+    page.reload()
+    stages = page.get_by_role("navigation", name="Application queue")
+    expect(stages.locator("a.changed strong")).to_have_text("1")
+    expect(stages.locator("a.review")).to_have_count(0)
+    expect(page.locator(".pick-title .stage")).to_have_text(["Plan changed", "To prepare", "Manual"])
+    page.locator(".pick-title .stage").nth(1).click()
+    expect(page.get_by_role("searchbox", name="Search applications")).to_have_value("#2")
+    expect(page.locator(".applications h2")).to_have_text("Frontend Engineer")
+    page.go_back()
+    stages.get_by_role("link", name="Changed").click()
+    expect(page.locator(".inbox-tools button[aria-pressed=true]")).to_contain_text("Changed")
+    expect(page.locator(".applications h2")).to_have_text("Senior Backend Engineer")
+    expect(page.get_by_role("button", name="Prepare again")).to_be_enabled()
+
+
+def test_today_can_resume_application_review_without_new_picks(page, home, client):
+    client.post("/api/applications/1/prepare")
+    with Store(home / "hirejutsu.db") as store:
+        assert store.claim_application(1, store.application(1)["plan"])
+        store.finish_application(1, {"status": "ready_for_review", "reason": "form_filled"})
+        store.release_application(1)
+    page.set_viewport_size({"width": 320, "height": 720})
+    page.reload()
+    expect(page.locator(".queue-heading")).to_contain_text("1 from earlier")
+    expect(page.locator(".resume-applications a")).to_have_attribute("href", "#/applications?q=%231")
+    expect(page.locator(".resume-applications .stage")).to_have_text("Ready for review")
+    assert page.locator("main").evaluate("main => main.scrollWidth <= main.clientWidth")
+    page.locator(".queue-stages a.review").click()
+    expect(page.locator(".applications h2")).to_have_text("Backend Engineer")
+    expect(page.get_by_role("button", name="Mark applied")).to_be_enabled()
+    with Store(home / "hirejutsu.db") as store:
+        assert not store.receipts(1)
+
+
+def test_workday_asks_after_review_and_only_records_the_confirmed_job(page, home, monkeypatch):
+    url = "https://acme.wd5.myworkdayjobs.com/External/job/Pune/Engineer_R1"
+    with Store(home / "hirejutsu.db") as store:
+        store.upsert_jobs([Job("workday", "acme:R1", "Platform Engineer", "Acme", url)], datetime.now(timezone.utc))
+        store.record_picks(date.today(), [Match(store.get_job(4), 0.8)])
+    windows = iter([FakePage(), FakePage(steps=["Review"]), FakePage(steps=["Review"])])
+    monkeypatch.setattr(forms, "open_window", lambda *args, **kwargs: nullcontext(next(windows)))
+    page.set_viewport_size({"width": 320, "height": 720})
+    page.get_by_role("link", name="Applications", exact=True).click()
+    start = page.get_by_role("button", name="Fill Workday form")
+    start.click()
+    expect(page.locator(".toast").last).to_contain_text("The window was closed")
+    expect(start).to_be_enabled()
+    dialog = page.get_by_role("dialog", name="Did you submit on Workday?")
+    expect(dialog).to_have_count(0)
+    with page.expect_request("**/api/jobs/4/fill") as fill:
+        start.click()
+    expect(dialog).to_contain_text("Platform Engineer at Acme · #4")
+    expect(dialog.get_by_role("checkbox")).to_have_count(0)
+    later = dialog.get_by_role("button", name="Continue later")
+    expect(later).to_be_focused()
+    assert dialog.evaluate("dialog => dialog.scrollWidth <= dialog.clientWidth")
+    later.click()
+    expect(start).to_be_enabled()
+    with Store(home / "hirejutsu.db") as store:
+        assert not store.receipts(4)
+    start.click()
+    with page.expect_request("**/api/jobs/4/status") as sent:
+        dialog.get_by_role("button", name="I submitted", exact=True).click()
+    revision = fill.value.post_data_json["workday_revision"]
+    assert sent.value.post_data_json == {"status": "applied", "workday_revision": revision}
+    expect(start).to_have_count(0)
+    with Store(home / "hirejutsu.db") as store:
+        assert len(store.receipts(4)) == 1
+        assert not store.receipts(1)
 
 
 def test_prepare_one_or_all_and_mark_only_after_review(page, home, monkeypatch):
@@ -232,6 +314,27 @@ def test_only_open_supported_unreviewed_jobs_offer_preparation(page, home, clien
     expect(prepare).to_have_count(0)
 
 
+def test_manual_handoff_keeps_the_posting_and_waits_for_confirmation(page, home):
+    url = "https://apply.workable.com/acme/j/ABC123/"
+    with Store(home / "hirejutsu.db") as store:
+        store.upsert_jobs([Job("workable", "ABC123", "Engineer", "Acme", url)], datetime.now(timezone.utc))
+        page.goto(page.url.split("#")[0] + "#/jobs/4")
+        expect(page.get_by_role("button", name="Open Workable")).to_be_visible()
+        expect(page.get_by_role("button", name="Fill application")).to_have_count(0)
+        page.get_by_role("button", name="Log submission").click()
+        dialog = page.get_by_role("dialog", name="Log an application")
+        expect(dialog.get_by_label("Public job URL")).to_have_value(url)
+        expect(dialog.get_by_label("Company")).to_have_value("Acme")
+        expect(dialog.get_by_label("Job title")).not_to_be_editable()
+        dialog.get_by_label("How you applied").select_option("career")
+        assert not store.receipts(4)
+        dialog.get_by_role("button", name="Save as applied").click()
+        expect(page.locator(".head .badge")).to_have_text("applied")
+        expect(page.get_by_role("button", name="Log submission")).to_have_count(0)
+        [receipt] = store.receipts(4)
+        assert receipt["channel"] == "career" and not receipt["confirmed"]
+
+
 def test_log_an_application_from_inbox_or_jobs_without_submitting_a_form(page, home, client):
     page.set_viewport_size({"width": 320, "height": 620})
     open_inbox(page, home)
@@ -245,6 +348,7 @@ def test_log_an_application_from_inbox_or_jobs_without_submitting_a_form(page, h
     expect(dialog).to_have_count(0)
     assert client.get("/api/jobs?status=applied")["jobs"] == []
 
+    applied = date.today() - timedelta(days=8)
     for screen in ("Applications", "Jobs"):
         if screen == "Jobs":
             page.get_by_role("link", name="Jobs", exact=True).click()
@@ -253,6 +357,8 @@ def test_log_an_application_from_inbox_or_jobs_without_submitting_a_form(page, h
         dialog.get_by_label("Company").fill("Example")
         dialog.get_by_label("Job title").fill("Systems engineer")
         if screen == "Applications":
+            dialog.get_by_label("Applied on").fill(applied.isoformat())
+            dialog.get_by_label("How you applied").select_option("email")
             dialog.get_by_label("Public job URL").fill("https://careers.example.org/" + "x" * 2048)
             dialog.get_by_role("button", name="Save as applied").click()
             expect(dialog.get_by_role("alert")).to_contain_text("2048")
@@ -264,4 +370,5 @@ def test_log_an_application_from_inbox_or_jobs_without_submitting_a_form(page, h
         [job] = client.get("/api/jobs?status=applied")["jobs"]
         assert job["note"] == "Applications"
         with Store(home / "hirejutsu.db") as store:
-            assert len(store.receipts(job["id"])) == 1
+            [receipt] = store.receipts(job["id"])
+            assert receipt["channel"] == "email" and receipt["at"].astimezone().date() == applied

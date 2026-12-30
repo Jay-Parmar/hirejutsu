@@ -4,7 +4,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from .destinations import target_for
+from .destinations import posting_for
 
 
 @dataclass
@@ -44,9 +44,9 @@ class Job:
 
     @property
     def posting_key(self) -> str:
-        """A verified destination or the original source record for unrecognized links."""
-        target = target_for(self.url)
-        return target[1] if target else self.key
+        """The posting identity across sources, falling back to the source record."""
+        posting = posting_for(self.url)
+        return posting[1] if posting else self.key
 
     @property
     def fingerprint(self) -> str:

@@ -17,6 +17,7 @@ from .config import Config
 from .direct import reason_html
 from .errors import HirejutsuError
 from .models import Job, Match
+from .salary import salary_bounds
 from .sources import available
 
 REPORT_DEFAULTS = {"formats": ["md", "html"], "open": False, "keep_days": 60}
@@ -64,7 +65,8 @@ def amount(value: float, currency: str) -> str:
 
 def salary(job: Job) -> str:
     """Pay as text, like "INR 18,00,000 - 25,00,000 / year". Empty when unknown."""
-    values = sorted({value for value in (job.salary_min, job.salary_max) if value})
+    low, high = salary_bounds(job.salary_min, job.salary_max)
+    values = sorted({value for value in (low, high) if value})
     if not values:
         return ""
     text = " - ".join(amount(value, job.salary_currency) for value in values)
@@ -72,6 +74,10 @@ def salary(job: Job) -> str:
         text = f"{job.salary_currency} {text}"
     if job.salary_period:
         text = f"{text} / {job.salary_period}"
+    if high is None:
+        return f"From {text}"
+    if low is None:
+        return f"Up to {text}"
     return text
 
 

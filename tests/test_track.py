@@ -144,6 +144,17 @@ def test_show_prints_details_history_and_start_of_description(home, capsys):
     assert "line 41" not in out
 
 
+def test_show_orders_backdated_changes_and_notes_by_date(home, capsys):
+    with Store(home / "hirejutsu.db") as store:
+        store.set_status(1, "saved", "Saved a copy", at=NOW)
+        store.set_status(1, "applied", "Earlier submission", at=NOW - timedelta(days=5))
+    assert hj(home, "show", "1") == 0
+    out = capsys.readouterr().out
+    assert out.index("Earlier submission") < out.index("Saved a copy")
+    changes = out.split("History", 1)[1]
+    assert changes.index("applied") < changes.index("saved")
+
+
 def test_open_launches_the_browser(home, monkeypatch):
     opened = []
     monkeypatch.setattr(track, "open_url", opened.append)
@@ -190,6 +201,15 @@ def test_stats(home, capsys):
     assert "Response rate: 50% (1 of 2 applications" in out
     assert "Picks shown: 3" in out
     assert "Company a (1)" in out
+
+
+def test_weekly_chart_skips_outcomes_with_no_submission_date(home, capsys):
+    set_statuses(home, (1, "interview", 1), (2, "rejected", 1), (3, "applied", 1))
+    assert hj(home, "stats") == 0
+    out = capsys.readouterr().out
+    chart = out.split("Applications per week", 1)[1].split("Response rate", 1)[0]
+    assert chart.count("#") == 1
+    assert "Response rate: 33% (1 of 3 applications" in out
 
 
 def test_stats_without_applications(home, capsys):

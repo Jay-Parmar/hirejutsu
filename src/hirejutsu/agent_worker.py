@@ -47,7 +47,8 @@ def checkpoint(app: App) -> dict:
         for number in ids:
             row = rows.get(number, {})
             jobs[str(number)] = [stage, agent_state.digest([row, state.pending.get(number)])]
-    return {"day": state.day, "profile": state.profile, "jobs": jobs, "tasks": state.tasks}
+    return {"day": state.day, "profile": state.profile, "jobs": jobs, "tasks": state.tasks,
+            "due_steps": state.due_steps, "drafts": state.drafts, "search_ids": state.searches}
 
 
 def departures(app: App, numbers: list[int]) -> dict[int, str]:
@@ -73,12 +74,23 @@ def differences(app: App, before: dict, after: dict):
     reasons = departures(app, gone)
     for number in gone:
         yield reasons.get(number, "removed"), number
+    for key, drafts in after.get("drafts", {}).items():
+        if set(drafts).difference(before.get("drafts", {}).get(key, ())):
+            yield "drafts_ready", int(key)
+    for key, ids in after.get("search_ids", {}).items():
+        previous = before.get("search_ids", {}).get(key, [])
+        if ids != previous and set(ids).difference(previous):
+            yield "search_alerts", int(key)
     old = before.get("tasks", {})
     for kind in sorted(old.keys() | after["tasks"].keys()):
         previous = set(old.get(kind, ()))
         current = set(after["tasks"].get(kind, ()))
         for number in sorted(current - previous):
             yield kind, number
+        if kind == "due":
+            for number in sorted(current & previous):
+                if before.get("due_steps", {}).get(str(number)) != after.get("due_steps", {}).get(str(number)):
+                    yield kind, number
         for number in sorted(previous - current):
             yield "clear_" + kind, number
 
@@ -96,6 +108,12 @@ def changes(app: App, args, before: dict) -> tuple[dict, list[dict]]:
         event["profile_changed"] = True
     if outcome.get("interrupted"):
         event["interrupted"] = outcome["interrupted"]
+    if "drafts" in state:
+        if state["drafts"] is None:
+            state["drafts"] = before.get("drafts", {})
+            state["writing_unavailable"] = True
+        if bool(state.get("writing_unavailable")) != bool(before.get("writing_unavailable")):
+            event["writing_unavailable"] = bool(state.get("writing_unavailable"))
 
     problems = {key: outcome[key] for key in ("error", "issues", "issue_ids") if key in outcome}
     fetched = outcome.get("fetch", {})

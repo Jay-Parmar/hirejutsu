@@ -9,6 +9,7 @@ from hirejutsu.models import Job, Match
 from hirejutsu.referrals import asked_note
 from hirejutsu.skips import skipped_note
 from hirejutsu.store import Store
+from test_application_receipts import JOB, PLAN, review
 from uiclient import AppClient
 
 NOW = datetime.now(timezone.utc)
@@ -55,6 +56,20 @@ def test_automation_summary_has_no_answers_or_prompts(store, client):
         {"portal": "lever", "runs": 3, "ready": 1, "seconds": 5.0, "issue": "required_fields"}
     ]
     assert "private" not in str(data)
+    assert data["interventions"] == [{"portal": "lever", "reason": "required_fields", "attempts": 2}]
+    assert data["weeks"] == [{"ready": 1, "runs": 3}, {"ready": 0, "runs": 0}]
+
+
+def test_automation_compares_adjacent_weeks_without_double_counting(store, client):
+    with store.conn:
+        for days in (-1, 0, 6, 7, 13, 14, 29, 30):
+            day = (date.today() - timedelta(days=days)).isoformat()
+            store.conn.execute("INSERT INTO form_usage VALUES (?, 'lever', 'ready_for_review', '', 1, 1)", (day,))
+    usage.handoff(store, "ashby", {"status": "needs_user", "reason": "form_changed"}, 5)
+    data = client.get("/api/automation")
+    assert data["weeks"] == [{"ready": 2, "runs": 3}, {"ready": 2, "runs": 2}]
+    assert sum(row["runs"] for row in data["portals"]) == 7
+    assert data["interventions"] == [{"portal": "ashby", "reason": "form_changed", "attempts": 1}]
 
 
 def test_stats_before_any_application(client):
@@ -65,6 +80,59 @@ def test_stats_before_any_application(client):
     assert data["weeks"][-1]["week"] == monday(date.today())
     assert (data["applied"], data["rate"], data["picks"], data["top"]) == (0, "", 0, [])
     assert (data["answers"], data["median"], data["skips"], data["recent"]) == ([], "", [], 30)
+
+
+def test_stats_show_only_the_current_confirmed_resume(client, store):
+    store.upsert_jobs([JOB], NOW)
+    review(store)
+    store.set_status(1, "applied", confirm_plan=PLAN)
+    store.set_status(1, "interview")
+    store.set_status(1, "offer")
+    [row] = client.get("/api/stats")["resumes"]
+    assert row.pop("window") == {"mature": 0, "interviews": 0, "offers": 0, "positive": 0,
+                                 "rates": {"interviews": None, "offers": None, "positive": None}}
+    assert row == {"name": "one.pdf", "version": "aaaaaaaa", "jobs": 1,
+                   "interviews": 1, "offers": 1, "waiting": 0}
+    store.set_status(1, "new")
+    store.set_status(1, "applied")
+    assert client.get("/api/stats")["resumes"] == []
+
+
+def test_versions_compare_only_confirmed_bytes_and_full_windows(client, store, tmp_path):
+    (tmp_path / "config.yaml").write_text("learning:\n  wait_days: 7\n  enabled: false\n", encoding="utf-8")
+    for number in range(1, 9):
+        found = Job("lever", str(number), "Engineer", f"Co {number}", f"https://jobs.lever.co/x/{number}")
+        store.upsert_jobs([found], days_ago(20))
+        name = "renamed" if number == 2 else "one"
+        digest = ("c" if number == 7 else "a") * 64
+        plan = {**PLAN, "job_key": found.key, "url": found.url,
+                "resume": {"path": f"private/{name}.pdf", "sha256": digest}}
+        store.prepare_application(number, plan)
+        assert store.claim_application(number, plan)
+        store.finish_application(number, {"status": "ready_for_review"})
+        store.release_application(number)
+        age = 2 if number == 6 else 10
+        store.set_status(number, "applied", at=days_ago(age), confirm_plan=plan if number != 8 else None)
+        if number in (1, 2, 3, 6, 7, 8):
+            store.set_status(number, "interview", at=days_ago(1 if number == 3 else age - 1))
+        if number == 1:
+            store.set_status(number, "offer", at=days_ago(3))
+        if number == 4:
+            store.set_status(number, "rejected", at=days_ago(7))
+    data = client.get("/api/stats")
+    original, changed = data["resumes"]
+    assert "private" not in str(data["resumes"])
+    assert "a" * 64 not in str(data["resumes"])
+    assert (original["name"], original["jobs"], original["interviews"], original["offers"]) == ("one.pdf", 6, 4, 1)
+    assert original["window"] == {"mature": 5, "interviews": 2, "offers": 1, "positive": 2,
+                                  "rates": {"interviews": "40%", "offers": "20%", "positive": "40%"}}
+    assert (changed["name"], changed["version"], changed["jobs"]) == ("one.pdf", "cccccccc", 1)
+    assert changed["window"]["rates"]["positive"] is None
+    comparison = data["comparison"]
+    assert comparison["days"] == 7 and comparison["enabled"] is False
+    [channel] = comparison["channels"]
+    assert (channel["label"], channel["jobs"], channel["window"]["mature"]) == ("on a career page", 8, 7)
+    assert channel["window"]["positive"] == 4
 
 
 def test_stats_counts_the_jobs_of_each_status_and_the_applications_of_each_week(client, store):
@@ -78,6 +146,33 @@ def test_stats_counts_the_jobs_of_each_status_and_the_applications_of_each_week(
     }
     assert [week["applied"] for week in data["weeks"]] == [0, 0, 0, 0, 0, 0, 2, 1]
     assert data["weeks"][-2]["week"] == monday(date.today() - timedelta(days=7))
+
+
+def test_outcomes_without_dates_count_towards_response_rate_but_not_weekly_submissions(client, store):
+    apply(store, "first", days=7)
+    for index, outcome in enumerate(("interview", "offer", "rejected"), start=2):
+        store.upsert_jobs([Job("demo", str(index), "Engineer", "Acme", f"https://x/{index}")], NOW)
+        store.set_status(index, outcome)
+    data = client.get("/api/stats")
+    assert (data["applied"], data["rate"]) == (4, "50%")
+    assert [week["applied"] for week in data["weeks"]] == [0, 0, 0, 0, 0, 0, 1, 0]
+    assert [data["weeks"][-1][status] for status in ("interview", "offer", "rejected")] == [1, 1, 1]
+
+
+def test_weekly_activity_uses_first_outcome_dates_on_the_current_attempt(client, store):
+    first = apply(store, "first", days=14)
+    store.set_status(first, "interview", at=days_ago(7))
+    store.set_status(first, "interview", at=NOW)
+    store.set_status(first, "offer", at=NOW)
+    second = apply(store, "second", days=14)
+    store.set_status(second, "rejected", at=days_ago(7))
+    store.set_status(second, "applied", at=NOW)
+    store.set_status(second, "interview", at=NOW + timedelta(days=1))
+    weeks = client.get("/api/stats")["weeks"]
+    assert [row["applied"] for row in weeks[-3:]] == [1, 0, 1]
+    assert [row["interview"] for row in weeks[-3:]] == [0, 1, 0]
+    assert [row["offer"] for row in weeks[-3:]] == [0, 0, 1]
+    assert [row["rejected"] for row in weeks[-3:]] == [0, 0, 0]
 
 
 def test_stats_gives_the_response_rate_the_picks_shown_and_the_top_companies(client, store):
@@ -104,7 +199,7 @@ def test_stats_shows_what_gets_answers_with_a_rate_for_groups_big_enough(client,
         {"label": "on a job board", "jobs": 4, "answers": 1, "rate": "too few to tell", "share": None},
         {"label": "with a referral ask", "jobs": 4, "answers": 1, "rate": "too few to tell", "share": None},
     ]
-    assert timing == [{"label": "within a day of posting", "jobs": 10, "answers": 4, "rate": "40%", "share": 0.4}]
+    assert timing == [{"label": "posting date unknown", "jobs": 10, "answers": 4, "rate": "40%", "share": 0.4}]
 
 
 def test_stats_shows_what_gets_answers_by_the_score_of_the_pick(client, store):

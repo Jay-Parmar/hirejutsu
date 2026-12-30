@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from hirejutsu.interviews import schedule
 from hirejutsu.models import Job
 from hirejutsu.store import Store
 from hirejutsu.ui.api import prep
@@ -59,6 +60,24 @@ def opened(monkeypatch):
 
 def today() -> str:
     return datetime.now().astimezone().date().isoformat()
+
+
+def test_preview_uses_the_actual_resume_without_writing_files_or_opening_a_browser(client, home, opened):
+    with Store(home / "hirejutsu.db") as store:
+        schedule(store, 1, "Architecture", datetime.now(timezone.utc) + timedelta(days=1), "Meeting code")
+    response = client.get("/api/jobs/1/practice")
+    session = response["sessions"][0]
+    assert session["name"] == "Architecture"
+    assert "data flow" in session["questions"][0]
+    assert "Meeting code" not in str(response)
+    assert response["examples"][0] == ["Python", "Built payment APIs in Python on AWS"]
+    assert "Kubernetes" in response["gaps"]
+    assert not (home / "reports").exists() and not opened
+    (home / "resume.txt").unlink()
+    response = client.get("/api/jobs/1/practice")
+    assert response["basis"] == "unavailable"
+    assert response["examples"] == [] and response["gaps"] == []
+    assert response["sessions"][0]["name"] == "Architecture"
 
 
 def test_the_pack_is_written_and_opened_in_your_browser(client, home, opened):

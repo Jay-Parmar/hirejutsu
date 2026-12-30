@@ -75,7 +75,8 @@ def test_inbox_search_and_paging_keep_reads_bounded(home):
         first = inbox(Request(app, {}, {}, {}))
         store.conn.set_trace_callback(None)
         assert len(queries) <= 5
-        assert first["counts"] == {"all": 502, "prepare": 1, "manual": 1, "fill": 500, "attention": 0, "review": 0}
+        assert first["counts"] == {"all": 502, "prepare": 1, "manual": 1, "fill": 500,
+                                   "attention": 0, "review": 0, "changed": 0}
         assert len(first["items"]) == PAGE_SIZE
         assert [item["id"] for item in first["items"][:3]] == [1, 3, 4]
         assert first["items"][0]["score"] == 0.8
@@ -98,7 +99,11 @@ def test_inbox_flags_changed_plans_without_returning_applicant_data(home):
         with Store(home / "hirejutsu.db") as store:
             store.upsert_jobs([Job("lever", "backend", "New role", "Acme", "https://careers.example.org/acme/other")],
                               datetime.now(timezone.utc))
-        updated = client.get("/api/applications")["items"][0]
+        response = client.get("/api/applications?stage=changed")
+        assert response["counts"]["changed"] == 1
+        assert response["counts"]["fill"] == 0
+        [updated] = response["items"]
+        assert updated["status"] == "changed"
         assert updated["changed"] == ["destination", "posting", "applicant"]
         assert updated["plan_revision"] == card["plan_revision"]
         assert "Changed" not in str(updated)

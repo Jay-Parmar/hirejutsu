@@ -1,7 +1,9 @@
 // Prepare today's picks and follow each form until it is yours to review.
 import { get, post } from "../api.js";
 import { icon } from "../icons.js";
+import { recordSubmission } from "../mark.js";
 import { button, copy, empty, fill, h, head, keys, monogram, outside, toast } from "../parts.js";
+import { STAGES, STATES } from "../stages.js";
 import { follow, start } from "../tasks.js";
 import { recordButton } from "./record.js";
 import { progress } from "./run.js";
@@ -9,27 +11,11 @@ import { fillWorkday, fillWorkdayLink, guidance } from "./workday.js";
 import { reviewAnswers } from "./writing.js";
 
 const PATH = "/api/applications";
-const PORTALS = { lever: "Lever", greenhouse: "Greenhouse", ashby: "Ashby", workday: "Workday" };
-const STATES = {
-  unsupported: "Unsupported",
-  assisted: "Assisted fill",
-  unprepared: "Not prepared",
-  prepared: "Prepared",
-  filling: "Filling",
-  needs_input: "Needs input",
-  needs_user: "Needs your attention",
-  blocked: "Blocked",
-  ready_for_review: "Ready for review",
+const PORTALS = {
+  lever: "Lever", greenhouse: "Greenhouse", ashby: "Ashby", workday: "Workday",
+  smartrecruiters: "SmartRecruiters", workable: "Workable", recruitee: "Recruitee",
 };
-
-const FILTERS = [
-  ["all", "All"],
-  ["prepare", "To prepare"],
-  ["fill", "To fill"],
-  ["attention", "Needs attention"],
-  ["review", "To review"],
-  ["manual", "Manual"],
-];
+const FILTERS = [["all", "All"], ...STAGES];
 
 export async function show(root, { query }) {
   const search = h("input", { type: "search", "aria-label": "Search applications", maxlength: 256,
@@ -183,6 +169,7 @@ function application(screen, item) {
   const facts = [item.company, item.location, PORTALS[item.portal], item.filled > 0 && filled, `#${item.id}`]
     .filter(Boolean);
   const ready = item.status === "ready_for_review";
+  const writing = item.status === "needs_input" && !item.changed.length && item.question_types?.includes("writing");
   const actions = controls(screen, item);
   const note = ready ? (item.running ? "Check the form in the browser and close it when done."
     : "Mark applied only if you submitted the form.") : item.reason;
@@ -204,7 +191,7 @@ function application(screen, item) {
       questions.length > 0 && h("div", { class: "questions" },
         h("div", {}, h("h3", {}, "Questions for you"),
           h("div", { class: "question-tools" },
-            button("Review answers", () => reviewAnswers(item), { icon: "tailor" }),
+            writing && button("Review answers", () => reviewAnswers(item), { icon: "tailor" }),
             button("Copy questions", brief))),
         h("ul", {}, questions)),
     ),
@@ -265,31 +252,6 @@ function controls(screen, item) {
     else actions.push(confirm);
   }
   return actions;
-}
-
-async function recordSubmission(item) {
-  const documents = [item.resume, item.cover_letter].filter(Boolean);
-  const files = h("input", { type: "checkbox" });
-  const heading = "Did you submit this application?";
-  const dialog = h("dialog", { class: "record-submission", "aria-label": heading },
-    h("h2", {}, heading),
-    h("p", {}, h("strong", {}, item.title), " at ", item.company),
-    h("p", {}, "This only updates your records. Leave the box clear if you changed any attachments."),
-    documents.length > 0 && h("label", {}, files, h("span", {}, "I sent these exact files",
-      h("strong", {}, documents.join(", ")))),
-    h("div", { class: "buttons" },
-      button("Continue later", () => dialog.close()),
-      button("Record submission", () => dialog.close("submitted"), { kind: "primary" })));
-  document.body.append(dialog);
-  dialog.showModal();
-  await new Promise((resolve) => dialog.addEventListener("close", resolve, { once: true }));
-  dialog.remove();
-  if (dialog.returnValue !== "submitted") return;
-  const body = { status: "applied" };
-  if (files.checked) body.confirm_plan = item.plan_revision;
-  await post(`/api/jobs/${item.id}/status`, body);
-  window.dispatchEvent(new Event("marked"));
-  toast(`${item.title} marked as applied`);
 }
 
 function action(screen, label, run, options) {

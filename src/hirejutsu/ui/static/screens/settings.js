@@ -1,6 +1,6 @@
 // Settings: the settings people change most, saved in config.yaml without losing anything else in it.
 import { get, post } from "../api.js";
-import { button, card, changes, editForm, empty, field, fill, h, head, mistakes, toast } from "../parts.js";
+import { ask, button, card, changes, editForm, empty, field, fill, h, head, mistakes, toast } from "../parts.js";
 
 // What the box of a secret's variable says under it. The app only knows whether the secret is set.
 const SECRETS = {
@@ -20,7 +20,7 @@ export function show(root, { protect }) {
     },
     render(data) {
       const form = h("form", { novalidate: true }, data.groups.map(group));
-      form.append(bar(previewButton(form), openButton()));
+      form.append(savedAnswers(), bar(previewButton(form), openButton()));
       fill(root, head("Settings", data.file), form);
       const pending = () => {
         const values = changes(form);
@@ -29,6 +29,25 @@ export function show(root, { protect }) {
       return { form, pending };
     },
   });
+}
+
+function savedAnswers() {
+  const clear = button("Forget saved answers", async () => {
+    if (!await ask({
+      title: "Forget all saved answers?",
+      text: "This clears reusable suggestions from this data folder. Earlier form answers stay in place.",
+      confirm: "Forget all",
+    })) return;
+    clear.disabled = true;
+    try {
+      const { forgotten } = await post("/api/writing/forget", { all: true });
+      toast(forgotten ? "Saved suggestions cleared." : "No saved suggestions to clear.");
+    } finally {
+      clear.disabled = false;
+    }
+  });
+  return card("Saved answers", h("p", { class: "hint" },
+    "Only answers you choose to save appear as suggestions. Each application still needs your approval."), clear);
 }
 
 // A card for a group of settings, with a heading over the settings of each part, like Email in Notifications.

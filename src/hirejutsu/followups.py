@@ -9,11 +9,12 @@ from pathlib import Path
 from string import Template
 
 from .config import Config
+from .errors import HirejutsuError
 from .models import Job, Match
 from .outreach import EMAILED, MOVED_ON, and_list, can_contact, mailto, role
 from .referrals import ASKED, Network, Referrer, asked
 from .report import web_link
-from .store import Store, current_attempt
+from .store import FollowupEvent, Store, current_attempt
 
 FOLLOWUPS_DEFAULTS = {"after_days": 6, "no_reply_days": 21}
 FOLLOWED_UP = "Followed up"
@@ -25,6 +26,10 @@ SAVED_CONTACT = re.compile(r"\| id (\d+)\n\nWho to write to:\n- ([^\s,]+)[^\n]* 
 SHOWN = 3
 
 
+class StaleFollowup(HirejutsuError):
+    """A recipient or its application has changed."""
+
+
 @dataclass
 class Followup:
     """Something you did about a job that is worth one follow-up: applying, an email or a referral ask."""
@@ -32,10 +37,24 @@ class Followup:
     # applied, emailed or asked
     kind: str
     at: datetime
-    # The addresses you emailed, or the person you asked.
+    # One emailed address or the person you asked.
     who: str = ""
-    # When you followed up.
     done: datetime | None = None
+    replied: datetime | None = None
+    until: date | None = None
+    quiet: datetime | None = None
+    origin_id: int = field(default=0, compare=False)
+    recipient: int = field(default=0, compare=False)
+    revision: int = field(default=0, compare=False)
+
+    @property
+    def key(self) -> str:
+        """A recipient on a saved event, at its current revision."""
+        return f"{self.origin_id}.{self.recipient}.{self.revision}" if self.origin_id else ""
+
+    @property
+    def waiting(self) -> bool:
+        return not self.done and not self.replied and not self.quiet
 
 
 @dataclass
@@ -74,6 +93,10 @@ class Todo:
     def __bool__(self) -> bool:
         return bool(self.picks or self.asks or self.due or self.quiet)
 
+    @property
+    def count(self) -> int:
+        return len(self.picks) + len(self.asks) + sum(len(item.followups) for item in self.due)
+
 
 def working_days_after(day: date, count: int) -> date:
     """The date count working days after day. Saturday and Sunday do not count."""
@@ -86,38 +109,115 @@ def working_days_after(day: date, count: int) -> date:
 
 def due_date(followup: Followup, after_days: int) -> date:
     """The day a follow-up is due: after_days working days after the day you did it, in your time zone."""
-    return working_days_after(followup.at.astimezone().date(), after_days)
+    return followup.until or working_days_after(followup.at.astimezone().date(), after_days)
 
 
-def open_followups(history: list, after_days: int) -> list[Followup]:
-    """What you did about a job that still needs a follow-up or an answer, oldest first, from Store.history."""
+def open_followups(history: list, after_days: int, *, include_quiet: bool = False) -> list[Followup]:
+    """Replay contact events and older, job-wide notes in entry order."""
     found = []
-    if next((status for status, _, _ in reversed(history) if status), None) == "applied":
+    if history and not isinstance(history[0], FollowupEvent):
+        history = [FollowupEvent(*entry, 0) for entry in history]
+    if next((event.status for event in reversed(history) if event.status), None) == "applied":
         history = current_attempt(history)
-    for status, at, note in history:
+    for event in history:
+        status, at, note = event[:3]
         ask = ASKED.fullmatch(note)
-        if status in MOVED_ON or NO_REPLY.fullmatch(note):
+        if event.action:
+            for item in found:
+                if (item.origin_id, item.recipient) == (event.origin_id, event.recipient):
+                    item.revision = event.id
+                    item.until = event.until
+                    if event.action == "done":
+                        item.done = at
+                    elif event.action == "reply":
+                        item.replied = at
+                    break
+        elif not status and include_quiet and NO_REPLY.fullmatch(note):
+            for item in found:
+                item.quiet = at
+                item.revision = event.id
+        elif status in MOVED_ON or NO_REPLY.fullmatch(note):
             found = []
         elif status:
             # Applying again starts the wait over, and taking a job back to new or saved drops the application.
             found = [item for item in found if item.kind != "applied"]
             if status == "applied":
-                found.append(Followup("applied", at))
+                found.append(Followup("applied", at, origin_id=event.id))
+            for item in found:
+                item.revision = event.id
         elif note.startswith(EMAILED):
-            found.append(Followup("emailed", at, note[len(EMAILED):]))
+            seen = set()
+            for index, address in enumerate(note[len(EMAILED):].split(",")):
+                who = address.strip()
+                if who and who.casefold() not in seen:
+                    seen.add(who.casefold())
+                    found.append(Followup("emailed", at, who, origin_id=event.id, recipient=index))
         elif ask:
-            found.append(Followup("asked", at, ask.group(1)))
+            found.append(Followup("asked", at, ask.group(1), origin_id=event.id))
         elif note == FOLLOWED_UP:
-            follow_up(found, at, after_days)
+            follow_up(found, at, after_days, event.id)
     return found
 
 
-def follow_up(found: list[Followup], at: datetime, after_days: int) -> None:
-    """Mark the follow-ups that were due by then as done, or all that wait when none was due yet."""
-    waiting = [item for item in found if not item.done]
+def follow_up(found: list[Followup], at: datetime, after_days: int, revision: int) -> None:
+    """Replay a legacy 'Followed up' note using its original meaning."""
+    waiting = [item for item in found if item.waiting]
     due = [item for item in waiting if due_date(item, after_days) <= at.astimezone().date()]
     for item in due or waiting:
         item.done = at
+        item.revision = revision
+
+
+def job_steps(store: Store, job_id: int, settings: dict) -> tuple[list[Followup], bool]:
+    """Include contacts that can still reply after a reminder left today's list."""
+    history = store.followup_events(job_id).get(job_id, [])
+    found = open_followups(history, settings["after_days"], include_quiet=True)
+    plain = all(item.kind == "applied" for item in found)
+    return [item for item in found if not item.replied], plain
+
+
+def for_job(store: Store, job_id: int, settings: dict) -> list[Followup]:
+    return job_steps(store, job_id, settings)[0]
+
+
+def record_action(store: Store, job_id: int, settings: dict, action: str, key: str | None,
+                  now: datetime, until: str = "") -> str:
+    """Record one manual action against the latest view of a recipient."""
+    with store._write():
+        history = store.followup_events(job_id).get(job_id, [])
+        items = open_followups(history, settings["after_days"], include_quiet=True)
+        if key is None and action == "done":
+            # An old report can still point at this job after a reply or reapplication.
+            origins = [event for event in history if event.status == "applied" or
+                       event.note.startswith(EMAILED) or ASKED.fullmatch(event.note)]
+            if len(items) > 1 or len(origins) > 1 or any(event.action for event in history):
+                raise HirejutsuError(f"Choose one --step from hj followups list {job_id}.")
+            if not history:
+                store.add_note(job_id, FOLLOWED_UP, now)
+                return FOLLOWED_UP
+            key = items[0].key if items else None
+        item = next((item for item in items if item.key == key), None)
+        if not item or item.replied or (not item.waiting and action != "reply"):
+            raise StaleFollowup(f"Follow-up changed. Refresh with hj followups list {job_id}.")
+        target = item.who or "the hiring team"
+        resume = None
+        if action == "snooze":
+            try:
+                resume = date.fromisoformat(until)
+            except ValueError:
+                raise HirejutsuError("Choose a date in YYYY-MM-DD format.") from None
+            current = max(now.astimezone().date(), due_date(item, settings["after_days"]))
+            if resume.isoformat() != until or resume <= current:
+                raise HirejutsuError("Choose a date after today and the current due date.")
+            note = f"Snoozed {target} until {until}"
+        elif action == "reply":
+            note = f"Reply from {target}"
+        elif action == "done":
+            note = f"Followed up with {item.who}" if item.who else FOLLOWED_UP
+        else:
+            raise HirejutsuError("Unknown follow-up action.")
+        store.add_followup_note(job_id, note, now, item.origin_id, item.recipient, action, resume)
+        return note
 
 
 def unreviewed(picks: list[Match]) -> list[tuple[int, Match]]:
@@ -130,21 +230,21 @@ def pending_followups(store: Store, settings: dict, today: date) -> tuple[list, 
     """Due steps and quiet jobs, with a flag for each missing no-reply note."""
     after = settings["after_days"]
     due, quiet = [], {}
-    for job_id, history in store.histories().items():
+    for job_id, history in store.followup_events().items():
         found = open_followups(history, after)
         if no_reply(found, settings, today):
             quiet[job_id] = True
             continue
-        for status, at, note in reversed(history):
-            if status or at.astimezone().date() != today:
+        for event in reversed(history):
+            if event.status or event.action == "reply" or event.at.astimezone().date() != today:
                 break
-            if NO_REPLY.fullmatch(note):
+            if NO_REPLY.fullmatch(event.note):
                 quiet[job_id] = False
                 break
-        waiting = [item for item in found if not item.done and due_date(item, after) <= today]
+        waiting = [item for item in found if item.waiting and due_date(item, after) <= today]
         if waiting:
             due.append((job_id, waiting, all(item.kind == "applied" for item in found)))
-    due.sort(key=lambda row: (row[1][0].at, row[0]))
+    due.sort(key=lambda row: (min(due_date(item, after) for item in row[1]), row[1][0].at, row[0]))
     return due, quiet
 
 
@@ -155,7 +255,10 @@ def make_todo(store: Store, picks: list[Match], network: Network, settings: dict
     if not preview:
         for job_id, needs_note in quiet.items():
             if needs_note:
-                store.add_note(job_id, f"No reply after {settings['no_reply_days']} days", now)
+                with store._write():
+                    history = store.followup_events(job_id).get(job_id, [])
+                    if no_reply(open_followups(history, settings["after_days"]), settings, now.astimezone().date()):
+                        store.add_note(job_id, f"No reply after {settings['no_reply_days']} days", now)
     return Todo(
         unreviewed(picks), referral_asks(store, picks, network),
         [Due(store.get_job(job_id), waiting, plain) for job_id, waiting, plain in due],
@@ -176,11 +279,14 @@ def referral_asks(store: Store, picks: list[Match], network: Network) -> list[tu
 def no_reply(found: list[Followup], settings: dict, today: date) -> bool:
     """True once you applied no_reply_days ago, and its follow-up was done or due after_days working days ago."""
     application = next((item for item in found if item.kind == "applied"), None)
-    if application is None:
+    if application is None or any(item.replied or (item.waiting and item.until) for item in found):
         return False
     after_days = settings["after_days"]
-    nudged = application.done.astimezone().date() if application.done else due_date(application, after_days)
+    nudged = max((item.done.astimezone().date() for item in found if item.done), default=application.at.date())
+    if not application.done:
+        nudged = max(nudged, due_date(application, after_days))
     return (today >= application.at.astimezone().date() + timedelta(days=settings["no_reply_days"])
+            and all(not item.waiting or due_date(item, after_days) < today for item in found)
             and today >= working_days_after(nudged, after_days))
 
 
@@ -271,9 +377,10 @@ def markdown(todo: Todo, day: date) -> str:
         for due in todo.due:
             job = due.job
             lines += [f"### {job.title} at {job.company}", f"{job.url} | id {job.id}", ""]
-            for item in due.steps:
-                lines += step_lines(item)
-            lines += [f"After following up: `hirejutsu followups done {job.id}`", ""]
+            for item, step in zip(due.followups, due.steps):
+                lines += step_lines(step)
+                if item.key:
+                    lines += [f"After following up: `{done_command(job, item)}`", ""]
     if todo.quiet:
         lines += ["## No reply", ""]
         lines += [f"- {job_line(job)}" for job in todo.quiet]
@@ -321,7 +428,7 @@ def html_page(todo: Todo, day: date) -> str:
     return page.substitute(
         title=f"To do for {day.isoformat()}",
         heading=f"To do for {day:%A}, {day.day} {day:%B %Y}",
-        count=things_to_do(len(todo.picks) + len(todo.asks) + len(todo.due)),
+        count=things_to_do(todo.count),
         parts="\n".join(part for part in parts if part),
     )
 
@@ -366,12 +473,20 @@ def _ask_html(match: Match, person: Referrer) -> str:
     return f"<li>{name} for {_job_html(match.job)}</li>"
 
 
+def done_command(job: Job, item: Followup) -> str:
+    return f"hirejutsu followups done {job.id} --step {item.key}"
+
+
 def _due_html(due: Due) -> str:
-    steps = "\n".join(_step_html(item) for item in due.steps)
+    parts = []
+    for item, step in zip(due.followups, due.steps):
+        parts.append(_step_html(step))
+        if item.key:
+            parts.append(f'<p class="actions">{_command_html(done_command(due.job, item))}</p>')
+    steps = "\n".join(parts)
     return f"""<li>
 <h3>{_job_html(due.job)}</h3>
 {steps}
-<p class="actions">{_command_html(f"hirejutsu followups done {due.job.id}")}</p>
 </li>"""
 
 

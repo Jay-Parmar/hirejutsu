@@ -3,6 +3,9 @@ import { get, post } from "../api.js";
 import { enso, icon } from "../icons.js";
 import { setStatus } from "../mark.js";
 import { badge, button, card, empty, fill, h, head, keys, linkify, monogram, toast } from "../parts.js";
+import { STAGES, STATES } from "../stages.js";
+
+const READINESS = { ...STATES, unprepared: "To prepare", prepared: "Ready to fill", unsupported: "Manual" };
 
 // The status each button gives a pick, the name and icon of the button and what the toast then says about the pick.
 const MARKS = [
@@ -70,15 +73,11 @@ function draw(screen, data, reveal = false) {
   screen.items = rows.filter((_, index) => !visible[index].closed);
   const count = picks.length === 1 ? "1 pick" : `${picks.length} picks`;
   const closed = picks.length - active.length;
-  const intro = head("Today", data.date, count, closed > 0 && `${closed} closed`);
+  const intro = head("Today", data.date, count, closed > 0 && `${closed} closed`, goalLink(data.goals));
   const all = h("a", { href: "#/followups" }, "See the full list on Follow-ups");
   const tasks = todo.length > 0 && card("To do", h("ul", {}, todo.map((line) => h("li", {}, line))),
     h("p", { class: "more" }, all));
-  if (!picks.length) {
-    fill(screen.root, intro, tasks, noPicks());
-    return;
-  }
-  const toggle = button("New only", () => queue(screen, () => {
+  const toggle = picks.length > 0 && button("New only", () => queue(screen, () => {
     if (!toggle.isConnected) return;
     screen.newOnly = !screen.newOnly;
     screen.selected = 0;
@@ -86,17 +85,53 @@ function draw(screen, data, reveal = false) {
     draw(screen, data);
     screen.root.querySelector(".new-only")?.focus();
   }), { kind: "new-only", pressed: screen.newOnly });
-  const inbox = h("a", { class: "primary-link", href: "#/applications" }, "Review applications", icon("arrow"));
+  const inbox = (picks.length > 0 || data.queue.counts.all > 0) &&
+    h("a", { class: "primary-link", href: "#/applications" }, "Review applications", icon("arrow"));
+  const header = h("div", { class: "today-head" }, intro, inbox && h("div", { class: "today-tools" }, toggle, inbox));
+  const summary = data.queue.counts.all > 0 && applicationQueue(data.queue);
+  if (!picks.length) {
+    fill(screen.root, header, summary, resumeApplications(data.queue.preview), tasks, noPicks());
+    return;
+  }
   const list = rows.length ? h("ol", { class: "picks" }, rows)
     : empty(active.length ? "All picks reviewed" : "No open picks", "Turn off New only to see your earlier picks.");
-  fill(screen.root,
-    h("div", { class: "today-head" }, intro, h("div", { class: "today-tools" }, toggle, inbox)),
+  fill(screen.root, header, summary,
     active.length || tasks ? h("div", { class: "today-grid" },
       h("aside", { class: "daily" }, active.length > 0 && progress(active), tasks, screen.items.length > 0 && keysLine()),
       list,
     ) : list,
   );
   select(screen, screen.selected, reveal);
+}
+
+function goalLink(goals) {
+  const link = { href: "#/insights" };
+  if (!goals) return h("a", link, "Set daily goals");
+  const { reviews, applications } = goals.targets;
+  return h("a", link, "Daily goals",
+    reviews > 0 && ` · ${goals.reviews}/${reviews} reviewed`,
+    applications > 0 && ` · ${goals.applications}/${applications} applied`);
+}
+
+function applicationQueue({ counts, earlier }) {
+  const stages = STAGES.map(([key, label]) => {
+    const count = counts[key];
+    const content = [h("strong", {}, count), h("span", {}, label)];
+    return count ? h("a", { class: key, href: `#/applications?stage=${key}` }, content) : h("span", {}, content);
+  });
+  return h("nav", { class: "application-queue", "aria-label": "Application queue" },
+    h("div", { class: "queue-heading" }, h("h2", {}, "Application queue"),
+      h("span", {}, `${counts.all} open`, earlier > 0 && ` · ${earlier} from earlier`)),
+    h("div", { class: "queue-stages" }, stages));
+}
+
+function resumeApplications(items) {
+  if (!items.length) return null;
+  return h("section", { class: "resume-applications" },
+    h("h2", {}, "Pick up where you left off"),
+    items.map((item) => h("a", { href: `#/applications?q=%23${item.id}` },
+      monogram(item.company), h("div", {}, h("strong", {}, item.title), h("span", {}, item.company)),
+      h("span", { class: `stage ${item.stage}` }, READINESS[item.stage]), icon("arrow"))));
 }
 
 function progress(picks) {
@@ -136,9 +171,16 @@ function pickItem(screen, pick) {
       onFocusin: !pick.closed && choose },
     monogram(pick.company),
     h("div", { class: "pick-title" }, title(pick), h("span", { class: "number" }, pick.number),
-      marked && badge(pick.status), pick.closed && badge("Closed")),
+      marked && badge(pick.status), pick.closed && badge("Closed"), !pick.closed && readiness(pick)),
     score(pick.score), facts(pick), reasons(pick), !pick.closed && actions(screen, pick),
   );
+}
+
+function readiness(pick) {
+  if (!pick.stage) return null;
+  const label = READINESS[pick.stage];
+  return h("a", { class: `stage ${pick.stage}`, href: `#/applications?q=%23${pick.id}`,
+    "aria-label": `${label} for ${pick.title} at ${pick.company}` }, label, icon("arrow"));
 }
 
 // The title leads to the Job screen, with everything about the job.
@@ -210,18 +252,23 @@ async function open(pick) {
 async function mark(screen, index, status) {
   const pick = screen.picks[index];
   if (!pick || pick.status === status) return;
-  if (!(await setStatus(pick, status, `#${pick.number}`))) return;
+  const result = await setStatus(pick, status, `#${pick.number}`, { undoable: true });
+  if (!result) return;
   screen.selected = screen.newOnly ? index : index + 1;
   await load(screen, true);
   const [, , said] = MARKS.find(([name]) => name === status);
-  toast(`#${pick.number} ${said}`, { undo: () => queue(screen, () => restore(screen, pick)) });
+  const undo = result.event_id && (() => queue(screen, () => restore(screen, pick.id, result.event_id)));
+  toast(`#${pick.number} ${said}`, { undo });
 }
 
 // Give a pick back the status it had before it was marked, after a slip of the hand.
-async function restore(screen, pick) {
-  await post(`/api/jobs/${pick.id}/status`, { status: pick.status });
-  window.dispatchEvent(new Event("marked"));
-  await load(screen);
+async function restore(screen, id, event) {
+  try {
+    await post(`/api/jobs/${id}/undo`, { event_id: event });
+  } finally {
+    window.dispatchEvent(new Event("marked"));
+    if (screen.root.isConnected) await load(screen);
+  }
 }
 
 // The score as a number inside a ring that goes as far round as the score, full at 1.

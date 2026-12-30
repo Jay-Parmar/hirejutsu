@@ -72,9 +72,18 @@ def test_workday_is_searchable_in_to_fill_without_a_plan(app, window):
     request.body = {"workday_revision": card["workday_revision"]}
     task = fill_job(request)["task"]
     assert task["job"] == 1 and page.url == URL
+    assert task["result"]["workday_revision"] == card["workday_revision"]
     assert page.filled == [("Given Name(s)", "Asha")]
     assert "Review" in task["lines"][-1]
     assert app.store.history(1) == [] and app.store.application(1) is None
+
+
+def test_closing_the_window_before_review_leaves_no_revision(app, window):
+    page, server = window
+    page.steps = ["My Information"]
+    task = fill_job(Request(app, {"id": 1}, {}, {}, server))["task"]
+    assert task["job"] == 1 and "workday_revision" not in task["result"]
+    assert not app.store.histories()
 
 
 def test_changed_workday_card_cannot_start_a_different_application(app):
@@ -96,6 +105,7 @@ def test_pasted_job_reuses_a_saved_match_or_fills_without_creating_one(app, wind
     request = Request(app, {}, {}, {"url": url + "?token=private#fragment"}, server)
     task = fill_workday(request)["task"]
     assert task["job"] == (1 if saved else None)
+    assert ("workday_revision" in task["result"]) is saved
     assert "private" not in str(task) and page.url == url
     assert page.filled == [("Given Name(s)", "Asha")]
     assert len(app.store.find_jobs()) == 1 and not app.store.histories()

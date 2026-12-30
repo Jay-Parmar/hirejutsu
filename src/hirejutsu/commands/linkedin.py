@@ -17,7 +17,6 @@ from ..ranking import rank
 from ..daily import ranking_settings
 from ..resume import load_profile, resume_path
 from ..sources.boards import LinkedIn
-from ..store import APPLIED
 from .fetch import print_results
 from .outreach import print_drafts, rewrite_with_ai
 from .report import show_saved
@@ -54,6 +53,7 @@ def register(sub) -> None:
     cached.add_argument("--no-fetch", action="store_true", help="reuse LinkedIn window results fetched within the last hour")
     cached.add_argument("--saved-today", action="store_true", help="use already-saved LinkedIn listings dated today, without another LinkedIn request")
     parser.add_argument("--open", action="store_true", help="open the draft report")
+    parser.add_argument("--refresh", action="store_true", help="rewrite emails even when a recent reply is cached")
     parser.set_defaults(func=linkedin_outreach)
 
 
@@ -104,7 +104,7 @@ def cached_window_jobs(jobs: list, hours: int, now: datetime) -> list:
     """Reuse only documented, recently fetched server windows, not arbitrary dated LinkedIn rows."""
     kept = []
     for job in jobs:
-        if job.source != "linkedin":
+        if job.source != "linkedin" or not job.description.strip():
             continue
         try:
             window = int(tag_value(job, "linkedin-window-hours:"))
@@ -136,7 +136,7 @@ def saved_today_jobs(jobs: list, hours: int, now: datetime) -> list:
     cutoff = now - timedelta(hours=hours)
     kept = []
     for job in jobs:
-        if job.source != "linkedin" or job.posted_at is None or job.last_seen is None:
+        if job.source != "linkedin" or not job.description.strip() or job.posted_at is None or job.last_seen is None:
             continue
         if not (start <= job.posted_at <= now and cutoff <= job.last_seen <= now):
             continue
@@ -146,11 +146,10 @@ def saved_today_jobs(jobs: list, hours: int, now: datetime) -> list:
     return kept
 
 
-def _eligible(store, job) -> bool:
-    # A previous application can still have a receipt after the user resets its status.
-    return job.closed_at is None and not any(
-        status in APPLIED or note.startswith(outreach.EMAILED) for status, _, note in store.history(job.id)
-    )
+def _eligible(store, job, exclusions: set[str] | None = None) -> bool:
+    if exclusions is None:
+        exclusions = store.outreach_exclusions(outreach.EMAILED)
+    return job.closed_at is None and job.key not in exclusions and job.posting_key not in exclusions
 
 
 def linkedin_outreach(app, args) -> int:
@@ -182,7 +181,8 @@ def linkedin_outreach(app, args) -> int:
     elif args.no_fetch:
         jobs = cached_window_jobs(app.store.find_jobs(statuses=["new", "saved"]), settings["hours"], now)
         if not jobs:
-            app.console.print("No reusable LinkedIn window results from the last hour. Run without --no-fetch.")
+            app.console.print("No reusable LinkedIn window results with descriptions from the last hour. "
+                              "Run without --no-fetch.")
             return 1
     else:
         with app.console.status("Fetching recent LinkedIn jobs and descriptions..."):
@@ -196,7 +196,12 @@ def linkedin_outreach(app, args) -> int:
             warnings.append(result.warning)
         keys = {job.key for job in result.jobs}
         jobs = [job for job in app.store.find_jobs(statuses=["new", "saved"]) if job.key in keys]
-    jobs = [job for job in jobs if _eligible(app.store, job)]
+        missing = sum(not job.description.strip() for job in jobs)
+        if missing:
+            warnings.append(f"Skipped {missing} LinkedIn listings without descriptions.")
+            jobs = [job for job in jobs if job.description.strip()]
+    exclusions = app.store.outreach_exclusions(outreach.EMAILED)
+    jobs = [job for job in jobs if _eligible(app.store, job, exclusions)]
     metadata["result_window_fetch_times"] = sorted({tag_value(job, "linkedin-fetched-at:") for job in jobs
                                                   if tag_value(job, "linkedin-fetched-at:")})
     # The server already applied the hour window. Midnight-normalized day-only dates must
@@ -227,13 +232,13 @@ def linkedin_outreach(app, args) -> int:
                     page, site, match.job.company, site_domain(site, match.job.company), people)])
             drafts.append(outreach.draft(match, contacts, people, profile, applicant, outreach_settings))
     warnings.extend(finder.warnings)
-    if outreach_settings["ai"]:
+    if drafts and outreach_settings["ai"]:
         originals = [draft.body for draft in drafts]
         # Let the model personalize the introduction only. Keep the referral request
         # outside the rewrite and add it back verbatim after checking the result.
         for item in drafts:
             item.body = item.body.removesuffix(outreach.REFERRAL).rstrip()
-        rewrite_with_ai(app, drafts, profile)
+        rewrite_with_ai(app, drafts, profile, refresh=args.refresh)
         for item, original in zip(drafts, originals):
             body = item.body.strip()
             if (item.match.job.url not in body

@@ -7,11 +7,15 @@ from datetime import datetime, timezone
 from ... import agent_coverage, usage
 from ...commands.track import per_week
 from ...followups import count
-from ...learning import FEW, Application, Group, answer_days, by_channel, by_score, by_timing, load_applications
+from ...learning import (
+    ANSWERS, CHANNEL_MIN, FEW, LEARNING_DEFAULTS, Application, Group, answer_days, by_channel, by_score, by_timing,
+    channels, load_applications, outcomes, resume_outcomes,
+)
 from ...ranking import RANKING_DEFAULTS
 from ...skips import RECENT_DAYS, skip_reasons, suggestion
 from ...store import STATUSES
 from ..routes import Request, route
+from .goals import progress
 
 # How many of the companies you applied to most and of the reasons you skipped for stats names.
 TOP = 5
@@ -20,7 +24,7 @@ TOP = 5
 @route("GET", "/api/automation")
 def automation(request: Request) -> dict:
     store = request.app.store
-    return {**usage.summary(store), "portals": usage.forms(store), "coverage": agent_coverage.recent(request.app, 30)}
+    return {**usage.summary(store), **usage.forms(store), "coverage": agent_coverage.recent(request.app, 30)}
 
 
 @route("GET", "/api/stats")
@@ -30,26 +34,54 @@ def stats(request: Request) -> dict:
     counts = store.status_counts()
     applied = store.applications()
     answered = sum(1 for _, _, got_answer in applied if got_answer)
-    days = [at.astimezone().date() for _, at, _ in applied]
     applications = load_applications(store)
+    now = datetime.now(timezone.utc)
+    learning = request.app.config.section("learning", LEARNING_DEFAULTS)
+    days = learning["wait_days"]
     # Applications by where and how, by how soon and by the score of the pick, each part with its groups.
     groups = (by_channel(applications), by_timing(applications), by_score(applications))
     parts = ([row(group) for group in found if group.applications] for found in groups)
     top = Counter(company for company, _, _ in applied).most_common(TOP)
     return {
+        "goals": progress(request.app, store.picks(now.astimezone().date()), now),
         "statuses": [{"status": status, "jobs": counts.get(status, 0)} for status in STATUSES],
-        "weeks": [{"week": f"{monday.day} {monday:%b}", "applied": number}
-                  for monday, number in per_week(days, datetime.now().astimezone().date())],
+        "weeks": weekly_activity(applications, now),
         "applied": len(applied),
         "rate": f"{answered / len(applied):.0%}" if applied else "",
         "response": f"{answered} of {count(len(applied), 'application')} got an interview or offer",
         "picks": store.pick_count(),
         "top": [f"{company} ({number})" for company, number in top],
         "answers": [part for part in parts if part],
+        "comparison": {
+            "days": days, "minimum": FEW, "channel_minimum": CHANNEL_MIN, "enabled": learning["enabled"],
+            "channels": [
+                {"label": group.label, "jobs": len(group.applications),
+                 "window": outcomes(group.applications, now, days).comparison()}
+                for group in channels(applications).values() if group.applications
+            ],
+        },
+        "resumes": resume_outcomes(applications, now, days),
         "median": median(applications),
         "skips": skips(request),
         "recent": RECENT_DAYS,
     }
+
+
+def weekly_activity(applications: list[Application], now: datetime) -> list[dict]:
+    """Count submissions and first outcomes in the local week each happened."""
+    today = now.astimezone().date()
+    dates = {key: [] for key in ("applied", *ANSWERS)}
+    for item in applications:
+        if item.submission_known and item.applied <= now:
+            dates["applied"].append(item.applied.astimezone().date())
+        for status, at in item.milestones.items():
+            if at <= now:
+                dates[status].append(at.astimezone().date())
+    rows = {}
+    for status, days in dates.items():
+        for monday, number in per_week(days, today):
+            rows.setdefault(monday, {"week": f"{monday.day} {monday:%b}"})[status] = number
+    return list(rows.values())
 
 
 def row(group: Group) -> dict:

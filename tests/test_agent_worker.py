@@ -89,6 +89,55 @@ def test_fetch_failures_are_distinct_from_an_empty_success(home, capsys, monkeyp
     assert run(home, capsys, "worker", "--fetch") is None
 
 
+def test_worker_waits_for_failed_sources_and_keeps_checking_healthy_ones(home, capsys, monkeypatch):
+    from hirejutsu.commands import fetch
+    from hirejutsu.sources import Source
+
+    calls = []
+
+    class Demo(Source):
+        name = "offline"
+
+        def fetch(self):
+            calls.append(self.name)
+            return []
+
+    class Other(Demo):
+        name = "active"
+
+    enabled = [Demo, Other]
+    monkeypatch.setattr(fetch, "load_sources", lambda config, client, names: [
+        cls(config, client) for cls in enabled])
+    with Store(home / "hirejutsu.db") as store:
+        store.log_fetch("offline", datetime.now(timezone.utc), 0, 0, 0, "private")
+        assert run(home, capsys, "worker", "--fetch")["fetch"] == {"failed": 1}
+        assert calls == ["active"]
+        enabled.pop()
+        assert run(home, capsys, "worker", "--fetch", code=1)["error"] == "fetch_failed"
+        assert store.conn.execute("SELECT COUNT(*) FROM fetches").fetchone()[0] == 2
+        with store.conn:
+            store.conn.execute("UPDATE fetches SET started_at = ? WHERE source = 'offline'",
+                               ((datetime.now(timezone.utc) - timedelta(hours=1)).isoformat(),))
+        assert run(home, capsys, "worker", "--fetch")["resolved"]
+        assert calls == ["active", "offline"]
+        assert store.failed_sources() == []
+
+
+def test_source_delay_doubles_caps_and_resets_after_partial_success(home):
+    now = datetime.now(timezone.utc)
+    with Store(home / "hirejutsu.db") as store:
+        for minutes in [15, 30, 60, 120, 240, 480, 720, 720]:
+            store.log_fetch("slow", now, 2, 0, 0, "offline")
+            due = now + timedelta(minutes=minutes, seconds=2)
+            assert store.retry_times(now) == {"slow": due}
+            assert store.retry_times(due) == {}
+            now = due
+        store.log_fetch("slow", now, 0, 2, 0, warning="partial")
+        assert store.retry_times(now) == {}
+        store.log_fetch("slow", now, 0, 0, 0, "offline")
+        assert store.retry_times(now) == {"slow": now + timedelta(minutes=15)}
+
+
 def test_profile_and_day_changes_emit_one_event_each(home, capsys, monkeypatch):
     assert run(home, capsys, "worker") is None
     (home / "applicant.yaml").write_text("first_name: New\n", encoding="utf-8")

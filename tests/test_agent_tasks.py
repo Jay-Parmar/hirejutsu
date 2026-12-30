@@ -3,6 +3,8 @@
 import json
 from datetime import datetime, timedelta
 
+from hirejutsu import agent_worker, followups
+from hirejutsu.app import App
 from hirejutsu.cli import main
 from hirejutsu.models import Job, Match
 from hirejutsu.store import Store
@@ -104,3 +106,39 @@ def test_empty_store_has_no_tasks_or_response_rate(tmp_path, capsys):
     assert run(tmp_path, capsys, "stats") == {
         "jobs": 0, "picks": 0, "applications": 0, "interview_or_offer": 0, "by_status": {},
     }
+
+
+def test_inbox_and_worker_notice_a_partial_followup_without_exposing_the_recipient(tmp_path, capsys):
+    now = datetime.now().astimezone()
+    app = App(tmp_path)
+    with app.store as store:
+        seed(store, now, 1)
+        store.add_note(1, "Emailed one@example.org, two@example.org", at=now - timedelta(days=11))
+        before = agent_worker.checkpoint(app)
+        inbox = run(tmp_path, capsys)
+        assert inbox["tasks"] == {"due": 1}
+        assert run(tmp_path, capsys, "--since", inbox["rev"]) == {}
+        page = run(tmp_path, capsys, "tasks", "--steps", "1")
+        assert len(page["steps"]) == 2
+        assert set(page["steps"][0]) == {"id", "kind", "due"}
+        assert "example.org" not in json.dumps([page, before, inbox])
+        followups.record_action(store, 1, followups.FOLLOWUPS_DEFAULTS, "done", page["steps"][1]["id"], now)
+        assert run(tmp_path, capsys, "--since", inbox["rev"])["tasks"] == {"due": 1}
+        assert list(agent_worker.differences(app, before, agent_worker.checkpoint(app))) == [("due", 1)]
+        updated = run(tmp_path, capsys, "tasks", "--steps", "1")
+        assert updated["steps"][1]["done"] == now.date().isoformat()
+
+
+def test_steps_cursor_skips_completed_replies_even_with_one_group_email(tmp_path, capsys):
+    now = datetime.now().astimezone()
+    with Store(tmp_path / "hirejutsu.db") as store:
+        seed(store, now, 1)
+        store.add_note(1, "Emailed " + ", ".join(f"person{i}@example.org" for i in range(15)))
+        args = ["tasks", "--steps", "1", "--after"]
+        first = run(tmp_path, capsys, *args, "0")
+        assert len(first["steps"]) == 10
+        followups.record_action(store, 1, followups.FOLLOWUPS_DEFAULTS, "reply", first["steps"][0]["id"], now)
+        last = run(tmp_path, capsys, *args, first["next_after"])
+        assert len(last["steps"]) == 5
+        assert len({row["id"] for row in first["steps"] + last["steps"]}) == 15
+        assert "next_after" not in last

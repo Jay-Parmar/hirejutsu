@@ -32,8 +32,13 @@ rebuild from `hj agent` and resume from the returned `next_after`.
 | Event | How to handle it |
 |---|---|
 | `prepared`, `manual`, `needs_input`, other stages | Inspect changed jobs only. Use `hj agent questions ID` for missing fields. |
+| `changed` | Check the updated posting or profile. Use `hj agent prepare ID` to rebuild. Obsolete prompts stay out of writing batches. |
+| `assisted` | Leave the Workday sign-in, step changes, review and submission to the applicant. |
 | `applied`, `skipped`, `closed`, `removed` | Stop working on those IDs. |
 | `due`, `ask`, `quiet` | New task IDs. A `clear_` prefix means they left that group. |
+| `drafts_ready` | Job IDs with new suggestions. Leave approval to the applicant in Applications. |
+| `writing_unavailable` | If true, check the local resume bank. Search and reminder alerts keep working. False means draft checks resumed. |
+| `search_alerts` | Saved search IDs with new matches. Use `hj agent searches ID --after 0` for job IDs. |
 | `day` | The local calendar day changed. |
 | `profile_changed` | Check the saved profile and documents. Use `hj agent prepare ID` to rebuild a changed plan deliberately. |
 | `interrupted` | A runner stopped. Review its last result before retrying. |
@@ -44,7 +49,24 @@ An unchanged failure still returns a failing exit code without adding duplicate 
 Partial fetch failures allow preparation from available listings. A total failure stops ranking.
 Worker passes cannot overlap for the same profile. A busy worker returns `worker_busy`.
 
+With `worker --fetch`, a failed source waits 15 minutes before its next eligible pass.
+Consecutive failures double the wait up to 12 hours. A complete or partial result resets
+the wait. Other sources keep running. Health shows the earliest worker retry in local time.
+Waiting adds no extra scheduled runs. Use `hj fetch --retry-failed` for a manual retry.
+The HTTP client's site pauses still apply.
+
+## Search changing results
+
+`hj agent search --status new --remote --open --age posted24 --ids --after 0` returns up to
+five IDs. Use `posted7` for the last seven days or `seen24` for jobs first seen in the last day.
+Posted filters exclude unknown dates. Keep the same filters and pass `next_after` to `--after`
+until it disappears. This works even if you save or skip every job on the previous page.
+
 ## Ask for writing only
+
+Use [shared writing queues](writing.md) for concurrent writers, local dispatch and
+optional suggestions from approved answers. The inbox reports counts of pending
+suggestions and searches with new matches. Worker events list the affected IDs only.
 
 Run this check locally after a form requests input. In PowerShell 7, an empty successful
 check returns before you start an agent. Errors still print a code and exit nonzero.
@@ -117,9 +139,25 @@ yourself in the browser.
 `hj agent coverage` summarizes the last 30 local days of actual picks. Use `--days 7` for
 the last seven days or choose any window from 1 through 365 days. Source counts use the saved job's
 source. Portal counts use its current application destination. Support means the verified
-runner recognizes the destination. Assisted Workday forms still count as manual.
+runner recognizes the destination. The optional `assisted` count covers hosted Workday
+jobs separately. Remaining destinations count as `manual`.
 
 `manual_hosts` ranks up to eight hosts by pick count, with ties sorted alphabetically.
 Hidden or malformed hosts and the remaining picks count toward `other_manual`. The source
 breakdown also shows up to eight known sources. `outcomes` counts the latest saved form
 results matching the current destination. A successful handoff still requires the applicant to submit.
+
+## Capture a form for local tests
+
+`hj agent fixture 42` opens a supported saved posting, reads the verified form, then
+closes the window without filling or uploading. The printed file is relative to the
+profile. It keeps the portal, field order, known roles, types, required flags, option
+counts and length limits. Values, labels, unknown IDs, paths, links and page text stay
+out of it. Use `hirejutsu.form_fixture.replay(json.loads(path.read_bytes()))` to
+build empty test controls. A sample cannot reproduce page scripts or wording changes.
+
+`hj agent fixture 42 --pin` also saves a baseline for this job. Future fills of the
+saved posting stop on a different structure. A new capture reports `changed` without
+replacing that baseline. Inspect the new form before pinning again. Use
+`hj agent fixture 42 --unpin` to remove only this extra check. The normal verification
+of the employer, destination, controls and applicant still applies.

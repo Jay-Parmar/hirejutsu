@@ -6,6 +6,7 @@ from rich.text import Text
 
 from .. import followups, referrals
 from ..applicant import load_applicant
+from ..errors import HirejutsuError
 from .report import show_saved
 from .track import add_ids, named_jobs, print_section
 
@@ -17,9 +18,18 @@ def register(sub) -> None:
     parser.set_defaults(func=show_todo)
     actions = parser.add_subparsers(dest="action", metavar="action")
 
-    action = actions.add_parser("done", help="note that you followed up on a job")
-    add_ids(action)
-    action.set_defaults(func=record_done)
+    listing = actions.add_parser("list", help="show steps for one job, including those waiting for a reply")
+    add_ids(listing, nargs=1)
+    listing.set_defaults(func=list_steps)
+
+    for name, summary in (("done", "record a follow-up you sent"), ("reply", "record a reply you received"),
+                          ("snooze", "move one reminder to a later date")):
+        action = actions.add_parser(name, help=summary)
+        add_ids(action, nargs="+" if name == "done" else 1)
+        action.add_argument("--step", required=name != "done", help="step ID from hj followups list ID")
+        if name == "snooze":
+            action.add_argument("--until", required=True, metavar="YYYY-MM-DD", help="local date to remind you")
+        action.set_defaults(func=record_action)
 
 
 def show_todo(app, args) -> int:
@@ -55,16 +65,42 @@ def print_todo(console, todo: followups.Todo) -> None:
     print_section(console, "Ask for a referral", [f"{person.name} for {match.job.title} at {match.job.company} "
                                                   f"(id {match.job.id})" for match, person in todo.asks])
     print_section(console, "Follow up", [
-        f"{due.job.title} at {due.job.company} (id {due.job.id}): "
-        + " ".join(f"{followups.what_you_did(item)}." for item in due.followups)
-        for due in todo.due
+        f"{due.job.title} at {due.job.company} (id {due.job.id}): {followups.what_you_did(item)}.  --step {item.key}"
+        for due in todo.due for item in due.followups
     ])
     print_section(console, "No reply", [f"{job.title} at {job.company} (id {job.id})" for job in todo.quiet])
 
 
-def record_done(app, args) -> int:
+def list_steps(app, args) -> int:
     jobs = named_jobs(app, args)
+    if not jobs:
+        return 1
+    settings = app.config.section("followups", followups.FOLLOWUPS_DEFAULTS)
+    items = followups.for_job(app.store, jobs[0].id, settings)
+    if not items:
+        app.console.print("No open follow-ups.")
+    for item in items:
+        due = followups.due_date(item, settings["after_days"])
+        if item.quiet:
+            state = "No reply recorded"
+        elif item.done:
+            state = "Waiting for reply"
+        else:
+            state = f"Snoozed to {due}" if item.until else f"Due {due}"
+        app.console.print(Text(f"--step {item.key}  {followups.what_you_did(item)}. {state}"))
+    return 0
+
+
+def record_action(app, args) -> int:
+    if args.step is not None and len(args.ids) != 1:
+        raise HirejutsuError("Choose one job when using --step.")
+    jobs = named_jobs(app, args)
+    settings = app.config.section("followups", followups.FOLLOWUPS_DEFAULTS)
+    now = datetime.now().astimezone()
     for job in jobs:
-        app.store.add_note(job.id, followups.FOLLOWED_UP)
-        app.console.print(Text(f"Noted that you followed up on job {job.id}: {job.title} at {job.company}"))
+        note = followups.record_action(app.store, job.id, settings, args.action, args.step, now,
+                                       getattr(args, "until", ""))
+        if note == followups.FOLLOWED_UP:
+            note = "Noted that you followed up"
+        app.console.print(Text(f"{note} on job {job.id}: {job.title} at {job.company}"))
     return 0 if len(jobs) == len(args.ids) else 1

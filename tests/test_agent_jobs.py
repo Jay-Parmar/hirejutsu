@@ -1,7 +1,7 @@
 """Compact job queries against a temporary database."""
 
 import json
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
@@ -63,6 +63,55 @@ def test_lists_are_paged_and_ids_keep_the_same_order(home, capsys, command, orde
     assert closed["closed"] and "portal" not in closed
     if command == "today":
         assert first["jobs"][0]["score"] == 0.83
+
+
+def test_search_windows_distinguish_posting_from_discovery(home, capsys):
+    now = datetime.now(timezone.utc)
+    with Store(home / "hirejutsu.db") as store:
+        for number, hours in [(1, 1), (2, 3), (3, 25), (4, 170), (5, -1), (6, 2), (7, 4)]:
+            job = store.get_job(number)
+            job.posted_at = now - timedelta(hours=hours)
+            job.remote = None if number == 6 else True
+            store.upsert_jobs([job], now)
+        store.record_listings("lever", {"Acme": {job.key for job in store.find_jobs()[:-1]}}, now)
+    args = ("search", "--ids", "--remote", "--open", "--age")
+    assert run(home, capsys, *args, "posted24") == {"ids": [1, 2]}
+    assert run(home, capsys, *args, "posted7", "--status", "new") == {"ids": [2, 3]}
+    assert run(home, capsys, *args, "seen24") == {"ids": [5, 4, 3, 2, 1]}
+    assert run(home, capsys, *args, "posted7", "#7") == {"ids": []}
+
+
+@pytest.mark.parametrize("filters, order", [
+    ([], [7, 6, 5, 4, 3, 2, 1]),
+    (["--age", "posted24"], [2, 5, 3, 1, 7, 4, 6]),
+])
+def test_search_can_save_a_page_then_continue_without_skipping_matches(tmp_path, capsys, filters, order):
+    now = datetime.now(timezone.utc)
+    jobs = [Job("test", str(i), "Engineer", "Acme", f"https://test/{i}",
+                posted_at=now - timedelta(microseconds=us))
+            for i, us in enumerate([2, 0, 1, 3, 1, 4, 3], 1)]
+    with Store(tmp_path / "hirejutsu.db") as store:
+        store.upsert_jobs(jobs, now)
+    args = ("search", "Engineer", "--status", "new", "--ids", *filters, "--after")
+    first = run(tmp_path, capsys, *args, "0")
+    assert first["ids"] == order[:5]
+    assert "next" not in first
+    with Store(tmp_path / "hirejutsu.db") as store:
+        for number in first["ids"]:
+            store.set_status(number, "saved")
+        later = datetime.now(timezone.utc)
+        store.upsert_jobs([Job("test", "8", "Engineer", "Acme", "https://test/8", posted_at=later)], later)
+    assert run(tmp_path, capsys, *args, first["next_after"]) == {"ids": order[5:]}
+
+
+@pytest.mark.parametrize("args", [
+    ["--after", "bad"], ["--after", "20260101121212000000.0"], ["--after", "0", "--page", "2"],
+])
+def test_bad_search_cursor_is_rejected(home, capsys, args):
+    with pytest.raises(SystemExit) as error:
+        main(["--home", str(home), "agent", "search", *args])
+    assert error.value.code == 2
+    assert "after" in capsys.readouterr().err
 
 
 def test_only_requested_fields_are_returned(home, capsys):

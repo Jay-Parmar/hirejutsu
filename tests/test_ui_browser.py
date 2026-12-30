@@ -121,7 +121,7 @@ def test_the_window_opens_signed_in_on_today_without_the_token_in_its_address(pa
     assert page.url == f"http://127.0.0.1:{client.server.port}/#/today"
     assert page.title() == "hirejutsu"
     assert texts(page, ".top .name") == ["hirejutsu"]
-    assert texts(page, "#nav a") == ["Today", "Applications", "Jobs", "People", "Follow-ups", "Run", "Schedule",
+    assert texts(page, "#nav a") == ["Today", "Applications", "Pipeline", "Jobs", "People", "Follow-ups", "Run", "Schedule",
                                      "Companies", "Insights", "Settings", "Your details", "Health"]
     assert page.locator('#nav a[aria-current="page"]').inner_text() == "Today"
 
@@ -444,6 +444,8 @@ def test_undo_gives_a_pick_back_the_status_it_had(page, home):
     expect(first.locator(".badge")).to_have_text("saved")
     expect(page.locator(".toast")).to_have_count(1)
     assert statuses(home)[1] == "saved"
+    with Store(home / "hirejutsu.db") as store:
+        assert not store.receipts(1)
 
 
 def test_j_and_k_move_between_picks(page):

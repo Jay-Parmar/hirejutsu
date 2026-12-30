@@ -28,7 +28,7 @@ from .tailor import TAILOR_DEFAULTS, bank_path
 
 DATABASE = "hirejutsu.db"
 MANIFEST = "snapshot.json"
-SETTINGS = {"profile", "search", "ranking", "learning", "sources", "companies", "direct",
+SETTINGS = {"profile", "search", "ranking", "goals", "learning", "sources", "companies", "direct",
             "followups", "prep", "ui", "report", "alerts", "tailor", "referrals"}
 PRIVATE = re.compile(
     r"password|passphrase|credential|secret|token|(?:api|access|private|auth).?key|authorization|headers|cookie|"
@@ -260,6 +260,7 @@ def snapshot_db(path: Path, destination: Path) -> None:
         # A restored home starts with fresh browser plans and no cached prompts.
         with db:
             db.execute("DELETE FROM application_plans")
+            db.execute("DELETE FROM writing_memory")
             db.execute("DELETE FROM ai_scores")
             db.execute("DELETE FROM ai_replies")
             remove_model_reasons(db)
@@ -368,6 +369,9 @@ def database_counts(path: Path, *, live: bool = False) -> dict:
                 for table in ("application_plans", "ai_scores", "ai_replies"):
                     if db.execute(f"SELECT 1 FROM {table} LIMIT 1").fetchone():
                         raise HirejutsuError("Snapshot has active plans or cached model results.")
+                if (db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='writing_memory'").fetchone()
+                        and db.execute("SELECT 1 FROM writing_memory LIMIT 1").fetchone()):
+                    raise HirejutsuError("Snapshot contains remembered answers.")
                 db.execute("SELECT source, started_at, error FROM fetches LIMIT 0")
             return {name: db.execute(f"SELECT COUNT(*) FROM {name}").fetchone()[0]
                     for name in ("jobs", "picks", "events")}

@@ -76,22 +76,35 @@ def handoff(store: Store, portal: str, result: dict, seconds: float) -> None:
         logging.getLogger(__name__).warning("Could not save application totals")
 
 
-def forms(store: Store) -> list[dict]:
-    since = date.today() - timedelta(days=29)
+def forms(store: Store) -> dict:
+    """Compare seven-day periods and group the last month's interventions."""
+    today = date.today()
     rows = store.conn.execute("""
-        SELECT portal, status, reason, SUM(attempts) AS attempts, SUM(seconds) AS seconds
-        FROM form_usage WHERE day >= ? GROUP BY portal, status, reason
+        SELECT portal, status, reason, SUM(attempts) AS attempts, SUM(seconds) AS seconds,
+               SUM(CASE WHEN day >= ? THEN attempts ELSE 0 END) AS recent,
+               SUM(CASE WHEN day BETWEEN ? AND ? THEN attempts ELSE 0 END) AS previous
+        FROM form_usage WHERE day BETWEEN ? AND ? GROUP BY portal, status, reason
         ORDER BY portal, attempts DESC, reason
-    """, (since.isoformat(),))
+    """, tuple((today - timedelta(days=n)).isoformat() for n in (6, 13, 7, 29, 0)))
     totals = {}
-    for portal, status, reason, attempts, seconds in rows:
+    issues = []
+    weeks = [{"ready": 0, "runs": 0} for _ in range(2)]
+    for portal, status, reason, attempts, seconds, recent, previous in rows:
         item = totals.setdefault(portal, {"portal": portal, "runs": 0, "ready": 0, "seconds": 0, "issue": ""})
         item["runs"] += attempts
         item["seconds"] += seconds
-        if status == "ready_for_review":
+        ready = status == "ready_for_review"
+        for week, count in zip(weeks, (recent, previous)):
+            week["runs"] += count
+            if ready:
+                week["ready"] += count
+        if ready:
             item["ready"] += attempts
-        elif not item["issue"]:
-            item["issue"] = reason or status
+        else:
+            if not item["issue"]:
+                item["issue"] = reason or status
+            issues.append({"portal": portal, "reason": reason or status, "attempts": attempts})
     for item in totals.values():
         item["seconds"] = round(item["seconds"] / item["runs"], 1)
-    return list(totals.values())
+    issues.sort(key=lambda issue: -issue["attempts"])
+    return {"portals": list(totals.values()), "weeks": weeks, "interventions": issues}

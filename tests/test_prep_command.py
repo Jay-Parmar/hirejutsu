@@ -6,6 +6,7 @@ from docx import Document
 from hirejutsu import applications
 from hirejutsu.cli import main
 from hirejutsu.commands import report as report_command
+from hirejutsu.commands.prep import submitted_resume
 from hirejutsu.models import Job, Match
 from hirejutsu.store import Store
 
@@ -129,6 +130,12 @@ def test_without_a_bank_the_evidence_comes_from_your_resume(home):
     assert "- Python (required)\n  - From your resume: Built payment APIs in Python on AWS\n" in saved(home)
 
 
+def test_prep_uses_the_main_resume_when_an_alternate_is_missing(home):
+    (home / "config.yaml").write_text("resume: resume.txt\nresumes: [missing.pdf]\n")
+    assert prep(home, "1") == 0
+    assert "Built payment APIs in Python on AWS" in saved(home)
+
+
 def test_the_checklist_names_the_resume_tailored_for_the_company(home):
     (home / "tailored").mkdir()
     (home / "tailored" / f"Asha_Rao_Resume_Acme_{day(11)}.docx").write_bytes(b"")
@@ -172,6 +179,20 @@ def test_confirmed_resume_wins_over_another_role_at_the_same_company(home):
     assert prep(home, "1") == 0
     assert "(unconfirmed)" in saved(home)
     assert "Review the submitted cover letter" not in saved(home)
+
+
+def test_confirmed_resume_can_share_bytes_but_cannot_select_an_unlisted_path(tmp_path):
+    folder = tmp_path / "tailored"
+    folder.mkdir()
+    original = tmp_path / "backend.txt"
+    original.write_text("Python")
+    file = {"name": original.name, "sha256": applications.attachment(original)["sha256"]}
+    copy = tmp_path / "copy.txt"
+    copy.write_bytes(original.read_bytes())
+    original.write_text("Changed")
+    resumes = {original: "Changed", copy: "Python"}
+    assert submitted_resume(folder, resumes, file) == {copy: "Python"}
+    assert submitted_resume(folder, {}, {**file, "name": "../copy.txt"}) == {}
 
 
 def test_prep_takes_todays_pick_numbers(home):

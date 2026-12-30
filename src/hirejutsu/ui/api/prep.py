@@ -1,13 +1,21 @@
-"""Prep: the interview prep pack for one job, as hirejutsu prep writes it."""
+"""Preview practice questions or write an interview prep pack for one job."""
 
+from dataclasses import asdict
 from datetime import datetime
 
 from ... import prep, referrals
-from ...commands.prep import build_pack
+from ...commands.prep import build_pack, preview
 from ...desktop import open_url
 from ..routes import Request, route
 from .files import written
 from .jobs import find
+
+
+@route("GET", "/api/jobs/<int:id>/practice")
+def practice(request: Request) -> dict:
+    """Show upcoming rounds and resume examples without writing a report."""
+    result = preview(request.app, find(request))
+    return {**asdict(result), "source": result.source}
 
 
 @route("POST", "/api/jobs/<int:id>/prep")

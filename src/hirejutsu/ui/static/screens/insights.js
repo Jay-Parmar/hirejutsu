@@ -31,29 +31,74 @@ export async function show(root, { query }) {
   else await showWorks(root);
 }
 
+function share(value, total) {
+  return total ? `${Math.round(value / total * 100)}%` : "No data";
+}
+
+function successStrip(coverage, ready, runs, weeks) {
+  const measure = (title, value, total, note) => h("div", {},
+    h("strong", {}, title), h("span", {}, share(value, total)),
+    h("progress", { max: total || 1, value, "aria-label": title }), h("small", {}, note));
+  const [now, previous] = weeks;
+  const comparison = previous.runs ? `${share(previous.ready, previous.runs)} the prior week` : "No prior week data";
+  return h("div", { class: "handoff-metrics" },
+    measure("Playbook coverage", coverage.supported, coverage.picks, `${coverage.picks} recent picks`),
+    measure("Ready on first handoff", ready, runs, runs ? `${runs - ready} needed help` : "No attempts yet"),
+    measure("Last 7 days", now.ready, now.runs, comparison));
+}
+
+function nextStep(reason) {
+  switch (reason) {
+    case "required_fields": return "Review unanswered questions";
+    case "invalid_fields": return "Check the highlighted fields";
+    case "resume_needs_review":
+    case "existing_resume":
+    case "cover_letter_needs_review": return "Check the attached documents";
+    case "identity_mismatch": return "Check the signed-in account";
+    case "unexpected_destination":
+    case "unexpected_form_action": return "Verify the employer and destination";
+    case "plan_changed": return "Check documents and prepare again";
+    default: return "Inspect the form manually";
+  }
+}
+
 async function showAutomation(root) {
-  const { days, tasks, portals, coverage } = await get("/api/automation");
+  const { days, tasks, portals, coverage, weeks, interventions } = await get("/api/automation");
   const manual = Object.entries(coverage.manual_hosts || {});
+  if (coverage.other_manual) manual.push(["Other destinations", coverage.other_manual]);
   const count = (key) => tasks.reduce((total, row) => total + row[key], 0);
   const ready = portals.reduce((total, row) => total + row.ready, 0);
   const runs = portals.reduce((total, row) => total + row.runs, 0);
   fill(root, head("Insights", `Last ${days} days`), tabs("automation"),
+    successStrip(coverage, ready, runs, weeks),
     card("Form handoffs",
       h("p", { class: "total" }, `${ready} of ${runs}`, h("span", {}, " ready for review")),
       portals.length > 0 && table([
         ["Portal", (row) => row.portal, "short"],
         ["Ready", (row) => row.ready, "number"],
+        ["Ready rate", (row) => share(row.ready, row.runs), "number"],
         ["Needs attention", (row) => row.runs - row.ready, "number"],
         ["Average wait", (row) => `${row.seconds}s`, "number"],
         ["Top issue", (row) => row.issue.replaceAll("_", " ") || "None"],
       ], portals),
       h("p", { class: "more" }, "Counts each fill attempt up to handoff. Review time and submissions are separate.")),
+    interventions.length > 0 && card("Where forms stopped",
+      table([
+        ["Portal", (row) => row.portal],
+        ["Reason", (row) => row.reason.replaceAll("_", " ")],
+        ["Attempts", (row) => row.attempts, "number"],
+        ["Next step", (row) => nextStep(row.reason)],
+      ], interventions),
+      h("a", { href: "#/applications?stage=attention" }, "View applications still needing attention")),
     card("Recent picks",
-      h("p", {}, `${coverage.supported} supported by a verified playbook, ${coverage.manual} with other destinations.`),
+      h("p", {}, `${coverage.supported} supported by a verified playbook, ` +
+        (coverage.assisted ? `${coverage.assisted} with assisted steps, ` : "") +
+        `${coverage.manual} with other destinations.`),
       manual.length > 0 && table([
         ["Manual destination", ([host]) => host],
         ["Picks", ([, jobs]) => jobs, "number"],
-      ], manual)),
+      ], manual),
+      coverage.manual > 0 && h("a", { href: "#/applications?stage=manual" }, "View manual applications")),
     card("Model usage",
       h("p", { class: "total" }, count("calls"), h("span", {}, " requests")),
       tasks.length > 0 && table([
@@ -81,6 +126,7 @@ function tabs(current) {
 // What works: how your applications went, by status, by week and by what gets answers, and why you skip jobs.
 async function showWorks(root) {
   const data = await get("/api/stats");
+  const gaps = h("div", { "aria-live": "polite" }, h("p", {}, "Checking your shortlist..."));
   fill(
     root,
     head("Insights", data.applied === 1 ? "1 application" : `${data.applied} applications`),
@@ -88,13 +134,135 @@ async function showWorks(root) {
     h(
       "div",
       { class: "columns" },
+      dailyGoals(data.goals),
       applications(data),
-      card("Jobs by status", table(STATUSES, data.statuses)),
-      data.answers.length > 0 && answers(data),
       weeks(data),
+      card("Jobs by status", table(STATUSES, data.statuses)),
+      card("Skill gaps", gaps),
+      data.comparison.channels.length > 0 && channelOutcomes(data.comparison),
+      data.resumes.length > 0 && resumeOutcomes(data.resumes, data.comparison),
+      data.answers.length > 0 && answers(data),
       data.skips.length > 0 && skips(data),
     ),
   );
+  showGaps(gaps);
+}
+
+// A long shortlist or an unreadable resume should not delay the weekly results.
+async function showGaps(panel) {
+  const data = await get("/api/skill-gaps", { quiet: true }).catch(() => ({ problem: "Could not check the shortlist." }));
+  if (data.problem) {
+    fill(panel, h("p", { class: "none" }, data.problem, " ", h("a", { href: "#/insights?part=resume" }, "Review resume")));
+    return;
+  }
+  if (!data.jobs) {
+    fill(panel, h("p", { class: "none" }, "Save a ", h("a", { href: "#/jobs" }, "job"),
+      " or make today's picks to compare skills."));
+    return;
+  }
+  const examples = (row) => h("details", { class: "gap-examples" }, h("summary", {}, row.skill),
+    h("ul", {}, row.examples.map((job) => h("li", {},
+      h("a", { href: `#/jobs/${job.id}` }, `${job.title} at ${job.company}`)))));
+  const jobs = data.jobs === 1 ? "1 open job" : `${data.jobs} open jobs`;
+  fill(panel,
+    h("p", { class: "about" }, `Checked ${jobs} from saved jobs and today's picks against your main resume and `,
+      h("a", { href: "#/settings" }, "Extra skills"), ". Optional mentions are excluded."),
+    data.skills.length ? [
+      table([
+        ["Skill", examples],
+        ["Jobs", (row) => row.jobs, "number"],
+        ["Required", (row) => row.required, "number"],
+      ], data.skills),
+      h("p", { class: "more" }, "Expand a skill to check the wording in example jobs. Required counts come from headings."),
+    ] : h("p", { class: "more" }, "No missing skills detected in the available text."));
+}
+
+function dailyGoals(goals) {
+  const fields = [["reviews", "Picks reviewed"], ["applications", "Applications recorded"]];
+  const panel = h("div", {});
+  const meter = ([key, label]) => {
+    const value = goals[key];
+    const target = goals.targets[key];
+    return h("div", { class: "goal" },
+      h("span", {}, label), h("strong", {}, value, target > 0 && ` / ${target}`),
+      target > 0 && h("progress", { value: Math.min(value, target), max: target, "aria-label": label }));
+  };
+  function draw() {
+    const active = Object.values(goals.targets).some(Boolean);
+    fill(panel, fields.map(meter), h("div", { class: "actions" },
+      button(active ? "Edit goals" : "Set goals", edit), h("a", { href: "#/today" }, "Go to Today")));
+  }
+  function edit() {
+    const boxes = fields.map(([key, label]) => h("label", {}, label,
+      h("input", { type: "number", name: key, min: 0, max: goals.maximum, step: 1, value: goals.targets[key] || "" })));
+    const save = h("button", { type: "submit", class: "primary" }, "Save goals");
+    const form = h("form", { class: "daily-goals" }, boxes,
+      h("p", { class: "about" }, "Leave a target blank to turn it off. Goals only track progress."),
+      h("div", { class: "actions" }, save, button("Cancel", draw)));
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (save.disabled) return;
+      const targets = Object.fromEntries([...new FormData(form)].map(([key, value]) => [key, Number(value)]));
+      const controls = [...form.elements];
+      controls.forEach((element) => { element.disabled = true; });
+      try {
+        const result = await post("/api/goals", targets);
+        goals.targets = result.targets;
+        draw();
+        toast("Daily goals saved");
+      } finally {
+        controls.forEach((element) => { element.disabled = false; });
+      }
+    });
+    fill(panel, form);
+    form.querySelector("input").focus();
+  }
+  draw();
+  return card("Daily goals", h("p", { class: "about" }, "Today's open picks and submissions across all jobs."), panel);
+}
+
+function comparison(first, rows, { days, minimum }) {
+  const duration = days === 1 ? "1 day" : `${days} days`;
+  const result = (key) => (row) => {
+    const percentage = row.window.rates[key];
+    return [row.window[key], percentage && h("span", { class: "few" }, ` (${percentage})`)];
+  };
+  return [
+    h("p", { class: "about" }, `Results from the first ${duration} for jobs submitted at least ${duration} ago. ` +
+      `Rates appear after ${minimum} jobs. Either counts each job once.`),
+    table([
+      first,
+      ["Compared / total", (row) => `${row.window.mature} / ${row.jobs}`, "number"],
+      ["Interviews", result("interviews"), "number"],
+      ["Offers", result("offers"), "number"],
+      ["Either", result("positive"), "number"],
+    ], rows),
+  ];
+}
+
+function channelOutcomes(data) {
+  const note = data.enabled
+    ? `Ranking needs ${data.channel_minimum} qualifying jobs each on career pages and job boards. ` +
+      "A channel earns a boost if its interview or offer rate is positive and at least twice the other rate."
+    : "Learning is off. These results have no effect on picks.";
+  return h("div", { class: "wide insight-table" }, card("Interviews and offers",
+    comparison(["Applied", (row) => row.label], data.channels, data),
+    h("p", { class: "more" }, note)));
+}
+
+function resumeOutcomes(rows, data) {
+  const file = ["Resume", (row) => [row.name, " ", h("code", {}, row.version)]];
+  return h("div", { class: "wide insight-table" }, card("Resume versions",
+    h("p", {}, "Only files you confirmed sending count. Identical files share a row, even after a rename."),
+    comparison(file, rows, data),
+    h("details", { class: "resume-history" }, h("summary", {}, "All confirmed submissions"),
+      table([
+        file,
+        ["Applications", (row) => row.jobs, "number"],
+        ["Waiting", (row) => row.waiting, "number"],
+        ["Interviews", (row) => row.interviews, "number"],
+        ["Offers", (row) => row.offers, "number"],
+      ], rows))));
 }
 
 // How many of your applications got an interview or offer, the picks shown, where you applied most and how long
@@ -114,7 +282,8 @@ function applications(data) {
 
 // Which ways of applying get answers: where and how you applied, how soon and at what score, each part under a line.
 function answers(data) {
-  const about = "An answer is an interview, offer or rejection. Fewer than 5 applications are too few to tell.";
+  const about = "All current attempts, including recent submissions. An answer is an interview, offer or rejection. " +
+    "Fewer than 5 applications are too few to tell.";
   const found = card("What gets answers", h("p", { class: "about" }, about), parts(data.answers));
   return h("div", { class: "wide" }, found);
 }
@@ -136,15 +305,22 @@ function rate(group) {
   return [bar(group.share), ` ${group.rate}`];
 }
 
-// How many jobs you applied to each week of the last eight, with a bar against the busiest week.
+// Submission and outcome dates can fall in different weeks.
 function weeks(data) {
   const most = Math.max(1, ...data.weeks.map((week) => week.applied));
+  const current = data.weeks.at(-1);
   const columns = [
-    ["Week of", (week) => week.week, "short"],
+    ["Week of", (week) => week === current ? h("strong", {}, week.week, " (so far)") : week.week, "short"],
     ["Applied", (week) => week.applied, "number"],
     ["", (week) => bar(week.applied / most)],
+    ["Interviews", (week) => week.interview, "number"],
+    ["Offers", (week) => week.offer, "number"],
+    ["Rejections", (week) => week.rejected, "number"],
   ];
-  return card("Applications per week", table(columns, data.weeks));
+  return h("div", { class: "wide insight-table weekly" }, card("Applications per week",
+    h("p", { class: "about" }, "Weeks start on Monday. Each outcome appears in the week you first recorded it, " +
+      "even if you applied earlier."),
+    table(columns, data.weeks)));
 }
 
 // A bar that is full at 1.

@@ -92,6 +92,39 @@ def test_posted_pages_count_only_matching_rows_and_order_by_posting_time(client,
     assert last["jobs"] == []
 
 
+@pytest.mark.parametrize("age", ["", "posted7"])
+def test_cursor_skips_no_matches_after_marking_the_entire_first_page(client, tmp_path, age):
+    with Store(tmp_path / "hirejutsu.db") as store:
+        store.upsert_jobs([job(str(i), NOW - timedelta(minutes=i)) for i in range(52)], NOW)
+        url = ALL + "&status=new&age=" + age
+        first = client.get(url)
+        for row in first["jobs"]:
+            store.set_status(row["id"], "saved")
+        second = client.get(url + "&page=2&after=" + first["next_after"])
+    assert [row["id"] for row in second["jobs"]] == ([51, 52] if age else [2, 1])
+    assert second["total"] == 2
+    assert not {"next_after", "previous_before"}.intersection(second)
+
+
+def test_previous_returns_the_nearest_newer_rows_even_after_insertions(client, tmp_path):
+    with Store(tmp_path / "hirejutsu.db") as store:
+        store.upsert_jobs([job(str(i)) for i in range(102)], NOW)
+        first = client.get(ALL)
+        second = client.get(ALL + "&after=" + first["next_after"])
+        third = client.get(ALL + "&after=" + second["next_after"])
+        store.upsert_jobs([job("new")], NOW)
+        previous = client.get(ALL + "&before=" + third["previous_before"])
+        assert previous["jobs"] == second["jobs"]
+        assert previous["next_after"] == second["next_after"]
+        assert client.get(ALL + "&before=" + previous["previous_before"])["jobs"] == first["jobs"]
+
+
+@pytest.mark.parametrize("query", ["after=bad", "before=bad", "before=0", "after=0&before=0",
+                                  "after=20260101121212000000.0"])
+def test_invalid_cursors_are_rejected(client, query):
+    assert client.send("GET", ALL + "&" + query).status == 400
+
+
 @pytest.mark.parametrize("query", ["age=posted", "age=seen7", "remote=yes", "remote=0", "open=true", "open=2"])
 def test_all_jobs_refuses_unsupported_filter_values(client, query):
     response = client.send("GET", ALL + "&" + query)

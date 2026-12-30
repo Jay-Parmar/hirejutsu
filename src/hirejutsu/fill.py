@@ -14,14 +14,17 @@ from .answers import fill_questions
 from .applicant import Applicant
 from .companies import GREENHOUSE_HOSTS, companies_for, segment_after
 from .config import Config
-from .destinations import ASHBY_HOST, LEVER_HOSTS
+from .destinations import ASHBY_HOST, LEVER_HOSTS, board_host
 from .errors import HirejutsuError
 from .forms import PAUSE, UPLOADS, Field, Report, Want, fill_values, find, settle
 from .models import Job
 from .tailor import FOLDER, binding_path, document_revision, file_digest
 from .workday import job_page
 
-NAMES = {"greenhouse": "Greenhouse", "lever": "Lever", "ashby": "Ashby", "workday": "Workday"}
+NAMES = {
+    "greenhouse": "Greenhouse", "lever": "Lever", "ashby": "Ashby", "workday": "Workday",
+    "smartrecruiters": "SmartRecruiters", "workable": "Workable", "recruitee": "Recruitee",
+}
 WORKDAY_HOSTS = (".myworkdayjobs.com", ".myworkdaysite.com")
 # Lever and Ashby show the form on a page of its own, after the job's link.
 FORM_PAGES = {"lever": "/apply", "ashby": "/application"}
@@ -54,7 +57,7 @@ def posting(link: str) -> tuple[str, str] | None:
     elif host in GREENHOUSE_HOSTS:
         # Job pages are /{board}/jobs/{id}, and embedded forms /embed/job_app?token={id}.
         found = "greenhouse", query.get("token", [""])[0] if path[:1] == ["embed"] else segment_after(path, "jobs")
-    elif "gh_jid" in query:
+    elif "gh_jid" in query and not board_host(host):
         # A company's own careers page with a Greenhouse form in it.
         found = "greenhouse", query["gh_jid"][0]
     elif host in LEVER_HOSTS:
@@ -78,7 +81,7 @@ def assisted(link: str, found: tuple[str, str]) -> bool:
     query = parse_qs(url.query)
     if url.hostname in GREENHOUSE_HOSTS:
         return url.path.rstrip("/") == "/embed/job_app" and query.get("token") == [found[1]]
-    if url.hostname in (*LEVER_HOSTS, ASHBY_HOST) or url.hostname.endswith(WORKDAY_HOSTS):
+    if url.hostname in (*LEVER_HOSTS, ASHBY_HOST) or url.hostname.endswith(WORKDAY_HOSTS) or board_host(url.hostname):
         return False
     return query.get("gh_jid") == [found[1]]
 
@@ -104,7 +107,7 @@ def saved_link(config: Config, job: Job) -> str:
     url = urlparse(job.url)
     if url.hostname in GREENHOUSE_HOSTS or url.scheme != "https" or url.hostname != url.netloc.lower():
         return job.url
-    if url.hostname in (*LEVER_HOSTS, ASHBY_HOST) or url.hostname.endswith(WORKDAY_HOSTS):
+    if url.hostname in (*LEVER_HOSTS, ASHBY_HOST) or url.hostname.endswith(WORKDAY_HOSTS) or board_host(url.hostname):
         return job.url
     named = parse_qs(url.query, keep_blank_values=True).get("gh_jid")
     last = url.path.rstrip("/").rsplit("/", 1)[-1]

@@ -1,7 +1,7 @@
 """Record a submission from a job link without fetching the page or claiming to have sent files."""
 
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from threading import Barrier
 
 import pytest
@@ -10,6 +10,7 @@ from hirejutsu import store as storage
 from hirejutsu.app import App
 from hirejutsu.cli import main
 from hirejutsu.commands import track
+from hirejutsu.followups import open_followups
 from hirejutsu.models import Job
 from hirejutsu.store import Store
 
@@ -46,6 +47,32 @@ def test_record_once_without_opening_the_link(tmp_path, store, monkeypatch, caps
     [receipt] = store.receipts(job.id)
     assert receipt["url"] == URL and receipt["channel"] == "manual"
     assert not receipt["confirmed"] and not receipt["attachments"]
+
+
+def test_backfill_starts_a_followup_even_when_the_job_was_saved_later(tmp_path, store):
+    store.upsert_jobs([Job("lever", "a", "Engineer", "Acme", LEVER)], datetime.now(timezone.utc))
+    store.set_status(1, "saved")
+    day = date.today() - timedelta(days=10)
+    args = ["--home", str(tmp_path), "record-applied", "--company", "Acme", "--title", "Engineer",
+            "--url", LEVER, "--date", day.isoformat(), "--channel", "referral"]
+    assert main(args) == 0
+    assert record(tmp_path, LEVER) == 0
+    [receipt] = store.receipts(1)
+    assert receipt["at"].astimezone().date() == day
+    assert receipt["channel"] == "referral" and not receipt["confirmed"]
+    assert store.get_job(1).first_seen > receipt["at"] == store.get_job(1).status_at
+    assert store.applications() == [("Acme", receipt["at"], False)]
+    [followup] = open_followups(store.histories()[1], 5)
+    assert followup.at == receipt["at"]
+    store.set_status(1, "interview")
+    assert store.applications() == [("Acme", receipt["at"], True)]
+
+
+@pytest.mark.parametrize("day", ["2026-02-30", "20250101", "2025-W02-1", "9999-12-31", "0000-01-01"])
+def test_invalid_submission_date_leaves_history_empty(tmp_path, store, day):
+    assert main(["--home", str(tmp_path), "record-applied", "--company", "Acme", "--title", "Engineer",
+                 "--url", URL, "--date", day]) == 2
+    assert not store.find_jobs()
 
 
 def test_preserve_distinct_postings_with_the_same_title_and_company(tmp_path, store):
@@ -139,6 +166,22 @@ def test_shared_link_with_different_title_is_not_reported_as_a_duplicate(store, 
     assert record(tmp_path, title="Designer") == 2
     assert "title or company differs" in capsys.readouterr().out
     assert store.history(1) == history and len(store.receipts(1)) == 1
+
+
+@pytest.mark.parametrize(("title", "company"), [("Designer", "Acme"), ("Engineer", "Other"),
+                                              ("Engineer", "Acme UK")])
+def test_a_verified_alias_cannot_silently_change_the_employer_or_role(store, tmp_path, title, company, capsys):
+    store.upsert_jobs([Job("lever", "a", "Engineer", "Acme", LEVER)], NOW)
+    assert record(tmp_path, LEVER + "/apply", title=title, company=company) == 2
+    assert "title or company differs" in capsys.readouterr().out
+    assert store.get_job(1).status == "new"
+    assert store.history(1) == store.receipts(1) == []
+
+
+def test_different_non_latin_companies_are_not_considered_equal(store, tmp_path):
+    store.upsert_jobs([Job("lever", "a", "Engineer", "\u4eac", LEVER)], NOW)
+    assert record(tmp_path, LEVER + "/apply", company="\u5ddd") == 2
+    assert store.history(1) == []
 
 
 def test_an_existing_plan_is_never_confirmed_by_link(store, tmp_path):
