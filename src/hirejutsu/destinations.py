@@ -17,6 +17,11 @@ ASHBY = re.compile(
 )
 LINKEDIN_HOST = re.compile(r"(?:(?:www|[a-z]{2})\.)?linkedin\.com")
 LINKEDIN_JOB = re.compile(r"/jobs/view/(?:[^/]+-)?([0-9]+)/?")
+SMARTRECRUITERS = re.compile(r"/([A-Za-z0-9][A-Za-z0-9_-]*)/([0-9]+)(?:-[A-Za-z0-9][A-Za-z0-9_-]*)?/?")
+WORKABLE = re.compile(r"/([A-Za-z0-9][A-Za-z0-9_-]*)/j/([A-Za-z0-9]+)(?:/apply)?/?")
+RECRUITEE_HOST = re.compile(r"([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\.recruitee\.com")
+RECRUITEE = re.compile(r"/o/([A-Za-z0-9][A-Za-z0-9_-]*)(?:/c/new)?/?")
+TRACKING = re.compile(r"utm_(?:source|medium|campaign|content|term)=(?:[A-Za-z0-9_.+~-]|%20)+")
 
 
 def _public_link(link: str) -> SplitResult | None:
@@ -52,12 +57,43 @@ def _target(url: SplitResult) -> tuple[str, str] | None:
     return None
 
 
+def manual_destination(link: str) -> tuple[str, str] | None:
+    """Recognize a hosted posting that the user completes on the employer's site."""
+    url = _public_link(link)
+    return _manual(url) if url else None
+
+
+def _manual(url: SplitResult) -> tuple[str, str] | None:
+    if url.scheme != "https" or url.fragment:
+        return None
+    host = url.hostname
+    if host == "jobs.smartrecruiters.com" and (job := SMARTRECRUITERS.fullmatch(url.path)):
+        portal, path = "smartrecruiters", f"/{job[1]}/{job[2]}"
+    elif host == "apply.workable.com" and (job := WORKABLE.fullmatch(url.path)):
+        if job[1].lower() in {"j", "api"}:
+            return None
+        portal, path = "workable", f"/{job[1]}/j/{job[2]}/"
+    elif (tenant := RECRUITEE_HOST.fullmatch(host)) and (job := RECRUITEE.fullmatch(url.path)):
+        if tenant[1] in {"www", "app", "api", "apply", "jobs"}:
+            return None
+        portal, path = "recruitee", f"/o/{job[1]}"
+    else:
+        return None
+    if url.query:
+        for part in url.query.split("&"):
+            if portal == "smartrecruiters" and part == "oga=true":
+                continue
+            if not TRACKING.fullmatch(part):
+                return None
+    return portal, f"https://{host}{path}"
+
+
 def posting_for(link: str) -> tuple[str, str] | None:
     """Match a posting for history and ranking without making it a supported fill target."""
     url = _public_link(link)
     if not url:
         return None
-    if target := _target(url):
+    if target := _target(url) or _manual(url):
         return target
     host = url.hostname
     if host.endswith((".myworkdayjobs.com", ".myworkdaysite.com")):

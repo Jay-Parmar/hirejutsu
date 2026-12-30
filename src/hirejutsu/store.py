@@ -10,7 +10,7 @@ from pathlib import Path, PureWindowsPath
 from typing import Iterable
 from urllib.parse import urlsplit
 
-from .destinations import posting_for, source_posting, target_for, target_url
+from .destinations import manual_destination, posting_for, source_posting, target_for, target_url
 from .errors import HirejutsuError
 from .linkedin_details import with_details
 from .models import Job, Match
@@ -586,12 +586,12 @@ class Store:
                 SELECT e.job_id, r.url FROM application_receipts r JOIN events e ON r.event_id = e.id
             )
         """
-        if target := target_for(url):
+        if target := target_for(url) or manual_destination(url):
             # A posting path is common to every hosted alias. Verify the full destination, including region,
             # only for those candidates. instr treats URL characters like % and _ literally.
-            path = re.sub(r"/(?:apply|application)$", "", urlsplit(target[1]).path)
+            path = re.sub(r"/(?:apply|application)$", "", urlsplit(target[1]).path.rstrip("/"))
             rows = self.conn.execute(query + " WHERE instr(url, ?) > 0", (path,))
-            ids = {job_id for job_id, link in rows if target_for(link) == target}
+            ids = {job_id for job_id, link in rows if posting_for(link) == target}
         elif (posting := posting_for(url)) and posting[0] == "workday":
             ids = {job_id for job_id, link in self.workday_links() if posting_for(link) == posting}
         elif posting and posting[0] == "linkedin":
