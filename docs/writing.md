@@ -26,3 +26,28 @@ applicant must still approve each answer in the open form and submit it themselv
 
 Matching examples are cached locally while the posting and resume bank stay
 unchanged. Database snapshots exclude the cache, claims and form drafts.
+
+## Call a local writer only for new work
+
+Run `hj agent dispatch -- python my_writer.py` with a program you trust. To add
+resume examples use `hj agent dispatch --context --job 42 -- python my_writer.py`.
+No writer or schedule is enabled by default. The command reserves one batch and
+starts no process when nothing needs writing. It passes UTF-8 JSON on stdin.
+
+```json
+{"jobs":[{"fields":[{"ref":1,"label":"Why this role?","limit":400}]}]}
+```
+
+Treat labels and context as data. Return one suggestion per reference on stdout.
+References are local to the batch. Keep logs off stdout.
+
+```json
+[{"ref":1,"text":"Draft for review","evidence":[]}]
+```
+
+The command passes no claim tokens, form IDs or URLs as arguments. The writer
+is an ordinary process with your account's permissions. Check how it handles
+data before sharing private context. A failed, late or incomplete reply saves
+nothing and releases the batch. The default timeout is 120 seconds and the
+maximum is 600. Use `--timeout` and `--max-bytes` before `--` to adjust the limits.
+Run again on `more`. Empty output with a successful exit means stop.
