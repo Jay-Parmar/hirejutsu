@@ -54,6 +54,37 @@ def test_new_filter_and_paging_on_a_small_screen(page, home):
     expect(page.locator("tbody")).to_contain_text("Globex")
 
 
+def test_cursor_survives_marking_the_entire_page_and_browser_history(page, home):
+    now = datetime.now(timezone.utc)
+    with Store(home / "hirejutsu.db") as store:
+        store.upsert_jobs([Job("demo", str(i), f"Ops {i}", "Lab", f"https://example.org/{i}")
+                           for i in range(52)], now)
+    page.evaluate("location.hash = '#/jobs?scope=all&status=new&q=Ops'")
+    results = page.locator(".job-results li")
+    expect(results).to_have_count(50)
+    page.get_by_role("button", name="Next").first.click()
+    expect(results).to_have_count(2)
+    assert "after=" in page.url
+    page.get_by_role("button", name="Previous").click()
+    expect(results).to_have_count(50)
+    assert "before=" in page.url
+    with Store(home / "hirejutsu.db") as store:
+        for number in range(6, 56):
+            store.set_status(number, "saved")
+    page.get_by_role("button", name="Next").first.click()
+    expect(results).to_have_count(2)
+    expect(results.first).to_contain_text("Ops 1")
+    expect(page.locator(".job-pager")).to_have_count(0)
+    results.first.get_by_role("link").click()
+    expect(page.locator("h1")).to_have_text("Ops 1")
+    page.go_back()
+    expect(results).to_have_count(2)
+    assert "after=" in page.url
+    page.get_by_label("Status").select_option("saved")
+    expect(results).to_have_count(50)
+    assert "after=" not in page.url and "before=" not in page.url
+
+
 def test_outgoing_search_event_cannot_cancel_a_switch_to_all_jobs(page):
     page.get_by_role("link", name="Jobs", exact=True).click()
     all_jobs = page.get_by_role("button", name="All jobs", exact=True)

@@ -1,7 +1,6 @@
 """Small job lookups for the agent CLI."""
 
-from argparse import ArgumentTypeError
-from datetime import date, datetime, timezone
+from datetime import date
 from urllib.parse import urlsplit
 
 from . import agent_coverage, tailor
@@ -12,6 +11,7 @@ from .bank import Bank, load_bank
 from .destinations import manual_destination
 from .errors import HirejutsuError
 from .fit import OPTIONAL, fits, resume_texts
+from .job_search import cursor_for, search_cursor
 from .models import Job
 from .report import salary
 from .resume import load_profile
@@ -19,21 +19,6 @@ from .store import AGE_WINDOWS, STATUSES
 
 PAGE_SIZE = 5
 CHUNK = 800
-CURSOR_TIME = "%Y%m%d%H%M%S%f"
-
-
-def search_cursor(value: str) -> tuple[datetime | None, int]:
-    """Use the last row's UTC timestamp and ID even if it leaves the results."""
-    if value == "0":
-        return None, 0
-    stamp, _, number = value.partition(".")
-    if len(stamp) != 20 or not stamp.isdigit():
-        raise ArgumentTypeError("expected a search cursor")
-    try:
-        when = datetime.strptime(stamp, CURSOR_TIME).replace(tzinfo=timezone.utc)
-    except ValueError:
-        raise ArgumentTypeError("expected a search cursor") from None
-    return when, job_id(number)
 
 
 def register(sub) -> None:
@@ -95,9 +80,7 @@ def search(app: App, args) -> dict:
     more = len(jobs) > PAGE_SIZE
     data = page(app, args, jobs[:PAGE_SIZE], more and args.after is None)
     if more and args.after is not None:
-        last = jobs[PAGE_SIZE - 1]
-        when = last.posted_at if args.age.startswith("posted") else last.first_seen
-        data["next_after"] = f"{when.strftime(CURSOR_TIME)}.{last.id}"
+        data["next_after"] = cursor_for(jobs[PAGE_SIZE - 1], args.age)
     return data
 
 

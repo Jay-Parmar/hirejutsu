@@ -550,13 +550,11 @@ class Store:
         rows = self.conn.execute(query + " ORDER BY id", params).fetchall()
         return [self._row_to_job(row) for row in rows]
 
-    def search_jobs(
-        self, query: str, status: str, *, limit: int, offset: int,
+    def _job_filter(
+        self, query: str, status: str, *,
         age: str = "", now: datetime | None = None,
         remote_only: bool = False, open_only: bool = False,
-        after: tuple[datetime | None, int] | None = None, count: bool = True,
-    ) -> tuple[list[Job], int | None]:
-        """A page of jobs and, when requested, the total matching the filters."""
+    ) -> tuple[str, list, str]:
         where = " FROM jobs WHERE 1 = 1"
         params = []
         timestamp = "posted_at" if age.startswith("posted") else "first_seen"
@@ -565,9 +563,6 @@ class Store:
             # Timestamps and bounds are stored in UTC. BETWEEN also excludes missing dates.
             where += f" AND {timestamp} BETWEEN ? AND ?"
             params.extend((_to_text(now - AGE_WINDOWS[age]), _to_text(now)))
-        if after and after[0] is not None:
-            where += f" AND ({timestamp}, id) < (?, ?)"
-            params.extend((_to_text(after[0]), after[1]))
         if remote_only:
             where += " AND remote = 1"
         if open_only:
@@ -591,12 +586,45 @@ class Store:
             self.conn.create_function("matches_job", 4, matches, deterministic=True)
             where += " AND matches_job(title, company, location, remote)"
 
-        total = self.conn.execute("SELECT COUNT(*)" + where, params).fetchone()[0] if count else None
-        if total is not None and offset >= total:
-            return [], total
+        return where, params, timestamp
+
+    def search_jobs(self, query: str, status: str, **options) -> tuple[list[Job], int | None]:
+        """Find jobs, optionally skipping the count for agent lookups."""
+        jobs, total, _ = self.search_window(query, status, **options)
+        return jobs, total
+
+    def search_window(
+        self, query: str, status: str, *, limit: int, offset: int,
+        after: tuple[datetime | None, int] | None = None,
+        before: tuple[datetime, int] | None = None, count: bool = True, **filters,
+    ) -> tuple[list[Job], int | None, int]:
+        """Return a window, its total and the number of matches ahead of it."""
+        where, params, timestamp = self._job_filter(query, status, **filters)
+        cursor = before or after
+        boundary, values = "", []
+        start, total = offset, None
+        if cursor and cursor[0] is not None:
+            op = ">" if before else "<"
+            boundary = f"({timestamp}, id) {op} (?, ?)"
+            values = [_to_text(cursor[0]), cursor[1]]
+            offset = 0
+        if count and boundary:
+            total, available = self.conn.execute(
+                f"SELECT COUNT(*), COUNT(CASE WHEN {boundary} THEN 1 END)" + where, [*values, *params]
+            ).fetchone()
+            start = max(0, available - limit) if before else total - available
+        elif count:
+            total = self.conn.execute("SELECT COUNT(*)" + where, params).fetchone()[0]
+            if offset >= total:
+                return [], total, offset
+        if boundary:
+            where += " AND " + boundary
+            params.extend(values)
+        direction = "ASC" if before else "DESC"
         rows = self.conn.execute(
             "SELECT id, source, external_id, title, company, url, location, remote, status, status_at, "
-            "note, first_seen, posted_at, closed_at" + where + f" ORDER BY {timestamp} DESC, id DESC LIMIT ? OFFSET ?",
+            "note, first_seen, posted_at, closed_at" + where
+            + f" ORDER BY {timestamp} {direction}, id {direction} LIMIT ? OFFSET ?",
             [*params, limit, offset],
         )
         jobs = []
@@ -606,7 +634,9 @@ class Store:
                 values[name] = _to_datetime(row[name])
             values["remote"] = None if row["remote"] is None else bool(row["remote"])
             jobs.append(Job(**values))
-        return jobs, total
+        if before:
+            jobs.reverse()
+        return jobs, total, start
 
     def workday_links(self) -> Iterable[tuple[int, str]]:
         """Look up possible Workday aliases without loading every saved description into memory."""

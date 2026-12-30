@@ -13,6 +13,7 @@ from ...destinations import manual_destination
 from ...errors import HirejutsuError
 from ...fill import NAMES, assisted, posting, saved_link
 from ...fit import OTHER, fits, resume_texts
+from ...job_search import cursor_for, search_cursor
 from ...models import Job
 from ...ranking import breakdown
 from ...report import salary, source_label, web_link
@@ -69,19 +70,37 @@ def search(request: Request, status: str, query: str) -> dict:
         if request.query.get(flag, "") not in ("", "1"):
             raise ApiError(f"Use {flag}=1 or leave it empty")
     page = int(value)
-    jobs, total = request.app.store.search_jobs(
+    if "before" in request.query and "after" in request.query:
+        raise ApiError("Choose one search direction")
+    try:
+        before = search_cursor(request.query["before"]) if "before" in request.query else None
+        after = search_cursor(request.query["after"]) if "after" in request.query else None
+    except ValueError:
+        raise ApiError("Invalid search cursor") from None
+    if before and before[0] is None:
+        raise ApiError("Invalid previous page")
+    jobs, total, start = request.app.store.search_window(
         query, status, limit=PAGE_SIZE, offset=(page - 1) * PAGE_SIZE,
+        before=before, after=after,
         age=age, now=datetime.now(timezone.utc),
         remote_only=request.query.get("remote") == "1", open_only=request.query.get("open") == "1",
     )
-    return {
+    data = {
         "jobs": [{**row(job), "closed": job.closed_at is not None, "posted": local(job.posted_at, "%Y-%m-%d %H:%M")}
                  for job in jobs],
         "statuses": list(STATUSES),
         "page": page,
         "page_size": PAGE_SIZE,
+        "start": start,
         "total": total,
     }
+    if jobs:
+        data["page"] = 1 + start // PAGE_SIZE
+        if start:
+            data["previous_before"] = cursor_for(jobs[0], age)
+        if start + len(jobs) < total:
+            data["next_after"] = cursor_for(jobs[-1], age)
+    return data
 
 
 def found(job: Job, words: list[str]) -> bool:
