@@ -22,7 +22,7 @@ TOP = 5
 @route("GET", "/api/automation")
 def automation(request: Request) -> dict:
     store = request.app.store
-    return {**usage.summary(store), "portals": usage.forms(store), "coverage": agent_coverage.recent(request.app, 30)}
+    return {**usage.summary(store), **usage.forms(store), "coverage": agent_coverage.recent(request.app, 30)}
 
 
 @route("GET", "/api/stats")

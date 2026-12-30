@@ -56,6 +56,20 @@ def test_automation_summary_has_no_answers_or_prompts(store, client):
         {"portal": "lever", "runs": 3, "ready": 1, "seconds": 5.0, "issue": "required_fields"}
     ]
     assert "private" not in str(data)
+    assert data["interventions"] == [{"portal": "lever", "reason": "required_fields", "attempts": 2}]
+    assert data["weeks"] == [{"ready": 1, "runs": 3}, {"ready": 0, "runs": 0}]
+
+
+def test_automation_compares_adjacent_weeks_without_double_counting(store, client):
+    with store.conn:
+        for days in (-1, 0, 6, 7, 13, 14, 29, 30):
+            day = (date.today() - timedelta(days=days)).isoformat()
+            store.conn.execute("INSERT INTO form_usage VALUES (?, 'lever', 'ready_for_review', '', 1, 1)", (day,))
+    usage.handoff(store, "ashby", {"status": "needs_user", "reason": "form_changed"}, 5)
+    data = client.get("/api/automation")
+    assert data["weeks"] == [{"ready": 2, "runs": 3}, {"ready": 2, "runs": 2}]
+    assert sum(row["runs"] for row in data["portals"]) == 7
+    assert data["interventions"] == [{"portal": "ashby", "reason": "form_changed", "attempts": 1}]
 
 
 def test_stats_before_any_application(client):
