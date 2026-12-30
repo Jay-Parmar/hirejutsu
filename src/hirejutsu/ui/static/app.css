@@ -3414,6 +3414,24 @@ dialog.palette {
   line-height: 1.45;
 }
 
+.answer-suggestion {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding: 10px;
+  border-radius: var(--radius);
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+}
+
+.answer-suggestion,
+.answer-reuse {
+  font-size: var(--text-sm);
+}
+
 .answer-controls {
   justify-content: end;
   margin-top: 12px;

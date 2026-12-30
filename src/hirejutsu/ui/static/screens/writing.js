@@ -41,7 +41,7 @@ export function reviewAnswers(item) {
       message.textContent = data.running
         ? "Check each answer before using it. Review the form and submit it yourself in the application browser."
         : "The application is closed. Open the form again and reload to use an answer.";
-      editors = data.fields.map((field, index) => editor(field, index, data, approve));
+      editors = data.fields.map((field, index) => editor(field, index, data, approve, forget));
       fill(body,
         data.context.skills.length > 0 && h("p", { class: "answer-skills" }, h("strong", {}, "Relevant skills"),
           data.context.skills.join(", ")),
@@ -65,6 +65,27 @@ export function reviewAnswers(item) {
       reload.disabled = close.disabled = false;
     }
   }
+  async function forget(field) {
+    if (!await ask({
+      title: "Forget this suggestion?",
+      text: "This removes the saved answer for matching questions. Earlier form answers stay in place.",
+      confirm: "Forget",
+    }) || !await discard()) return;
+    reload.disabled = close.disabled = true;
+    body.inert = true;
+    try {
+      await post(`${path}/forget`, { rev: field.rev }, { quiet: true });
+      editors = [];
+      fill(body);
+    } catch (error) {
+      message.textContent = error.message;
+      return;
+    } finally {
+      body.inert = false;
+      reload.disabled = close.disabled = false;
+    }
+    await load();
+  }
   dialog.addEventListener("cancel", (event) => {
     event.preventDefault();
     leave();
@@ -75,7 +96,7 @@ export function reviewAnswers(item) {
   load();
 }
 
-function editor(field, index, data, approve) {
+function editor(field, index, data, approve, forget) {
   const name = `answer-${index}`;
   const box = h("textarea", { id: name, rows: 5, "aria-describedby": `${name}-count`,
     placeholder: "Write an answer or reload to check for a draft." });
@@ -87,16 +108,26 @@ function editor(field, index, data, approve) {
     return h("label", {}, choice, h("span", {}, h("strong", {}, `${i + 1}. `), text));
   });
   const evidence = h("fieldset", {}, h("legend", {}, "Supporting examples"), examples);
+  const remember = h("input", { type: "checkbox" });
+  const reuse = h("label", { class: "answer-reuse" }, remember, h("span", {}, field.remembered
+    ? "Save my edits for matching questions on this device"
+    : "Save this answer for matching questions on this device"));
+  const suggestion = h("div", { class: "answer-suggestion" },
+    h("span", {}, "Saved suggestion. Review it for this application."),
+    button("Forget suggestion", () => forget(field)));
   const values = () => ({
     rev: field.rev, text: box.value.trim(),
     evidence: examples.flatMap((label, i) => label.firstChild.checked ? [i + 1] : []),
+    ...(remember.checked ? { remember: true } : {}),
   });
   const initial = JSON.stringify(values());
   const status = h("p", { role: "status", class: "answer-status" });
   const content = h("div", { class: "answer-content" },
-    h("div", {}, box, counter), examples.length > 0 && evidence);
+    h("div", {}, field.remembered && suggestion, box, counter, field.can_remember && data.running && reuse),
+    examples.length > 0 && evidence);
   let approved = Boolean(field.approved);
-  const use = button("Use once", async () => {
+  const action = h("span");
+  const use = button(action, async () => {
     if (use.disabled) return;
     use.disabled = true;
     status.textContent = "Approving...";
@@ -123,15 +154,20 @@ function editor(field, index, data, approve) {
     box.setAttribute("aria-invalid", String(long));
     counter.textContent = `${box.value.length} / ${field.limit} characters`;
     use.hidden = content.hidden || approved;
+    action.textContent = remember.checked ? "Use and save" : "Use once";
+    suggestion.hidden = reuse.hidden = approved;
     use.disabled = !data.running || long || !box.value.trim() || approved;
     skip.hidden = approved;
     box.readOnly = evidence.disabled = approved;
     node.classList.toggle("approved", approved);
-    if (approved) status.textContent = "Approved for this form. Check the answer in the browser.";
+    if (approved) status.textContent = remember.checked
+      ? "Approved for this form and saved for review on matching questions."
+      : "Approved for this form. Check the answer in the browser.";
     else if (content.hidden) status.textContent = "Left for manual review. No answer sent.";
     else status.textContent = long ? "Shorten this answer before using it." : "";
   }
   box.addEventListener("input", refresh);
+  remember.addEventListener("change", refresh);
   refresh();
   return { node, changed: () => !approved && JSON.stringify(values()) !== initial };
 }

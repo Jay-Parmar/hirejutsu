@@ -51,3 +51,20 @@ data before sharing private context. A failed, late or incomplete reply saves
 nothing and releases the batch. The default timeout is 120 seconds and the
 maximum is 600. Use `--timeout` and `--max-bytes` before `--` to adjust the limits.
 Run again on `more`. Empty output with a successful exit means stop.
+
+## Reuse an experience answer
+
+In **Applications > Review answers**, select **Save this answer for matching
+questions on this device** to save an approved example. Only general experience
+questions offer this option. Leave out personal details and references to the
+employer. Use **Use once** to approve without saving for future questions.
+
+The same question can show a **Saved suggestion** when the applicant profile
+and resume bank still match and the answer fits. These questions stay out of
+the writing queue. Review the suggestion, check the current supporting bullets
+and approve it separately for this form. Edits apply only to this application
+unless you choose to save them.
+
+Use **Forget suggestion** on a matching question or **Settings > Forget saved
+answers** to clear all suggestions in this data folder. Earlier application
+answers stay in place. Saved suggestions are excluded from database snapshots.
