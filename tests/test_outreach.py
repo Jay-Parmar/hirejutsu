@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from hirejutsu import outreach
+from hirejutsu import outreach, outreach_batches
 from hirejutsu.applicant import Applicant
 from hirejutsu.config import Config, template
 from hirejutsu.contacts import Contact, Person, guesses
@@ -344,6 +344,28 @@ def test_linkedin_export_runs_do_not_overwrite_previous_results(tmp_path):
     assert second[0].parent.name == "linkedin-outreach-20261106-123001-1"
     assert first[0].read_bytes() == previous
     assert first[0].parent != second[0].parent
+    assert outreach_batches.recent(cfg) == [second[0].parent.name, first[0].parent.name]
+
+
+def test_only_original_exports_are_reviewable_by_the_profile_that_created_them(tmp_path):
+    cfg = Config({"reports_dir": str(tmp_path / "shared")}, tmp_path / "profile")
+    other = Config(cfg.data, tmp_path / "another")
+    files = outreach.save_linkedin_drafts([draft(contacts=[Contact("jobs@acme.com", "job post", "stated")])],
+                                          cfg, NOW)
+    batch = files[0].parent.name
+    assert outreach_batches.recent(other) == []
+    with pytest.raises(ValueError):
+        outreach_batches.load(other, batch)
+    with pytest.raises(ValueError):
+        outreach_batches.load(cfg, "../" + batch)
+    _, records = outreach_batches.load(cfg, batch)
+    assert outreach_batches.email_matches(cfg, batch, records[0])
+    assert not outreach_batches.email_matches(cfg, batch, {**records[0], "eml": "../elsewhere.eml"})
+    files[4].write_bytes(b"changed")
+    assert not outreach_batches.email_matches(cfg, batch, records[0])
+    files[2].write_bytes(b"{}")
+    with pytest.raises(ValueError):
+        outreach_batches.load(cfg, batch)
 
 
 def test_linkedin_export_without_contacts_keeps_review_and_search_links(tmp_path):

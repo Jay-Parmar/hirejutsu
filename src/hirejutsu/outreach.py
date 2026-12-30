@@ -16,6 +16,7 @@ from pathlib import Path
 from string import Template
 from urllib.parse import quote, urlencode
 
+from . import outreach_batches
 from .applicant import EMAIL, Applicant, load_applicant
 from .companies import ATSES
 from .config import Config
@@ -300,13 +301,15 @@ def save_linkedin_drafts(drafts: list[Draft], config: Config, now: datetime,
             message = _unsent_email(email, contact, applicant, now, details, attachment if include else None)
             email_path = folder / relative
             email_path.parent.mkdir(exist_ok=True)
-            email_path.write_bytes(message.as_bytes(policy=policy.SMTP))
+            contents = message.as_bytes(policy=policy.SMTP)
+            email_path.write_bytes(contents)
             emails.append(email_path)
             record = {
                 **fields, "email": contact.address, "name": contact.name, "confidence": contact.confidence,
                 "contact_source": contact.found,
                 "contact_source_url": contact.found if contact.found.startswith(("http://", "https://")) else job.url,
                 "subject": item.subject, "body": email_text(email, contact), "eml": relative,
+                "eml_sha256": hashlib.sha256(contents).hexdigest(),
                 "company_evidence": evidence if verified else "Confirm the company domain before attaching a resume",
                 "resume_path": details["path"] if include else "", "resume_sha256": details["sha256"] if include else "",
                 "resume_attached": include,
@@ -338,7 +341,8 @@ def save_linkedin_drafts(drafts: list[Draft], config: Config, now: datetime,
                       for record in records)
     text += "\n\nOpen an email draft, review its recipient, text and attachment, then send it yourself.\n"
     markdown_path.write_text(text, encoding="utf-8")
-    json_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    data = (json.dumps(manifest, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+    json_path.write_bytes(data)
     columns = ["company", "title", "job_id", "url", "source", "posted_at", "score", "email", "name",
                "confidence", "contact_source_url", "subject", "body", "eml", "resume_path", "resume_sha256",
                "resume_attached", "company_evidence"]
@@ -346,6 +350,7 @@ def save_linkedin_drafts(drafts: list[Draft], config: Config, now: datetime,
         writer = csv.DictWriter(stream, fieldnames=columns)
         writer.writeheader()
         writer.writerows({key: _csv_value(record[key]) for key in columns} for record in records)
+    outreach_batches.register(config, folder.name, data)
     return [html_path, markdown_path, json_path, csv_path, *emails]
 
 
