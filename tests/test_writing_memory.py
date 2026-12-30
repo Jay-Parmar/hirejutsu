@@ -1,0 +1,162 @@
+"""Only explicitly saved experience answers become suggestions."""
+
+from datetime import datetime, timezone
+from types import SimpleNamespace
+
+import pytest
+
+from hirejutsu import applications, writing
+from hirejutsu.agent_common import AgentError
+from hirejutsu.app import App
+from hirejutsu.backup import database_counts, snapshot_db
+from hirejutsu.errors import HirejutsuError
+from hirejutsu.models import Job
+from hirejutsu.store import Store
+from test_applications_command import home
+from uiclient import AppClient
+
+
+PROMPT = "Tell us about a project you worked on."
+ANSWER = "I built a reporting tool for our support team."
+
+
+@pytest.fixture
+def app(home):
+    instance = App(home)
+    with instance.store as store:
+        store.upsert_jobs([Job("lever", "api", "API Engineer", "Beta", "https://jobs.lever.co/beta/api")],
+                          datetime.now(timezone.utc))
+        yield instance
+
+
+def open_form(app, job, label=PROMPT, limit=4000):
+    plan = applications.prepare(app, job)["plan"]
+    assert app.store.claim_application(job, plan)
+    question = {"id": f"project-{job}", "kind": "textarea", "label": label, "max_length": limit}
+    app.store.finish_application(job, {"status": "needs_input", "reason": "required_fields", "questions": [question]})
+    return writing.review(app, job).get("fields", [{}])[0]
+
+
+def remember(app, text=ANSWER):
+    field = open_form(app, 1)
+    writing.save(app, [{"job": 1, "rev": field["rev"], "text": text}], approve=True, remember=True)
+    app.store.release_application(1)
+
+
+def test_only_explicit_applicant_opt_in_can_save_a_suggestion(app):
+    field = open_form(app, 1)
+    assert field["can_remember"] and "remembered" not in field
+    item = {"job": 1, "rev": field["rev"], "text": ANSWER}
+    with pytest.raises(AgentError, match="invalid_draft"):
+        writing.save(app, [{**item, "remember": True}])
+    with pytest.raises(AgentError, match="invalid_draft"):
+        writing.save(app, [item], remember=True)
+    writing.save(app, [item])
+    writing.save(app, [item], approve=True)
+    app.store.release_application(1)
+    assert "text" not in open_form(app, 2)
+    assert app.store.conn.execute("SELECT COUNT(*) FROM writing_memory").fetchone()[0] == 0
+
+
+def test_remembered_answer_needs_a_new_approval_and_skips_writers(app):
+    field = open_form(app, 1)
+    with AppClient(app.home) as client:
+        path = "/api/applications/1/writing"
+        answer = {"rev": field["rev"], "text": ANSWER}
+        assert client.send("POST", path, {**answer, "remember": "true"}).status == 400
+        assert client.post(path, {**answer, "remember": True}) == {"approved": True}
+    app.store.release_application(1)
+    next_field = open_form(app, 2, "  Tell US about  a project you worked on? ")
+    assert next_field["remembered"] and not next_field["approved"]
+    assert next_field["text"] == ANSWER and not next_field.get("evidence")
+    assert writing.apply_one(app, 2, None) is None
+    assert writing.pending(app, SimpleNamespace(id=None, after=0, context=True, claim=True)) == {"jobs": []}
+    [review] = writing._reviews(app, {2}, 0, pending_only=False)
+    assert review["fields"][0]["remembered"] and ANSWER not in str(review)
+    item = {"job": 2, "rev": next_field["rev"], "text": "Edited for this application."}
+    with pytest.raises(AgentError, match="stale_question"):
+        writing.save(app, [item])
+    writing.save(app, [item], approve=True)
+    assert writing.review(app, 2)["fields"][0]["approved"]
+    app.store.release_application(2)
+    assert open_form(app, 4)["text"] == ANSWER
+
+
+@pytest.mark.parametrize("label", [
+    "Why are you interested in this role?", "Why us?", "Describe your work at Acme.",
+    "Describe a project you would build here.", "Describe your experience and salary.",
+    "Describe your work. I agree to the terms.", "How many years of experience do you have?",
+])
+def test_company_specific_and_personal_questions_never_qualify(app, label):
+    field = open_form(app, 1, label)
+    assert not field.get("can_remember")
+    with pytest.raises(AgentError, match="cannot_remember|stale_question"):
+        writing.save(app, [{"job": 1, "rev": field.get("rev"), "text": ANSWER}], approve=True, remember=True)
+    assert not app.store.conn.execute("SELECT 1 FROM writing_memory").fetchone()
+
+
+@pytest.mark.parametrize("text", [
+    "I am excited to join your team.", "I built something at ACME.", "Contact me on +1 222 333 4444.",
+    "My visa status changed.", "Write to test@example.invalid.", "I agree to your terms.",
+])
+def test_sensitive_answers_never_enter_memory(app, text):
+    field = open_form(app, 1)
+    with pytest.raises(AgentError, match="cannot_remember"):
+        writing.save(app, [{"job": 1, "rev": field["rev"], "text": text}], approve=True, remember=True)
+    assert "text" not in writing.review(app, 1)["fields"][0]
+    assert not app.store.conn.execute("SELECT 1 FROM writing_memory").fetchone()
+
+
+def test_suggestions_respect_question_identity_and_utf16_limit(app):
+    remember(app, "\U0001f680" * 10)
+    assert "text" not in open_form(app, 2, limit=19)
+    app.store.release_application(2)
+    assert "text" not in open_form(app, 4, "Describe your work.")
+
+
+@pytest.mark.parametrize("source", ["resume.yaml", "applicant.yaml"])
+def test_changed_profile_or_bank_hides_previous_suggestions(app, source):
+    remember(app)
+    candidate = open_form(app, 2)
+    assert candidate["remembered"]
+    if source == "resume.yaml":
+        (app.home / source).write_text("skills: [Python]\n")
+    else:
+        with (app.home / source).open("a") as profile:
+            profile.write("phone: '1234567890'\n")
+    with pytest.raises(AgentError, match="stale_question"):
+        writing.save(app, [{"job": 2, "rev": candidate["rev"], "text": ANSWER}], approve=True)
+    app.store.release_application(2)
+    assert "text" not in open_form(app, 4)
+
+
+def test_one_suggestion_can_be_forgotten_without_changing_form_history(app):
+    remember(app)
+    field = open_form(app, 2)
+    with AppClient(app.home) as client:
+        path = "/api/applications/2/writing/forget"
+        assert client.send("POST", path, {"rev": "stale"}).status == 400
+        assert client.post(path, {"rev": field["rev"]}) == {"forgotten": 1}
+        assert client.send("POST", path, {"rev": field["rev"]}).status == 400
+    assert "text" not in writing.review(app, 2)["fields"][0]
+    assert writing.review(app, 1)["fields"][0]["text"] == ANSWER
+    [job] = writing.pending(app, SimpleNamespace(id=None, after=0, context=False))["jobs"]
+    assert job["job"] == 2 and job["fields"][0]["rev"] != field["rev"]
+
+
+def test_clear_all_requires_confirmation_and_snapshots_drop_memory(app):
+    remember(app)
+    path = app.home / "snapshot.db"
+    snapshot_db(app.home / "hirejutsu.db", path)
+    assert ANSWER.encode() not in path.read_bytes()
+    with Store(path) as copied:
+        assert not copied.conn.execute("SELECT 1 FROM writing_memory").fetchone()
+        with copied.conn:
+            copied.conn.execute("INSERT INTO writing_memory VALUES ('key', 'rev', 'test', 4)")
+    with pytest.raises(HirejutsuError, match="remembered"):
+        database_counts(path)
+    with AppClient(app.home) as client:
+        path = "/api/writing/forget"
+        assert client.send("POST", path, {"all": 1}).status == 400
+        assert client.post(path, {"all": True}) == {"forgotten": 1}
+        assert client.post(path, {"all": True}) == {"forgotten": 0}

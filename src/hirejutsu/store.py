@@ -256,6 +256,14 @@ MIGRATIONS = [
         DELETE FROM writing_contexts WHERE job_id = NEW.id;
     END;
     """,
+    """
+    CREATE TABLE writing_memory (
+        prompt_key TEXT PRIMARY KEY,
+        answer_revision TEXT NOT NULL,
+        answer TEXT NOT NULL,
+        units INTEGER NOT NULL CHECK (units BETWEEN 1 AND 4000)
+    );
+    """,
 ]
 
 
@@ -980,6 +988,10 @@ class Store:
             f"""
             SELECT j.*, a.job_id, a.plan, a.result, a.running, a.session, a.document_stamps,
                    c.revision AS context_revision, c.context AS writing_context,
+                   CASE WHEN row_number() OVER (ORDER BY a.job_id) = 1 THEN
+                       (SELECT json_group_object(prompt_key, json_array(answer_revision, units))
+                        FROM writing_memory)
+                   END AS memory_index,
                    (SELECT json_group_object(revision, json_array(approved, answer_revision))
                     FROM writing_drafts WHERE job_id = j.id) AS drafts,
                    (SELECT json_group_object(revision, json_array(claim_digest, expires))
@@ -993,10 +1005,14 @@ class Store:
             """,
             params,
         )
+        memory = {}
         for row in rows:
+            if row["memory_index"]:
+                memory = json.loads(row["memory_index"])
             record = self._row_to_application(row)
             record["document_stamps"] = json.loads(row["document_stamps"] or "{}")
             record["claims"] = json.loads(row["claims"])
+            record["memory"] = memory
             record["context_revision"] = row["context_revision"]
             record["context"] = row["writing_context"]
             yield self._row_to_job(row), record, row["session"], json.loads(row["drafts"])

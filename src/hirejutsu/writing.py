@@ -5,6 +5,7 @@ import re
 import secrets
 import sys
 import time
+import unicodedata
 from collections import Counter
 from dataclasses import asdict
 
@@ -56,6 +57,32 @@ CONTEXT_VERSION = 1
 # A JSON escape can take six bytes per UTF-16 unit, including each half of a surrogate pair.
 ESCAPE_BYTES = 6
 MAX_DRAFT_BYTES = 640 * 1024
+
+# Only complete, generic experience prompts can share an answer.
+EXPERIENCE = re.compile(
+    r"(?:please )?(?:briefly )?(?:"
+    r"(?:describe|tell us about|share) your (?:work|skills|(?:(?:work|relevant|technical|professional) )?experience)|"
+    r"(?:describe|tell us about|share) (?:a|an|one|your) (?:recent |technical |challenging |past )?"
+    r"(?:project|achievement|accomplishment|challenge)(?: you (?:worked on|led|built|overcame|are proud of))?|"
+    r"(?:describe|tell us about|share) a time you (?:solved a (?:difficult )?problem|overcame a challenge)"
+    r")"
+)
+PRIVATE_ANSWER = re.compile(
+    r"@|https?://|www\.|(?:\d[ .()+-]*){7}|\b(?:ctc|dob|aadhaar|pan card|passcode|api key|"
+    r"your (?:team|company|mission)|this (?:role|job|company)|join(?:ing)?|apply(?:ing)?|"
+    r"interested in|excited (?:to|about)|great fit|good fit)\b"
+)
+
+
+def _normalize(value: str) -> str:
+    return " ".join(unicodedata.normalize("NFKC", value).casefold().split())
+
+
+def _reusable(text: str, company: str) -> bool:
+    answer = _normalize(text)
+    employer = _normalize(company)
+    return not (MANUAL.search(answer) or PRIVATE_ANSWER.search(answer) or re.search(CONSENT, answer)
+                or (employer and re.search(rf"(?<!\w){re.escape(employer)}(?!\w)", answer)))
 
 
 def writing_field(item: dict) -> bool:
@@ -125,7 +152,17 @@ def _reviews(app, numbers: set[int] | None, after: int, *, pending_only: bool, u
             key = revision([record["plan"], job.url, job.description, job.title, job.location, item, context])[:24]
             if pending_only and key in drafted:
                 continue
-            token = revision([session, key])[:24]
+            limit = min(4000, item.get("max_length", 4000))
+            prompt = _normalize(item["label"]).rstrip(".?!")
+            memory_key = memory_rev = None
+            if EXPERIENCE.fullmatch(prompt) and check.applicant:
+                memory_key = revision([check.applicant, bank_revision, prompt])
+                saved = record["memory"].get(memory_key)
+                if key not in drafted and saved and saved[1] <= limit:
+                    memory_rev = saved[0]
+                    if pending_only:
+                        continue
+            token = revision([session, key, memory_key, memory_rev] if memory_key else [session, key])[:24]
             claim_digest, expires = record["claims"].get(token, (None, 0))
             if expires <= now:
                 claim_digest = None
@@ -133,28 +170,57 @@ def _reviews(app, numbers: set[int] | None, after: int, *, pending_only: bool, u
                 continue
             approved, answer_revision = drafted.get(key, (None, None))
             fields.append({"id": item["id"], "label": item["label"], "rev": token, "key": key,
-                           "limit": min(4000, item.get("max_length", 4000)),
+                           "limit": limit, "memory_key": memory_key, "memory_rev": memory_rev,
+                           "remembered": bool(memory_rev),
                            "approved": approved, "answer_revision": answer_revision, "claim_digest": claim_digest})
         if fields:
-            yield {"job": job.id, "context": context, "running": record["running"], "fields": fields}
+            yield {"job": job.id, "company": job.company, "context": context,
+                   "running": record["running"], "fields": fields}
 
 
 def review(app, number: int, *, internal: bool = False) -> dict:
     data = next(_reviews(app, {number}, 0, pending_only=False), None)
     if not data:
         return {}
+    del data["company"]
     rows = app.store.conn.execute("SELECT * FROM writing_drafts WHERE job_id = ?", (number,))
     saved = {row["revision"]: row for row in rows}
+    keys = [field["memory_key"] for field in data["fields"] if field["remembered"]]
+    suggestions = {}
+    if keys:
+        rows = app.store.conn.execute("""
+            SELECT prompt_key, answer_revision, answer FROM writing_memory
+            WHERE prompt_key IN (SELECT value FROM json_each(?))
+        """, (json.dumps(keys),))
+        suggestions = {(row["prompt_key"], row["answer_revision"]): row["answer"] for row in rows}
     for field in data["fields"]:
         del field["answer_revision"]
         del field["claim_digest"]
+        memory_key = field.pop("memory_key")
+        memory_rev = field.pop("memory_rev")
+        if memory_key:
+            field["can_remember"] = True
+        field.pop("remembered")
         if row := saved.get(field["key"]):
             field.update(text=row["body"], evidence=json.loads(row["evidence"]), approved=bool(row["approved"]))
         else:
             del field["approved"]
+            if text := suggestions.get((memory_key, memory_rev)):
+                field.update(text=text, remembered=True, approved=False)
         if not internal:
             del field["key"]
     return data
+
+
+def forget(app, number: int, token: str) -> None:
+    """Remove one suggestion if it is still the one the applicant saw."""
+    with app.store.conn as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        data = next(_reviews(app, {number}, 0, pending_only=False), {})
+        field = next((f for f in data.get("fields", []) if f["rev"] == token and f["remembered"]), None)
+        if not field:
+            raise AgentError("stale_question")
+        conn.execute("DELETE FROM writing_memory WHERE prompt_key = ?", (field["memory_key"],))
 
 
 def register(sub) -> None:
@@ -265,8 +331,10 @@ def submit(app, args) -> dict:
     return {"drafted": len(batch)}
 
 
-def save(app, batch: list[dict], *, approve: bool = False) -> list[tuple[int, str]]:
+def save(app, batch: list[dict], *, approve: bool = False, remember: bool = False) -> list[tuple[int, str]]:
     """Reject the whole batch if any field or supporting facts changed."""
+    if type(remember) is not bool or (remember and (not approve or len(batch) != 1)):
+        raise AgentError("invalid_draft")
     numbers = set()
     for draft in batch:
         if not isinstance(draft, dict) or set(draft) - {"job", "rev", "text", "evidence", "claim"}:
@@ -290,6 +358,8 @@ def save(app, batch: list[dict], *, approve: bool = False) -> list[tuple[int, st
             current = forms.get(job, {})
             field = next((f for f in current.get("fields", []) if f["rev"] == draft.get("rev")), None)
             if not field or field["approved"] or (job, field["rev"]) in seen:
+                raise AgentError("stale_question")
+            if field["remembered"] and not approve:
                 raise AgentError("stale_question")
             if approve and not current["running"]:
                 raise AgentError("browser_closed")
@@ -333,6 +403,13 @@ def save(app, batch: list[dict], *, approve: bool = False) -> list[tuple[int, st
             """, (job, field["id"], field["key"], text, sources, int(approve), answer_revision))
             if not written.rowcount:
                 raise AgentError("stale_question")
+            if remember:
+                if not field["memory_key"] or not _reusable(text, current["company"]):
+                    raise AgentError("cannot_remember")
+                conn.execute("""
+                    INSERT OR REPLACE INTO writing_memory (prompt_key, answer_revision, answer, units)
+                    VALUES (?, ?, ?, ?)
+                """, (field["memory_key"], revision(text), text, length))
             conn.execute("DELETE FROM writing_claims WHERE job_id = ? AND field = ?", (job, field["id"]))
             saved.append((job, field["key"]))
     return saved
