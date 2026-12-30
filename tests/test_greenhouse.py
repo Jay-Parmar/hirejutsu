@@ -50,6 +50,42 @@ def test_details_add_description_department_and_pay(tmp_path):
     assert client.calls[0][2] == {"pay_transparency": "true"}
 
 
+def test_update_dates_are_only_used_for_cache_invalidation(tmp_path):
+    item = {"id": 42, "title": "Engineer", "updated_at": "2026-01-03T00:00:00Z"}
+    client = FakeClient({LIST: {"jobs": [item]}, f"{LIST}/42": item})
+    reader = source(tmp_path, client)
+    listed, = reader.board_jobs(STRIPE)
+    assert listed.posted_at is None
+    listed.posted_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    assert reader.job_details(STRIPE, listed).posted_at == listed.posted_at
+
+
+@pytest.mark.parametrize("label, period", [
+    ("Monthly Base Pay", "month"), ("Daily Rate", "day"), ("Weekly Pay", "week"),
+    ("Annual salary", "year"), ("Per project", ""), ("Base pay", ""),
+])
+def test_pay_period_comes_from_the_label(tmp_path, label, period):
+    pay = {"title": label, "currency_type": "USD", "min_cents": 800_000, "max_cents": 1_000_000}
+    job = source(tmp_path, FakeClient()).to_job(STRIPE, {"id": 1, "pay_input_ranges": [pay]})
+    assert (job.salary_min, job.salary_max, job.salary_period) == (8_000, 10_000, period)
+
+
+def test_regional_ranges_need_a_shared_unit_and_known_ceilings(tmp_path):
+    reader = source(tmp_path, FakeClient())
+    pay = {"title": "Annual salary", "currency_type": "USD", "min_cents": 8_000_000, "max_cents": 9_500_000}
+
+    def bounds(**region):
+        other = {**pay, "min_cents": 10_000_000, **region}
+        job = reader.to_job(STRIPE, {"id": 1, "pay_input_ranges": [pay, other]})
+        return job.salary_min, job.salary_max
+
+    assert bounds(max_cents=12_000_000) == (80_000, 120_000)
+    assert bounds(max_cents=None) == (80_000, None)
+    assert bounds(max_cents=True) == (None, None)
+    assert bounds(max_cents=12_000_000, currency_type="CAD") == (None, None)
+    assert bounds(max_cents=12_000_000, title="Monthly pay") == (None, None)
+
+
 def test_workplace_type_field_wins_over_location(tmp_path):
     item = {**fixture("greenhouse_jobs.json")["jobs"][0], "metadata": [
         {"id": 1, "name": "Workplace Type", "value": "Remote", "value_type": "single_select"},
