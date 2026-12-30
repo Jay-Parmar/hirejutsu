@@ -9,7 +9,7 @@ from collections import Counter
 from dataclasses import asdict
 
 from . import agent_jobs, agent_state
-from .agent_common import AgentError, job_id
+from .agent_common import AgentError, job_id, positive
 from .app import App
 from .applications import ApplicationBlocked, eligible_job, make_plan, revision
 from .commands.applications import parse_cursor
@@ -53,6 +53,9 @@ PAGE = 5
 FIELDS_PER_JOB = 5
 CLAIM_SECONDS = 15 * 60
 CONTEXT_VERSION = 1
+# A JSON escape can take six bytes per UTF-16 unit, including each half of a surrogate pair.
+ESCAPE_BYTES = 6
+MAX_DRAFT_BYTES = 640 * 1024
 
 
 def writing_field(item: dict) -> bool:
@@ -159,6 +162,8 @@ def register(sub) -> None:
     work.add_argument("id", nargs="?", type=job_id)
     work.add_argument("--context", action="store_true", help="include supporting resume bullets")
     work.add_argument("--claim", action="store_true", help="reserve returned questions for 15 minutes")
+    work.add_argument("--max-bytes", type=positive, default=MAX_DRAFT_BYTES,
+                      help="limit the expected JSON draft reply in bytes")
     work.add_argument("--silent", action="store_true", help="print nothing when no questions need writing")
     work.add_argument("--after", type=parse_cursor, default=0)
     work.set_defaults(action=pending)
@@ -173,13 +178,13 @@ def pending(app, args) -> dict:
             conn.execute("BEGIN IMMEDIATE")
         updates = []
         page = _page(app, args, updates)
+        _limit_replies(page, getattr(args, "max_bytes", MAX_DRAFT_BYTES))
         app.store.cache_writing_contexts(updates)
         if claim and page["jobs"]:
             now = int(time.time())
             conn.execute("DELETE FROM writing_claims WHERE expires <= ?", (now,))
             for job in page["jobs"]:
                 for field in job["fields"]:
-                    field["claim"] = secrets.token_urlsafe(16)
                     conn.execute("""
                         INSERT OR REPLACE INTO writing_claims (job_id, field, revision, claim_digest, expires)
                         VALUES (?, ?, ?, ?, ?)
@@ -212,21 +217,49 @@ def _page(app, args, updates: list) -> dict:
         item = {"job": data["job"], "fields": [
             {key: field[key] for key in ("id", "label", "rev", "limit")} for field in fields[:FIELDS_PER_JOB]
         ]}
+        if getattr(args, "claim", False):
+            for field in item["fields"]:
+                field["claim"] = secrets.token_urlsafe(16)
         if args.context:
             item["context"] = data["context"]
         result["jobs"].append(item)
     return result
 
 
+def _limit_replies(page: dict, budget: int) -> None:
+    """Reserve enough room for every returned answer, including all three evidence references."""
+    remaining = min(MAX_DRAFT_BYTES, budget) - 2  # Optional final CRLF.
+    for i, job in enumerate(page["jobs"]):
+        for j, field in enumerate(job["fields"]):
+            sample = {"job": job["job"], "rev": field["rev"], "text": "", "evidence": [1, 2, 3]}
+            if "claim" in field:
+                sample["claim"] = field["claim"]
+            overhead = len(json.dumps(sample).encode("utf-8")) + 2  # Array brackets or comma and space.
+            capacity = (remaining - overhead) // ESCAPE_BYTES
+            if capacity < field["limit"]:
+                if i or j:
+                    del job["fields"][j:]
+                    del page["jobs"][i + bool(j):]
+                    page.pop("next_after", None)
+                    page["repeat_after_draft"] = True
+                    return
+                if capacity < 1:
+                    raise AgentError("draft_budget_too_small")
+                field["limit"] = capacity
+            remaining -= overhead + ESCAPE_BYTES * field["limit"]
+
+
 def submit(app, args) -> dict:
     try:
-        raw = sys.stdin.buffer.read(65537) if hasattr(sys.stdin, "buffer") else sys.stdin.read(65537)
-        if len(raw) > 65536:
+        raw = getattr(sys.stdin, "buffer", sys.stdin).read(MAX_DRAFT_BYTES + 1)
+        if isinstance(raw, str):
+            raw = raw.encode("utf-8")
+        if len(raw) > MAX_DRAFT_BYTES:
             raise AgentError("drafts_too_large")
-        batch = json.loads(raw)
-    except (ValueError, OSError):
+        batch = json.loads(raw.decode("utf-8-sig"))
+    except (ValueError, OSError, RecursionError):
         raise AgentError("invalid_drafts") from None
-    if not isinstance(batch, list) or not 1 <= len(batch) <= 25:
+    if not isinstance(batch, list) or not 1 <= len(batch) <= PAGE * FIELDS_PER_JOB:
         raise AgentError("invalid_drafts")
     save(app, batch)
     return {"drafted": len(batch)}
@@ -264,7 +297,11 @@ def save(app, batch: list[dict], *, approve: bool = False) -> list[tuple[int, st
             if not isinstance(text, str) or not text.strip() or "\x00" in text:
                 raise AgentError("invalid_answer")
             text = text.strip()
-            if len(text.encode("utf-16-le")) // 2 > field["limit"]:
+            try:
+                length = len(text.encode("utf-16-le")) // 2
+            except UnicodeEncodeError:
+                raise AgentError("invalid_answer") from None
+            if length > field["limit"]:
                 raise AgentError("answer_too_long")
             evidence = draft.get("evidence", [])
             count = len(current["context"]["bullets"])

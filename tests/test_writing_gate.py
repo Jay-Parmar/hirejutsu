@@ -272,3 +272,60 @@ def test_repeat_oversized_forms_before_advancing_the_job_cursor(tmp_path, capsys
     assert [job["job"] for job in last["jobs"]] == [11]
     assert "next_after" not in last
     assert agent(tmp_path, capsys, "writing", "1", "--after", "1", "--silent") is None
+
+
+@pytest.mark.parametrize("text,escaped", [
+    ("x" * 3000, False), ("\u4e2d" * 4000, False), ("\U0001f600" * 2000, True),
+])
+def test_full_page_of_large_answers_fits_draft_input(tmp_path, capsys, monkeypatch, text, escaped):
+    seed(tmp_path, [5] * 5)
+    (tmp_path / "resume.yaml").write_text(
+        "work:\n  - title: Dev\n    bullets: [Built Python tools., Built Python services., Built Python APIs.]\n")
+    page = agent(tmp_path, capsys, "writing", "--claim")
+    drafts = [{"job": job["job"], "rev": field["rev"], "claim": field["claim"], "text": text,
+               "evidence": [1, 2, 3]} for job in page["jobs"] for field in job["fields"]]
+    assert len(drafts) == 25
+    raw = json.dumps(drafts, ensure_ascii=escaped).encode("utf-8") + b"\r\n"
+    assert 65536 < len(raw) <= writing.MAX_DRAFT_BYTES
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(raw)))
+    assert agent(tmp_path, capsys, "draft") == {"drafted": 25}
+    app = App(tmp_path)
+    with app.store:
+        assert writing.review(app, 5)["fields"][-1]["text"] == text
+
+
+@pytest.mark.parametrize("budget", [1000, 49000])
+def test_small_reply_budget_does_not_skip_or_claim_unseen_fields(tmp_path, capsys, monkeypatch, budget):
+    seed(tmp_path, [2, 3, 1, 1, 1, 1])
+    seen = []
+    for _ in range(10):
+        page = agent(tmp_path, capsys, "writing", "--claim", "--max-bytes", str(budget))
+        if not page["jobs"]:
+            break
+        batch = []
+        for job in page["jobs"]:
+            for field in job["fields"]:
+                seen.append((job["job"], field["id"]))
+                batch.append({"job": job["job"], "rev": field["rev"], "claim": field["claim"],
+                              "text": "\u4e2d" * field["limit"]})
+        if len(seen) < 9:
+            assert page["repeat_after_draft"] and "next_after" not in page
+        payload = json.dumps(batch) + "\r\n"
+        assert len(payload.encode()) <= budget
+        monkeypatch.setattr(sys, "stdin", io.StringIO(payload))
+        assert agent(tmp_path, capsys, "draft") == {"drafted": len(batch)}
+    assert seen == [(1, "q0"), (1, "q1"), (2, "q0"), (2, "q1"), (2, "q2"),
+                    (3, "q0"), (4, "q0"), (5, "q0"), (6, "q0")]
+
+
+def test_invalid_reply_sizes_and_malformed_unicode_leave_question_available(tmp_path, capsys, monkeypatch):
+    seed(tmp_path, [1])
+    assert agent(tmp_path, capsys, "writing", "--max-bytes", "1", "--claim", code=1) == {
+        "error": "draft_budget_too_small"}
+    field = agent(tmp_path, capsys, "writing")["jobs"][0]["fields"][0]
+    draft = {"job": 1, "rev": field["rev"], "text": "\ud800"}
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps([draft])))
+    assert agent(tmp_path, capsys, "draft", code=1) == {"error": "invalid_answer"}
+    monkeypatch.setattr(sys, "stdin", io.StringIO("\u4e2d" * (writing.MAX_DRAFT_BYTES // 3 + 1)))
+    assert agent(tmp_path, capsys, "draft", code=1) == {"error": "drafts_too_large"}
+    assert agent(tmp_path, capsys, "writing")["jobs"][0]["fields"] == [field]
