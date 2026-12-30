@@ -202,7 +202,23 @@ def test_the_tabs_lead_to_your_resume_and_back(page):
     page.get_by_role("link", name="Automation", exact=True).click()
     expect(card(page, "Model usage")).to_have_count(1)
     expect(card(page, "Form handoffs")).to_contain_text("0 of 0")
+    expect(page.get_by_text("No attempts yet", exact=True)).to_be_visible()
     expect(card(page, "Recent picks")).to_contain_text("0 supported")
+
+
+def test_automation_breaks_down_stops_and_links_to_open_cases(page, home):
+    from hirejutsu import usage
+
+    with Store(home / "hirejutsu.db") as store:
+        usage.handoff(store, "lever", {"status": "ready_for_review"}, 1)
+        usage.handoff(store, "lever", {"status": "needs_input", "reason": "required_fields"}, 1)
+    page.goto(page.url.split("#")[0] + "#/insights?part=automation")
+    expect(page.locator(".handoff-metrics")).to_contain_text("50%")
+    stops = card(page, "Where forms stopped")
+    expect(stops).to_contain_text("Review unanswered questions")
+    stops.get_by_role("link").click()
+    expect(page.get_by_role("heading", name="Applications", exact=True)).to_be_visible()
+    assert page.url.endswith("applications?stage=attention")
 
 
 def test_your_resume_shows_what_hirejutsu_read_from_it(page, home):

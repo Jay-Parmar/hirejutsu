@@ -31,23 +31,65 @@ export async function show(root, { query }) {
   else await showWorks(root);
 }
 
+function share(value, total) {
+  return total ? `${Math.round(value / total * 100)}%` : "No data";
+}
+
+function successStrip(coverage, ready, runs, weeks) {
+  const measure = (title, value, total, note) => h("div", {},
+    h("strong", {}, title), h("span", {}, share(value, total)),
+    h("progress", { max: total || 1, value, "aria-label": title }), h("small", {}, note));
+  const [now, previous] = weeks;
+  const comparison = previous.runs ? `${share(previous.ready, previous.runs)} the prior week` : "No prior week data";
+  return h("div", { class: "handoff-metrics" },
+    measure("Playbook coverage", coverage.supported, coverage.picks, `${coverage.picks} recent picks`),
+    measure("Ready on first handoff", ready, runs, runs ? `${runs - ready} needed help` : "No attempts yet"),
+    measure("Last 7 days", now.ready, now.runs, comparison));
+}
+
+function nextStep(reason) {
+  switch (reason) {
+    case "required_fields": return "Review unanswered questions";
+    case "invalid_fields": return "Check the highlighted fields";
+    case "resume_needs_review":
+    case "existing_resume":
+    case "cover_letter_needs_review": return "Check the attached documents";
+    case "identity_mismatch": return "Check the signed-in account";
+    case "unexpected_destination":
+    case "unexpected_form_action": return "Verify the employer and destination";
+    case "plan_changed": return "Check documents and prepare again";
+    default: return "Inspect the form manually";
+  }
+}
+
 async function showAutomation(root) {
-  const { days, tasks, portals, coverage } = await get("/api/automation");
+  const { days, tasks, portals, coverage, weeks, interventions } = await get("/api/automation");
   const manual = Object.entries(coverage.manual_hosts || {});
+  if (coverage.other_manual) manual.push(["Other destinations", coverage.other_manual]);
   const count = (key) => tasks.reduce((total, row) => total + row[key], 0);
   const ready = portals.reduce((total, row) => total + row.ready, 0);
   const runs = portals.reduce((total, row) => total + row.runs, 0);
   fill(root, head("Insights", `Last ${days} days`), tabs("automation"),
+    successStrip(coverage, ready, runs, weeks),
     card("Form handoffs",
       h("p", { class: "total" }, `${ready} of ${runs}`, h("span", {}, " ready for review")),
       portals.length > 0 && table([
         ["Portal", (row) => row.portal, "short"],
         ["Ready", (row) => row.ready, "number"],
+        ["Ready rate", (row) => share(row.ready, row.runs), "number"],
         ["Needs attention", (row) => row.runs - row.ready, "number"],
         ["Average wait", (row) => `${row.seconds}s`, "number"],
         ["Top issue", (row) => row.issue.replaceAll("_", " ") || "None"],
       ], portals),
       h("p", { class: "more" }, "Counts each fill attempt up to handoff. Review time and submissions are separate.")),
+    interventions.length > 0 && card("Where forms stopped",
+      table([
+        ["Portal", (row) => row.portal],
+        ["Reason", (row) => row.reason.replaceAll("_", " ")],
+        ["Attempts", (row) => row.attempts, "number"],
+        ["Next step", (row) => nextStep(row.reason)],
+      ], interventions),
+      h("a", { href: "#/applications?stage=attention" }, "View applications still needing attention")),
     card("Recent picks",
       h("p", {}, `${coverage.supported} supported by a verified playbook, ` +
         (coverage.assisted ? `${coverage.assisted} with assisted steps, ` : "") +
@@ -55,7 +97,8 @@ async function showAutomation(root) {
       manual.length > 0 && table([
         ["Manual destination", ([host]) => host],
         ["Picks", ([, jobs]) => jobs, "number"],
-      ], manual)),
+      ], manual),
+      coverage.manual > 0 && h("a", { href: "#/applications?stage=manual" }, "View manual applications")),
     card("Model usage",
       h("p", { class: "total" }, count("calls"), h("span", {}, " requests")),
       tasks.length > 0 && table([
