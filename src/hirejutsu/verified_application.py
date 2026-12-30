@@ -12,12 +12,16 @@ from .applicant import Applicant
 from .form_fixture import describe, encode
 from .errors import HirejutsuError
 from .fill import ANYTHING_ELSE, COVER_LETTER, RESUME, contact, fill_form
-from .forms import PAUSE, Field, WindowClosed, best_option, dump_fields, fillable, place_option, settle, words
+from .forms import PAUSE, Field, Report, WindowClosed, best_option, dump_fields, fillable, place_option, settle, words
 from .resume import read_text
 
 
 class Handoff(Exception):
     """The page changed or could not be verified for automatic filling."""
+
+
+class ManualReview(Handoff):
+    """Stop filling and leave the selected posting open."""
 
 
 class VerifiedPage(browser.FormPage):
@@ -132,6 +136,9 @@ class VerifiedPage(browser.FormPage):
         if self.run("busy") is not False:
             raise Handoff("form_changed")
         return True
+
+    def fill_fields(self, details: Applicant, resume: Path, letter: Path | None, cover_text: str) -> Report:
+        return fill_form(self, self.system, details, resume, letter, cover_text)
 
     def fill(self, field: Field, value: str) -> bool:
         """Re-resolve the unambiguous empty field and check the page accepted the write."""
@@ -297,7 +304,7 @@ def fill_for_review(page: VerifiedPage, details: Applicant, resume: Path, letter
         except HirejutsuError:
             pass
     try:
-        report = fill_form(page, page.system, details, resume, letter, cover_text)
+        report = page.fill_fields(details, resume, letter, cover_text)
         page.answer_sources = report.answer_sources
         settle(page)
         fields = page.checked_fields()
@@ -365,6 +372,8 @@ def run(settings: dict, expected: str | None, details: Applicant, resume: Path, 
                 dump_fields(page, page.system, "form", expected, settings["dump_folder"])
         except WindowClosed:
             outcome = result("needs_user", "window_closed_before_review")
+        except ManualReview as exc:
+            outcome = result("needs_user", str(exc))
         except Handoff as exc:
             outcome = result("blocked", str(exc))
         except HirejutsuError:
