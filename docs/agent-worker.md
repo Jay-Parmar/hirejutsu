@@ -32,6 +32,8 @@ rebuild from `hj agent` and resume from the returned `next_after`.
 | Event | How to handle it |
 |---|---|
 | `prepared`, `manual`, `needs_input`, other stages | Inspect changed jobs only. Use `hj agent questions ID` for missing fields. |
+| `changed` | Check the updated posting or profile. Use `hj agent prepare ID` to rebuild. Obsolete prompts stay out of writing batches. |
+| `assisted` | Leave the Workday sign-in, step changes, review and submission to the applicant. |
 | `applied`, `skipped`, `closed`, `removed` | Stop working on those IDs. |
 | `due`, `ask`, `quiet` | New task IDs. A `clear_` prefix means they left that group. |
 | `day` | The local calendar day changed. |
@@ -43,6 +45,13 @@ rebuild from `hj agent` and resume from the returned `next_after`.
 An unchanged failure still returns a failing exit code without adding duplicate events.
 Partial fetch failures allow preparation from available listings. A total failure stops ranking.
 Worker passes cannot overlap for the same profile. A busy worker returns `worker_busy`.
+
+## Search changing results
+
+`hj agent search --status new --remote --open --age posted24 --ids --after 0` returns up to
+five IDs. Use `posted7` for the last seven days or `seen24` for jobs first seen in the last day.
+Posted filters exclude unknown dates. Keep the same filters and pass `next_after` to `--after`
+until it disappears. This works even if you save or skip every job on the previous page.
 
 ## Ask for writing only
 
@@ -117,7 +126,8 @@ yourself in the browser.
 `hj agent coverage` summarizes the last 30 local days of actual picks. Use `--days 7` for
 the last seven days or choose any window from 1 through 365 days. Source counts use the saved job's
 source. Portal counts use its current application destination. Support means the verified
-runner recognizes the destination. Assisted Workday forms still count as manual.
+runner recognizes the destination. The optional `assisted` count covers hosted Workday
+jobs separately. Remaining destinations count as `manual`.
 
 `manual_hosts` ranks up to eight hosts by pick count, with ties sorted alphabetically.
 Hidden or malformed hosts and the remaining picks count toward `other_manual`. The source

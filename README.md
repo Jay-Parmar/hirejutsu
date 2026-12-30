@@ -522,7 +522,8 @@ isn't active. Pass `--home PATH` before `agent` to select a different profile.
 | Fill one prepared form and wait for review | `hj agent fill 42` |
 | Read open questions for one job or all jobs | `hj agent questions 42` or `hj agent questions` |
 | Get pick IDs in rank order | `hj agent today --ids` |
-| Find jobs | `hj agent search "backend remote" --status new --ids` |
+| Find open remote jobs | `hj agent search backend --status new --open --remote --ids --after 0` |
+| Find changed plans | `hj agent queue changed --after 0` |
 | Compare a job with the resume locally | `hj agent job 42 --fit` |
 | Read a posting in chunks | `hj agent job 42 --description` then add `--offset N` using `next_offset` |
 | See follow-ups, counts or setup issues | `hj agent tasks`, `hj agent stats`, `hj agent doctor` |
@@ -534,7 +535,7 @@ the result while it is open and leaves submission to you. After you submit, use 
 to record it. The global `-q` flag hides routine reports. It leaves command behavior and model
 settings intact.
 
-The inbox previews five IDs per stage. `more` counts additional IDs. For changing queues,
+The inbox previews five IDs per stage. `more` counts additional IDs. For changing searches, queues,
 questions and tasks, start with `--after 0` and pass `next_after` to `--after`. Use page numbers
 only while the list is stable. Each question group maps one label and
 type to `[job ID, field ID]` pairs. For a custom answer, `hj agent questions 42 --context` adds
