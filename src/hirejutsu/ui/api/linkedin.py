@@ -58,6 +58,7 @@ def _review(record: dict, sent: dict, previous: str) -> dict:
         "id": record["eml_sha256"], "job_id": record["job_id"], "title": record["title"],
         "to": address, "name": record["name"], "subject": record["subject"], "text": record["body"],
         "copy_text": text,
+        "filename": PureWindowsPath(record["eml"]).name,
         "source": _source(record["contact_source_url"]),
         "origin": "Job post" if record["confidence"] == "stated" else "Public recruiting page",
         "evidence": record["company_evidence"],
@@ -93,6 +94,9 @@ def review(request: Request) -> dict:
             problem = "Some jobs changed or closed. Prepare fresh drafts to check them."
             continue
         item = _review(record, postings.get(job.posting_key, {}), addresses.get(record["email"], ""))
+        if not item["sent"] and not outreach_batches.email_matches(config, batch, record):
+            problem = "Some email files changed or are unavailable. Prepare fresh LinkedIn drafts."
+            continue
         group = groups.setdefault(job.company.casefold(), {"company": job.company, "drafts": []})
         group["drafts"].append(item)
         remaining += not item["sent"]

@@ -74,10 +74,13 @@ def email_matches(config: Config, batch: str, record: dict) -> bool:
     if not BATCH.fullmatch(batch) or not EMAIL_FILE.fullmatch(record["eml"]):
         return False
     path = config.reports_dir.resolve() / batch / record["eml"]
-    if not _regular(path):
+    try:
+        if not _regular(path) or ("eml_bytes" in record and path.stat().st_size != record["eml_bytes"]):
+            return False
+        digest = hashlib.sha256()
+        with path.open("rb") as stream:
+            for chunk in iter(lambda: stream.read(65536), b""):
+                digest.update(chunk)
+    except (OSError, RuntimeError):
         return False
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(65536), b""):
-            digest.update(chunk)
     return digest.hexdigest() == record["eml_sha256"]

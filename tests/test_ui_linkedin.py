@@ -71,6 +71,7 @@ def test_review_groups_by_company_and_omits_profile_paths(files, client, tmp_pat
     assert len(rows) == 4
     jobs = next(row for row in rows if row["job_id"] == 1 and row["to"] == "jobs@acme.com")
     assert jobs["resume"] == "private-copy.pdf"
+    assert jobs["filename"] in [path.name for path in files[4:]]
     assert outreach.ATTACHED_REFERRAL in jobs["text"]
     assert outreach.REFERRAL in jobs["copy_text"] and "I've attached" not in jobs["copy_text"]
     assert jobs["origin"] == "Job post"
@@ -108,6 +109,23 @@ def test_send_on_an_alias_also_blocks_an_old_export(files, client, tmp_path):
         store.upsert_jobs([alias], NOW)
         store.add_note(3, "Emailed JOBS@ACME.COM")
     assert client.get(PATH)["count"] == "2 to review"
+    assert client.send("POST", SENT, body).status == 400
+
+
+@pytest.mark.parametrize("missing", [True, False])
+def test_damaged_emails_are_hidden_before_review_and_blocked_at_confirmation(files, client, missing):
+    body = selection(client)
+    drafts = client.get(PATH)["companies"][0]["drafts"]
+    selected = next(row for row in drafts if row["id"] == body["id"])
+    path = next(path for path in files[4:] if path.name == selected["filename"])
+    if missing:
+        path.unlink()
+    else:
+        contents = path.read_bytes()
+        path.write_bytes(contents[:-1] + b"!")
+    report = client.get(PATH)
+    assert "email files" in report["problem"] and report["count"] == "2 to review"
+    assert [row for row in drafts if row != selected] == report["companies"][0]["drafts"]
     assert client.send("POST", SENT, body).status == 400
 
 

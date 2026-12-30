@@ -74,6 +74,7 @@ function recipient(item, company, batch, state, load) {
       (prior || others) && h("span", { class: "previous" }, prior, others)),
     h("p", { class: "origin" }, item.name && item.name + " · ", source, " · ", item.evidence,
       " · ", h("a", { href: "#/jobs/" + item.job_id }, "View job")),
+    !item.sent && h("p", { class: "origin" }, "Draft file · ", item.filename),
     item.sent && item.resume && h("p", {}, "Exported with ", item.resume),
     draft(item, "email", !item.sent && mark));
   details.addEventListener("toggle", () =>
