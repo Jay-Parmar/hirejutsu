@@ -85,7 +85,7 @@ def fill(app: App, task: Task, job: Job | None, details: Applicant, settings: di
         page.goto(link)
         if system == "workday":
             skills = resume_skills(app, settings["max_skills"], resume, auto_selected=True)
-            return fill_steps(task, page, details, skills, resume, link)
+            return fill_steps(task, page, details, skills, resume, link, job)
         return fill_page(task, page, system, details, resume, letter)
 
 
@@ -103,7 +103,8 @@ def fill_page(task: Task, page, system: str, details: Applicant, resume: Path | 
     return {"summary": f"Filled {count(len(report.filled), 'field')} on the {NAMES[system]} form."}
 
 
-def fill_steps(task: Task, page, details: Applicant, skills: list[str], resume: Path | None, link: str) -> dict:
+def fill_steps(task: Task, page, details: Applicant, skills: list[str], resume: Path | None, link: str,
+               job: Job | None = None) -> dict:
     """Fill each step of a Workday application as it shows, until the Review step, then wait for the window."""
     task.say("Click Apply and sign in yourself. hirejutsu fills each step when it shows.")
     reports: list[Report] = []
@@ -117,7 +118,10 @@ def fill_steps(task: Task, page, details: Applicant, skills: list[str], resume: 
         return {"summary": f"The window was closed. {summary(reports)}"}
     task.say(f"{summary(reports)} Check the Review step and submit it, then close the window")
     wait_closed(page)
-    return {"summary": summary(reports)}
+    result = {"summary": summary(reports)}
+    if job:
+        result["workday_revision"] = workday_revision(job)
+    return result
 
 
 def say_report(task: Task, report: Report) -> None:
