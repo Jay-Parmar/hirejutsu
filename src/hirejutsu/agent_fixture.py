@@ -47,6 +47,8 @@ def fixture(app, args) -> dict:
     baseline = form_fixture.baseline(app.home, args.id)
     try:
         with applications.runner_lock(app.home):
+            # Capture holds the same lock as a fill. Retire abandoned approvals first.
+            app.store.recover_applications()
             if args.unpin:
                 baseline.unlink(missing_ok=True)
                 return {"pinned": False}

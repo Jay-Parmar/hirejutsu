@@ -2,7 +2,7 @@
 
 import json
 
-from hirejutsu import applications, form_fixture
+from hirejutsu import agent_fixture, applications, form_fixture
 from hirejutsu.app import App
 from hirejutsu.cli import main
 from hirejutsu.forms import Field
@@ -71,3 +71,17 @@ def test_wrong_action_cannot_be_pinned(home, capsys, window):
         "<form ", '<form action="https://private.example/" ')))
     assert command(home, capsys, "--pin", code=1) == {"error": "unexpected_form_action"}
     assert not (home / "fixtures").exists()
+
+
+def test_capture_retires_an_interrupted_application_before_opening_a_browser(home, capsys, monkeypatch):
+    app = App(home)
+    with app.store:
+        plan = applications.prepare(app, 1)["plan"]
+        assert app.store.claim_application(1, plan)
+
+    def capture(current, number):
+        assert not current.store.application(number)["running"]
+        return form_fixture.describe("lever", [])
+
+    monkeypatch.setattr(agent_fixture, "capture", capture)
+    assert command(home, capsys)["fields"] == 0
