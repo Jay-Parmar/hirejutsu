@@ -213,7 +213,7 @@ def find(request: Request) -> Job:
 
 
 def facts(job: Job) -> list[list[str]]:
-    """The facts hirejutsu show lists about a job, as label and value, leaving out the ones not known."""
+    """Keep missing salary and publication details visible alongside first discovery."""
     current = f"{job.status} since {local(job.status_at)}" if job.status_at else job.status
     remote = "" if job.remote is None else "yes" if job.remote else "no"
     pairs = [
@@ -221,10 +221,10 @@ def facts(job: Job) -> list[list[str]]:
         ("Status", current),
         ("Location", job.location),
         ("Remote", remote),
-        ("Salary", salary(job)),
+        ("Salary", salary(job) or "Not listed"),
         ("Type", job.employment_type),
         ("Department", job.department),
-        ("Posted", local(job.posted_at)),
+        ("Posted", local(job.posted_at) or "Unknown"),
         ("First seen", local(job.first_seen)),
         ("Last seen", local(job.last_seen)),
         ("Closed", local(job.closed_at)),

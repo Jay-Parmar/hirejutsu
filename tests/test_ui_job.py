@@ -79,9 +79,13 @@ def test_a_job_has_its_history_and_notes_oldest_first(client):
     ]
 
 
-def test_a_job_leaves_out_what_is_not_known(client):
+def test_a_job_distinguishes_unknown_pay_and_publication_from_first_seen(client):
     data = client.get("/api/jobs/2")
-    assert [label for label, value in data["facts"]] == ["ID", "Status", "First seen", "Last seen", "Source", "Link"]
+    facts = dict(data["facts"])
+    assert list(facts) == ["ID", "Status", "Salary", "Posted", "First seen", "Last seen", "Source", "Link"]
+    assert facts["Salary"] == "Not listed"
+    assert facts["Posted"] == "Unknown"
+    assert facts["First seen"] == local(NOW - timedelta(days=1))
     assert (data["url"], data["history"], data["since"]) == ("#", [], "")
 
 
