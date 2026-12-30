@@ -10,7 +10,7 @@ from pathlib import Path, PureWindowsPath
 from typing import Iterable
 from urllib.parse import urlsplit
 
-from .destinations import target_for, target_url
+from .destinations import posting_for, source_posting, target_for
 from .errors import HirejutsuError
 from .linkedin_details import with_details
 from .models import Job, Match
@@ -343,10 +343,10 @@ class Store:
             yield newer is None
 
     def _posting_conflicts(self, jobs: list[Job]) -> set[str]:
-        """Only a different verified page on the same provider proves a key was reused."""
+        """Find conflicting posting IDs within this batch and across earlier imports."""
         targets, conflicts = {}, set()
         for job in jobs:
-            url = target_url(job.url, job.source)
+            url = source_posting(job.url, job.source)
             if url and targets.setdefault(job.key, url) != url:
                 conflicts.add(job.key)
         keys = list(targets)
@@ -354,7 +354,7 @@ class Store:
             batch = keys[start:start + 500]
             slots = ", ".join("?" for _ in batch)
             for row in self.conn.execute(f"SELECT key, source, url FROM jobs WHERE key IN ({slots})", batch):
-                saved = target_url(row["url"], row["source"])
+                saved = source_posting(row["url"], row["source"])
                 if saved and targets[row["key"]] != saved:
                     conflicts.add(row["key"])
         return conflicts
@@ -571,7 +571,7 @@ class Store:
         """):
             yield row[0], row[1]
 
-    def _application_matches(self, url: str) -> list[Job]:
+    def application_matches(self, url: str) -> list[Job]:
         """Match known hosted aliases, otherwise require the exact URL, including any job ID in the query."""
         query = """
             SELECT id, url FROM (
@@ -586,6 +586,11 @@ class Store:
             path = re.sub(r"/(?:apply|application)$", "", urlsplit(target[1]).path)
             rows = self.conn.execute(query + " WHERE instr(url, ?) > 0", (path,))
             ids = {job_id for job_id, link in rows if target_for(link) == target}
+        elif (posting := posting_for(url)) and posting[0] == "workday":
+            ids = {job_id for job_id, link in self.workday_links() if posting_for(link) == posting}
+        elif posting and posting[0] == "linkedin":
+            rows = self.conn.execute(query + " WHERE url LIKE '%linkedin.com/jobs/%'")
+            ids = {job_id for job_id, link in rows if posting_for(link) == posting}
         else:
             rows = self.conn.execute(query + " WHERE url = ?", (url,))
             ids = {job_id for job_id, _ in rows}
@@ -595,7 +600,7 @@ class Store:
                            channel: str = "manual") -> tuple[Job, bool]:
         """Record a first application by URL once, even if two commands run at the same time."""
         with self._write():
-            matches = self._application_matches(posting.url)
+            matches = self.application_matches(posting.url)
             if len(matches) == 1 and not target_for(posting.url) and matches[0].fingerprint != posting.fingerprint:
                 raise HirejutsuError(f"The title or company differs. Check job {matches[0].id} before marking it.")
             for job in matches:
@@ -894,16 +899,33 @@ class Store:
             """,
             (before.isoformat(),),
         )
+        return self._posting_keys(rows)
+
+    def outreach_exclusions(self, emailed_prefix: str) -> set[str]:
+        """Exclude prior applications and contacts across sources, even after a reset."""
+        rows = self.conn.execute(
+            """
+            SELECT key, url FROM jobs WHERE id IN (
+                SELECT job_id FROM events WHERE status IN (?, ?, ?, ?) OR instr(note, ?) = 1
+            )
+            UNION ALL SELECT job_key, url FROM application_receipts
+            """,
+            (*APPLIED, emailed_prefix),
+        )
+        return self._posting_keys(rows)
+
+    @staticmethod
+    def _posting_keys(rows: Iterable[sqlite3.Row]) -> set[str]:
         seen = set()
         for row in rows:
             seen.add(row["key"])
-            if target := target_for(row["url"]):
-                seen.add(target[1])
+            if posting := posting_for(row["url"]):
+                seen.add(posting[1])
         return seen
 
     def application_conflict(self, job_id: int, url: str) -> bool:
-        """Another row has an active plan or a decision for this verified posting."""
-        target = target_for(url)
+        """Another row has an active plan or a decision for this posting."""
+        target = posting_for(url)
         if not target:
             return False
         rows = self.conn.execute(
@@ -920,8 +942,8 @@ class Store:
             """,
             (job_id, job_id),
         )
-        return any(target_for(row["url"]) == target or
-                   (row["plan"] and json.loads(row["plan"]).get("url") == target[1]) for row in rows)
+        return any(posting_for(row["url"]) == target or
+                   (row["plan"] and posting_for(json.loads(row["plan"]).get("url", "")) == target) for row in rows)
 
     def prepare_application(self, job_id: int, plan: dict, *, snapshot: dict | None = None) -> dict:
         """Save the plan. Preserve the last result when preparing the same plan again."""

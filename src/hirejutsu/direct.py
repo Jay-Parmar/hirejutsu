@@ -10,7 +10,7 @@ from .companies import (
     workday_url,
 )
 from .config import Config
-from .destinations import target_for
+from .destinations import posting_for
 from .errors import HirejutsuError
 from .models import Job, Match, Profile
 from .ranking import rank
@@ -45,9 +45,9 @@ def prefer_hosted(jobs: list[Job], seen: set[str]) -> list[Job]:
     """Rank the employer's version so the score and reasons describe the chosen posting."""
     chosen = {}
     for job in jobs:
-        target = target_for(job.url)
+        target = posting_for(job.url)
         key = target[1] if target else job.key
-        if key in seen:
+        if job.key in seen or key in seen:
             continue
         if key not in chosen or (target and job.source == target[0]):
             chosen[key] = job
