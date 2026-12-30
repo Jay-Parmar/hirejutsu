@@ -14,6 +14,7 @@ import * as insights from "./screens/insights.js";
 import * as job from "./screens/job.js";
 import * as jobs from "./screens/jobs.js";
 import * as people from "./screens/people.js";
+import * as pipeline from "./screens/pipeline.js";
 import * as run from "./screens/run.js";
 import * as schedule from "./screens/schedule.js";
 import * as settings from "./screens/settings.js";
@@ -25,6 +26,8 @@ import { check, follow, running } from "./tasks.js";
 const SCREENS = [
   ["/today", today, "Today", "today"],
   ["/applications", applications, "Applications", "fill"],
+  ["/pipeline", pipeline, "Pipeline", "pipeline"],
+  ["/pipeline/:id", pipeline],
   ["/jobs", jobs, "Jobs", "jobs"],
   ["/jobs/:id", job],
   ["/people", people, "People", "people"],

@@ -210,7 +210,10 @@ function timeline(job, load) {
     );
   });
   const list = entries.length ? h("ol", { class: "history" }, entries) : note("Nothing yet.");
-  return card("History and notes", list, noteForm(job, load));
+  return card("History and notes", list, noteForm(job, load),
+    h("div", { class: "actions" },
+      h("a", { href: `#/pipeline/${job.id}` }, "Application timeline and company history"),
+      h("a", { href: `#/followups?job=${job.id}` }, "Replies and follow-ups")));
 }
 
 function noteForm(job, load) {
