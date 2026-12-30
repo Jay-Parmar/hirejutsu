@@ -5,10 +5,10 @@ from collections import Counter
 from datetime import datetime, timezone
 
 from ... import agent_coverage, usage
-from ...commands.track import submission_weeks
+from ...commands.track import per_week
 from ...followups import count
 from ...learning import (
-    CHANNEL_MIN, FEW, LEARNING_DEFAULTS, Application, Group, answer_days, by_channel, by_score, by_timing,
+    ANSWERS, CHANNEL_MIN, FEW, LEARNING_DEFAULTS, Application, Group, answer_days, by_channel, by_score, by_timing,
     channels, load_applications, outcomes, resume_outcomes,
 )
 from ...ranking import RANKING_DEFAULTS
@@ -43,8 +43,7 @@ def stats(request: Request) -> dict:
     top = Counter(company for company, _, _ in applied).most_common(TOP)
     return {
         "statuses": [{"status": status, "jobs": counts.get(status, 0)} for status in STATUSES],
-        "weeks": [{"week": f"{monday.day} {monday:%b}", "applied": number}
-                  for monday, number in submission_weeks(applications)],
+        "weeks": weekly_activity(applications, now),
         "applied": len(applied),
         "rate": f"{answered / len(applied):.0%}" if applied else "",
         "response": f"{answered} of {count(len(applied), 'application')} got an interview or offer",
@@ -64,6 +63,23 @@ def stats(request: Request) -> dict:
         "skips": skips(request),
         "recent": RECENT_DAYS,
     }
+
+
+def weekly_activity(applications: list[Application], now: datetime) -> list[dict]:
+    """Count submissions and first outcomes in the local week each happened."""
+    today = now.astimezone().date()
+    dates = {key: [] for key in ("applied", *ANSWERS)}
+    for item in applications:
+        if item.submission_known and item.applied <= now:
+            dates["applied"].append(item.applied.astimezone().date())
+        for status, at in item.milestones.items():
+            if at <= now:
+                dates[status].append(at.astimezone().date())
+    rows = {}
+    for status, days in dates.items():
+        for monday, number in per_week(days, today):
+            rows.setdefault(monday, {"week": f"{monday.day} {monday:%b}"})[status] = number
+    return list(rows.values())
 
 
 def row(group: Group) -> dict:

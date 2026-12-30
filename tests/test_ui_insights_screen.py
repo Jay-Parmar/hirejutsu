@@ -165,6 +165,8 @@ def test_what_works_counts_the_applications_of_each_week(applied, page):
     expect(weeks.locator("tbody tr")).to_have_count(8)
     counts = [int(cell) for cell in texts(weeks, "td:nth-child(2)")]
     assert sum(counts) == 10 and counts.count(10) == 1
+    assert [sum(map(int, texts(weeks, f"td:nth-child({column})"))) for column in (4, 5, 6)] == [2, 1, 1]
+    expect(weeks.locator("tr").last).to_contain_text("(so far)")
     widths = [bar.evaluate("bar => bar.style.width") for bar in weeks.locator(".share span").all()]
     assert sorted(widths) == ["0%"] * 7 + ["100%"]
     assert texts(page, ".head .sub") == ["10 applications"]

@@ -135,10 +135,10 @@ async function showWorks(root) {
       { class: "columns" },
       applications(data),
       card("Jobs by status", table(STATUSES, data.statuses)),
+      weeks(data),
       data.comparison.channels.length > 0 && channelOutcomes(data.comparison),
       data.resumes.length > 0 && resumeOutcomes(data.resumes, data.comparison),
       data.answers.length > 0 && answers(data),
-      weeks(data),
       data.skips.length > 0 && skips(data),
     ),
   );
@@ -228,15 +228,22 @@ function rate(group) {
   return [bar(group.share), ` ${group.rate}`];
 }
 
-// How many jobs you applied to each week of the last eight, with a bar against the busiest week.
+// Submission and outcome dates can fall in different weeks.
 function weeks(data) {
   const most = Math.max(1, ...data.weeks.map((week) => week.applied));
+  const current = data.weeks.at(-1);
   const columns = [
-    ["Week of", (week) => week.week, "short"],
+    ["Week of", (week) => week === current ? h("strong", {}, week.week, " (so far)") : week.week, "short"],
     ["Applied", (week) => week.applied, "number"],
     ["", (week) => bar(week.applied / most)],
+    ["Interviews", (week) => week.interview, "number"],
+    ["Offers", (week) => week.offer, "number"],
+    ["Rejections", (week) => week.rejected, "number"],
   ];
-  return card("Applications per week", table(columns, data.weeks));
+  return h("div", { class: "wide" }, card("Applications per week",
+    h("p", { class: "about" }, "Weeks start on Monday. Each outcome appears in the week you first recorded it, " +
+      "even if you applied earlier."),
+    table(columns, data.weeks)));
 }
 
 // A bar that is full at 1.

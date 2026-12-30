@@ -156,6 +156,23 @@ def test_outcomes_without_dates_count_towards_response_rate_but_not_weekly_submi
     data = client.get("/api/stats")
     assert (data["applied"], data["rate"]) == (4, "50%")
     assert [week["applied"] for week in data["weeks"]] == [0, 0, 0, 0, 0, 0, 1, 0]
+    assert [data["weeks"][-1][status] for status in ("interview", "offer", "rejected")] == [1, 1, 1]
+
+
+def test_weekly_activity_uses_first_outcome_dates_on_the_current_attempt(client, store):
+    first = apply(store, "first", days=14)
+    store.set_status(first, "interview", at=days_ago(7))
+    store.set_status(first, "interview", at=NOW)
+    store.set_status(first, "offer", at=NOW)
+    second = apply(store, "second", days=14)
+    store.set_status(second, "rejected", at=days_ago(7))
+    store.set_status(second, "applied", at=NOW)
+    store.set_status(second, "interview", at=NOW + timedelta(days=1))
+    weeks = client.get("/api/stats")["weeks"]
+    assert [row["applied"] for row in weeks[-3:]] == [1, 0, 1]
+    assert [row["interview"] for row in weeks[-3:]] == [0, 1, 0]
+    assert [row["offer"] for row in weeks[-3:]] == [0, 0, 1]
+    assert [row["rejected"] for row in weeks[-3:]] == [0, 0, 0]
 
 
 def test_stats_gives_the_response_rate_the_picks_shown_and_the_top_companies(client, store):

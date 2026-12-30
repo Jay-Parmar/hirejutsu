@@ -909,6 +909,10 @@ and **Resume versions** use the same response window as ranking. Each rate needs
 with known submission dates old enough to cover the whole window. Each job can reach both stages
 and counts once in the combined rate. A higher rate can also reflect which jobs you applied to.
 
+**Applications per week** shows eight local weeks starting on Monday. Each current attempt counts
+once on its submission date, if known, and once per outcome in the week it first reached that
+stage. An interview this week may come from a job submitted last month.
+
 **Resume versions** groups current attempts by the contents of files you confirmed sending.
 A saved plan alone does not count. Expand **All confirmed submissions** to include recent
 applications and late responses. Resetting a job preserves receipts and starts a fresh review.
