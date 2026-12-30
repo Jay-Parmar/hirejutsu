@@ -68,9 +68,11 @@ EXPERIENCE = re.compile(
     r")"
 )
 PRIVATE_ANSWER = re.compile(
-    r"@|https?://|www\.|(?:\d[ .()+-]*){7}|\b(?:ctc|dob|aadhaar|pan card|passcode|api key|"
-    r"your (?:team|company|mission)|this (?:role|job|company)|join(?:ing)?|apply(?:ing)?|"
-    r"interested in|excited (?:to|about)|great fit|good fit)\b"
+    r"@|https?://|www\.|(?:\d[ .()+-]*){7}|\b(?:ctc|aadhaar|pan card|passcode|api key|pronouns?|"
+    r"eligible to work|available to start|i live in|i am based in|your|joining|join|apply|applying|"
+    r"this (?:role|job|company|position)|interested in|excited (?:to|about)|great fit|good fit|"
+    r"(?:want|love|like) to work|motivated by|mission|years? of experience)\b|"
+    r"^(?:yes|no|true|false)\b"
 )
 
 
@@ -81,6 +83,8 @@ def _normalize(value: str) -> str:
 def _reusable(text: str, company: str) -> bool:
     answer = _normalize(text)
     employer = _normalize(company)
+    if not any(char.isalpha() for char in answer):
+        return False
     return not (MANUAL.search(answer) or PRIVATE_ANSWER.search(answer) or re.search(CONSENT, answer)
                 or (employer and re.search(rf"(?<!\w){re.escape(employer)}(?!\w)", answer)))
 

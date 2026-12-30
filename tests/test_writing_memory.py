@@ -108,10 +108,18 @@ def test_sensitive_answers_never_enter_memory(app, text):
 
 
 def test_suggestions_respect_question_identity_and_utf16_limit(app):
-    remember(app, "\U0001f680" * 10)
-    assert "text" not in open_form(app, 2, limit=19)
+    remember(app, "Built " + "\U0001f680" * 10)
+    assert "text" not in open_form(app, 2, limit=25)
     app.store.release_application(2)
     assert "text" not in open_form(app, 4, "Describe your work.")
+
+
+@pytest.mark.parametrize("text", [
+    "Yes", "42", "I have 4 years of experience.", "I am eligible to work in India.",
+    "I want to work here.", "I love the mission.", "I would like to work for the team.",
+])
+def test_short_facts_and_motivations_cannot_be_saved_under_a_generic_prompt(text):
+    assert not writing._reusable(text, "Acme")
 
 
 @pytest.mark.parametrize("source", ["resume.yaml", "applicant.yaml"])
