@@ -318,6 +318,20 @@ def test_search_hits_alone_do_not_receive_resume_attachments(tmp_path, evidence)
         assert "No resume attached. Confirm the company domain" in path.read_text(encoding="utf-8")
 
 
+@pytest.mark.parametrize("configured", [False, True])
+def test_competing_domains_need_a_configured_site_for_attachments(tmp_path, configured):
+    resume = tmp_path / "resume.pdf"
+    resume.write_bytes(b"%PDF-1.7 example")
+    sites = {"Acme": "https://acme.com/"} if configured else {}
+    config = Config({"linkedin_outreach": {"company_sites": sites}}, tmp_path)
+    posting = pick("linkedin", url="https://linkedin.com/jobs/view/42",
+                   description="Contact jobs@acme.net or hiring@acme.com")
+    contacts = [Contact(address, "job post", "stated") for address in ("jobs@acme.net", "hiring@acme.com")]
+    paths = outreach.save_linkedin_drafts([draft(posting, contacts=contacts)], config, NOW, resume)
+    messages = [BytesParser(policy=policy.default).parsebytes(path.read_bytes()) for path in paths[4:]]
+    assert [bool(list(message.iter_attachments())) for message in messages] == [False, configured]
+
+
 def test_linkedin_exports_drop_guesses_invalid_addresses_and_duplicate_contacts(tmp_path):
     contacts = [Contact("jobs@acme.com", "job post", "stated"),
                 Contact("JOBS@ACME.COM", "https://acme.com/careers", "site"),

@@ -106,7 +106,8 @@ def company_domain(job: Job) -> str:
     """The company's own domain from the job link, the addresses in the post or its links. Empty when unsure."""
     urls = [job.url, *(f"https://{address.split('@')[1]}" for address in post_addresses(job))]
     urls += URL_IN_TEXT.findall(job.description)
-    return next((domain for domain in (site_domain(url, job.company) for url in urls) if domain), "")
+    domains = {domain for url in urls if (domain := site_domain(url, job.company))}
+    return domains.pop() if len(domains) == 1 else ""
 
 
 def site_domain(url: str, company: str) -> str:

@@ -98,6 +98,11 @@ def test_a_link_in_the_post_gives_the_domain():
     assert company_domain(job("We are Acme (https://acmehq.io/about). Apply below.")) == "acmehq.io"
 
 
+def test_company_evidence_must_agree_on_one_domain():
+    assert company_domain(job("Apply to jobs@acme.net at https://acme.com/jobs")) == ""
+    assert company_domain(job("Apply to jobs@acme.com at https://careers.acme.com/jobs")) == "acme.com"
+
+
 def test_links_and_addresses_elsewhere_are_not_the_company_site():
     text = "Apply at https://acme.notion.site/jobs or https://docs.google.com/forms/1, or mail jane@gmail.com"
     assert company_domain(job(text)) == ""
