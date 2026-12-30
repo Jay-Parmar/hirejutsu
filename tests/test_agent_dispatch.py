@@ -2,6 +2,7 @@
 
 import json
 import sys
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -31,11 +32,16 @@ def dispatch(home, capsys, writer, *args, code=0):
     return json.loads(out) if out else None
 
 
+def assert_released(app):
+    assert not app.store.conn.execute("SELECT * FROM writing_claims").fetchall()
+    assert not app.store.conn.execute("SELECT * FROM writing_drafts").fetchall()
+
+
 def test_local_writer_stays_idle_after_first_draft(app, capsys, monkeypatch):
     assert dispatch(app.home, capsys, WRITER, "--context") == {"drafted": 1}
     saved, = writing.review(app, 1)["fields"]
     assert saved["text"] == "A suggestion." and not saved["approved"]
-    monkeypatch.setattr(agent_dispatch.subprocess, "run", lambda *a, **kw: pytest.fail("started writer"))
+    monkeypatch.setattr(agent_dispatch.subprocess, "Popen", lambda *a, **kw: pytest.fail("started writer"))
     assert dispatch(app.home, capsys, WRITER) is None
 
 
@@ -45,15 +51,57 @@ def test_local_writer_stays_idle_after_first_draft(app, capsys, monkeypatch):
     ("print('[]')", "incomplete_writer_reply"),
     ("print('[{\"ref\":9,\"text\":\"private\"}]')", "invalid_writer_reply"),
     ("print('[{\"ref\":1,\"text\":\"private\",\"approve\":true}]')", "invalid_writer_reply"),
+    (r"""print(r'[{"ref":1,"text":"\ud800"}]')""", "invalid_answer"),
     ("print('x'*1025)", "drafts_too_large"),
+    ("import time; print('x' * 5000, flush=True); time.sleep(10)", "drafts_too_large"),
     ("import time; time.sleep(10)", "writer_timeout"),
+    ("import os, time; os.close(1); time.sleep(10)", "writer_timeout"),
 ])
 def test_writer_failure_releases_the_claim_and_saves_nothing(app, capsys, script, error):
-    timeout = "1" if error == "writer_timeout" else "30"
+    timeout = "1" if error == "writer_timeout" else "3"
     result = dispatch(app.home, capsys, script, "--max-bytes", "1024", "--timeout", timeout, code=1)
     assert result == {"error": error}
-    assert not app.store.conn.execute("SELECT * FROM writing_claims").fetchall()
-    assert not app.store.conn.execute("SELECT * FROM writing_drafts").fetchall()
+    assert_released(app)
+
+
+def test_timeout_covers_a_writer_that_never_reads_a_large_request(app, capsys, monkeypatch):
+    request = agent_dispatch.request
+
+    def large_request(page):
+        page["jobs"][0]["context"] = {"bullets": ["private" * 100_000]}
+        return request(page)
+
+    monkeypatch.setattr(agent_dispatch, "request", large_request)
+    start = time.monotonic()
+    result = dispatch(app.home, capsys, "import time; time.sleep(10)", "--timeout", "1", code=1)
+    assert time.monotonic() - start < 5
+    assert result == {"error": "writer_timeout"}
+    assert_released(app)
+
+
+@pytest.mark.parametrize("text", ["'a' * (limit + 1)", "'a' * (limit - 1) + chr(0x1f600)"])
+def test_shortened_field_limit_applies_even_to_small_replies(app, capsys, text):
+    script = f"""
+import json, sys
+field = json.load(sys.stdin)["jobs"][0]["fields"][0]
+limit = field["limit"]
+assert 0 < limit < 39
+print(json.dumps([{{"ref": field["ref"], "text": {text}}}]))
+"""
+    result = dispatch(app.home, capsys, script, "--max-bytes", "240", code=1)
+    assert result == {"error": "answer_too_long"}
+    assert_released(app)
+
+
+def test_reply_can_use_the_full_field_and_byte_limits(app, capsys):
+    script = """
+import json, sys
+field = json.load(sys.stdin)["jobs"][0]["fields"][0]
+text = "a" * (field["limit"] - 2) + chr(0x1f600)
+reply = json.dumps([{"ref": field["ref"], "text": text}]).encode()
+sys.stdout.buffer.write(reply.ljust(240))
+"""
+    assert dispatch(app.home, capsys, script, "--max-bytes", "240") == {"drafted": 1}
 
 
 def test_writer_receives_only_available_fields(app, capsys):

@@ -4,6 +4,8 @@ import argparse
 import json
 import subprocess
 import tempfile
+import threading
+import time
 
 from . import writing
 from .agent_common import AgentError, job_id, positive
@@ -27,7 +29,8 @@ def request(page: dict) -> tuple[bytes, dict]:
         fields = []
         for field in row["fields"]:
             ref = len(refs) + 1
-            refs[ref] = {"job": row["job"], "rev": field["rev"], "claim": field["claim"]}
+            refs[ref] = {"job": row["job"], "rev": field["rev"], "claim": field["claim"],
+                         "limit": field["limit"]}
             fields.append({"ref": ref, "label": field["label"], "limit": field["limit"]})
         job = {"fields": fields}
         if "context" in row:
@@ -50,8 +53,58 @@ def drafts(raw: bytes, refs: dict) -> list[dict]:
         ref = answer.pop("ref", None)
         if type(ref) is not int or ref not in refs:
             raise AgentError("invalid_writer_reply")
-        batch.append({**refs.pop(ref), **answer})
+        local = refs.pop(ref)
+        limit = local.pop("limit")
+        text = answer.get("text")
+        if not isinstance(text, str):
+            raise AgentError("invalid_answer")
+        try:
+            units = len(text.strip().encode("utf-16-le")) // 2
+        except UnicodeEncodeError:
+            raise AgentError("invalid_answer") from None
+        if units > limit:
+            raise AgentError("answer_too_long")
+        batch.append({**local, **answer})
     return batch
+
+
+def run_writer(command, source, budget: int, timeout: int) -> bytes:
+    """Read a bounded reply and wait for exit under one deadline."""
+    try:
+        writer = subprocess.Popen(command, stdin=source, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    except OSError:
+        raise AgentError("writer_unavailable") from None
+    raw = None
+
+    def read_reply():
+        nonlocal raw
+        with writer.stdout as output:
+            try:
+                raw = output.read(budget + 1)
+            except OSError:
+                return
+
+    try:
+        deadline = time.monotonic() + timeout
+        # A descendant can keep stdout open even after the writer exits.
+        reader = threading.Thread(target=read_reply, daemon=True)
+        reader.start()
+        reader.join(max(0, deadline - time.monotonic()))
+        if reader.is_alive():
+            raise AgentError("writer_timeout")
+        if raw is None:
+            raise AgentError("writer_failed")
+        if len(raw) > budget:
+            raise AgentError("drafts_too_large")
+        if writer.wait(timeout=max(0, deadline - time.monotonic())):
+            raise AgentError("writer_failed")
+        return raw
+    except subprocess.TimeoutExpired:
+        raise AgentError("writer_timeout") from None
+    finally:
+        if writer.poll() is None:
+            writer.kill()
+            writer.wait()
 
 
 def dispatch(app, args) -> dict:
@@ -65,21 +118,12 @@ def dispatch(app, args) -> dict:
         return {}
     try:
         payload, refs = request(page)
-        with tempfile.TemporaryFile(dir=app.home) as output:
-            try:
-                completed = subprocess.run(command, input=payload, timeout=args.timeout,
-                                           stdout=output, stderr=subprocess.DEVNULL)
-            except subprocess.TimeoutExpired:
-                raise AgentError("writer_timeout") from None
-            except OSError:
-                raise AgentError("writer_unavailable") from None
-            if completed.returncode:
-                raise AgentError("writer_failed")
-            budget = min(args.max_bytes, writing.MAX_DRAFT_BYTES)
-            output.seek(0)
-            raw = output.read(budget + 1)
-            if len(raw) > budget:
-                raise AgentError("drafts_too_large")
+        budget = min(args.max_bytes, writing.MAX_DRAFT_BYTES)
+        # Writing a large request to a pipe can block past the timeout on Windows.
+        with tempfile.TemporaryFile(dir=app.home) as source:
+            source.write(payload)
+            source.seek(0)
+            raw = run_writer(command, source, budget, args.timeout)
         batch = drafts(raw, refs)
         written = writing.save(app, batch)
         result = {"drafted": len(written)}
