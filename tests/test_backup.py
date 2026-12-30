@@ -86,6 +86,7 @@ def test_snapshot_round_trip_excludes_sessions_and_provider_data(tmp_path):
     home.mkdir()
     (home / "config.yaml").write_text(
         "resume: me.txt\nresumes: [../external.pdf]\nranking: {top: 8}\n"
+        "goals: {reviews: 9, applications: 3, other: private}\n"
         "ai: {base_url: private}\nsources: {lever: {enabled: true, api_key: private}}\n", encoding="utf-8")
     (home / "me.txt").write_text("Example")
     (home / "browser").mkdir()
@@ -113,6 +114,7 @@ def test_snapshot_round_trip_excludes_sessions_and_provider_data(tmp_path):
         assert not db.application_plans()
     config = yaml.safe_load((restored / "config.yaml").read_text(encoding="utf-8"))
     assert config["ranking"]["top"] == 8
+    assert config["goals"] == {"reviews": 9, "applications": 3}
     assert (restored / config["resume"]).read_text() == "Example"
     assert (restored / "tailored" / "Example.docx").read_bytes() == b"example"
     assert not (restored / "browser").exists()

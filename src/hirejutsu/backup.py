@@ -28,7 +28,7 @@ from .tailor import TAILOR_DEFAULTS, bank_path
 
 DATABASE = "hirejutsu.db"
 MANIFEST = "snapshot.json"
-SETTINGS = {"profile", "search", "ranking", "learning", "sources", "companies", "direct",
+SETTINGS = {"profile", "search", "ranking", "goals", "learning", "sources", "companies", "direct",
             "followups", "prep", "ui", "report", "alerts", "tailor", "referrals"}
 PRIVATE = re.compile(
     r"password|passphrase|credential|secret|token|(?:api|access|private|auth).?key|authorization|headers|cookie|"
