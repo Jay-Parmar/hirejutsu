@@ -286,6 +286,7 @@ def save_linkedin_drafts(drafts: list[Draft], config: Config, now: datetime,
         fields = {
             "job_id": job.id, "job_key": job.key, "company": job.company, "title": job.title,
             "url": job.url, "source": job.source,
+            "posting_revision": outreach_batches.posting_revision(job),
             "posted_at": job.posted_at.isoformat() if job.posted_at else None,
             "location": job.location, "remote": job.remote, "score": item.match.score,
             "reasons": item.match.reasons, "tags": list(job.tags),

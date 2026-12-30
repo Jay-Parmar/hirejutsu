@@ -5,6 +5,7 @@ from urllib.parse import urlsplit
 
 from ... import outreach, outreach_batches
 from ...applicant import EMAIL
+from ...destinations import posting_for
 from ...store import Store
 from ..routes import ApiError, Request, route
 
@@ -21,10 +22,11 @@ def _source(value: str) -> str:
     return ""
 
 
-def _matches(job, record: dict) -> bool:
+def _matches(job, record: dict, excluded: set[str]) -> bool:
     return (job is not None and job.source == "linkedin" and job.closed_at is None
+            and job.status in ("new", "saved") and job.key not in excluded and job.posting_key not in excluded
             and job.key == record["job_key"] and job.url == record["url"]
-            and job.company == record["company"] and job.title == record["title"]
+            and outreach_batches.posting_revision(job) == record.get("posting_revision")
             and record["confidence"] in ("stated", "site") and bool(EMAIL.fullmatch(record["email"])))
 
 
@@ -76,32 +78,36 @@ def review(request: Request) -> dict:
     batch = request.query.get("batch", batches[0] if batches else "")
     if batch and batch not in batches:
         raise ApiError("Choose a recent LinkedIn export.")
-    records, problem = [], ""
+    records, problems = [], []
     if batch:
         try:
             records = outreach_batches.load(config, batch)
         except (OSError, ValueError, TypeError, KeyError, RecursionError):
-            problem = CHANGED
+            problems.append(CHANGED)
     postings, addresses = _contacts(store) if records else ({}, {})
+    excluded = store.outreach_exclusions() if records else set()
     groups, jobs = {}, {}
     remaining = 0
     for record in records:
-        number = record["job_id"]
-        if number not in jobs:
-            jobs[number] = store.get_job(number)
-        job = jobs[number]
-        if not _matches(job, record):
-            problem = "Some jobs changed or closed. Prepare fresh drafts to check them."
-            continue
-        item = _review(record, postings.get(job.posting_key, {}), addresses.get(record["email"], ""))
-        if not item["sent"] and not outreach_batches.email_matches(config, batch, record):
-            problem = "Some email files changed or are unavailable. Prepare fresh LinkedIn drafts."
-            continue
-        group = groups.setdefault(job.company.casefold(), {"company": job.company, "drafts": []})
+        posting = posting_for(record["url"])
+        sent = postings.get(posting[1] if posting else record["job_key"], {})
+        if record["email"] not in sent:
+            number = record["job_id"]
+            if number not in jobs:
+                jobs[number] = store.get_job(number)
+            if not _matches(jobs[number], record, excluded):
+                problems.append("Some jobs changed, closed or were already reviewed. Their unsent drafts are hidden.")
+                continue
+            if not outreach_batches.email_matches(config, batch, record):
+                problems.append("Some email files changed or are unavailable. Prepare fresh LinkedIn drafts.")
+                continue
+        item = _review(record, sent, addresses.get(record["email"], ""))
+        company = record["company"]
+        group = groups.setdefault(company.casefold(), {"company": company, "drafts": []})
         group["drafts"].append(item)
         remaining += not item["sent"]
     return {
-        "date": "LinkedIn outreach", "count": f"{remaining} to review", "problem": problem,
+        "date": "LinkedIn outreach", "count": f"{remaining} to review", "problem": " ".join(dict.fromkeys(problems)),
         "batch": batch, "batches": batches, "companies": list(groups.values()),
     }
 
@@ -122,8 +128,8 @@ def record_sent(request: Request) -> dict:
         raise ApiError(CHANGED) from None
     with store._write():
         job = store.get_job(record["job_id"])
-        if not _matches(job, record):
-            raise ApiError("The job changed or closed. Prepare fresh drafts.")
+        if not _matches(job, record, store.outreach_exclusions()):
+            raise ApiError("The job changed, closed or was already reviewed. Check the posting.")
         postings, _ = _contacts(store)
         address = record["email"]
         if address in postings.get(job.posting_key, {}):

@@ -23,6 +23,9 @@ export function linkedin(data, load, screen) {
     });
     fill(count, total + (total === 1 ? " draft" : " drafts"));
     if (data.problem) cards.unshift(h("p", { class: "intro", role: "alert" }, data.problem));
+    if (data.problem && !total && state.pending && data.companies.length) {
+      cards.push(h("p", {}, "Clear the unsent filter to see earlier messages."));
+    }
     if (!total && !data.problem) {
       cards.push(!data.companies.length
         ? empty("No published recipients in this run", "Choose another export or check the saved search report.")
@@ -76,7 +79,8 @@ function recipient(item, company, batch, state, load) {
       " · ", h("a", { href: "#/jobs/" + item.job_id }, "View job")),
     !item.sent && h("p", { class: "origin" }, "Draft file · ", item.filename),
     item.sent && item.resume && h("p", {}, "Exported with ", item.resume),
-    draft(item, "email", !item.sent && mark));
+    item.sent ? h("div", { class: "draft" }, h("strong", {}, item.subject), h("pre", {}, item.text))
+      : draft(item, "email", mark));
   details.addEventListener("toggle", () =>
     details.open ? state.opened.add(item.id) : state.opened.delete(item.id));
   return h("div", { class: "recipient" }, details);

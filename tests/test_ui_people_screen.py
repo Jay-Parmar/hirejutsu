@@ -193,6 +193,8 @@ def test_linkedin_review_on_mobile_only_marks_a_confirmed_send(page, home, opene
     summary.click()
     expect(page.get_by_role("link", name="Job post")).to_have_attribute("href", link)
     expect(page.locator(".linkedin-review pre")).to_contain_text("I've attached my resume")
+    plain = copied(page, page.get_by_role("button", name="Copy email", exact=True))
+    assert outreach.REFERRAL in plain and "I've attached my resume" not in plain
     assert page.locator("main").evaluate("main => main.scrollWidth === main.clientWidth")
     mark = page.get_by_role("button", name="Mark as sent")
     mark.click()
@@ -205,6 +207,8 @@ def test_linkedin_review_on_mobile_only_marks_a_confirmed_send(page, home, opene
     expect(page.locator(".head .sub")).to_contain_text("0 to review")
     page.get_by_role("checkbox", name="Unsent only").uncheck()
     expect(summary).to_contain_text("Sent")
+    expect(page.get_by_role("button", name="Mark as sent")).to_have_count(0)
+    expect(page.get_by_role("button", name="Copy email", exact=True)).to_have_count(0)
     assert notes(home, 4) == ["Emailed " + recipient]
     assert opened == []
 

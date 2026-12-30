@@ -7,11 +7,18 @@ from pathlib import Path
 
 from .config import Config
 from .errors import HirejutsuError
+from .models import Job
 from .yamlfile import replace_file
 
 BATCH = re.compile(r"linkedin-outreach-([0-9]{8}-[0-9]{6})(?:-([0-9]{1,8}))?")
 EMAIL_FILE = re.compile(r"emails/[a-zA-Z0-9-]+\.eml")
 MAX_MANIFEST = 8 * 1024 * 1024
+
+
+def posting_revision(job: Job) -> str:
+    """Check the listing that supplied the recipient and attachment evidence."""
+    fields = [job.company, job.title, job.location, job.remote, job.description]
+    return hashlib.sha256(json.dumps(fields).encode("utf-8")).hexdigest()
 
 
 def _index(config: Config) -> Path:

@@ -112,6 +112,16 @@ def test_send_on_an_alias_also_blocks_an_old_export(files, client, tmp_path):
     assert client.send("POST", SENT, body).status == 400
 
 
+def test_recording_one_recipient_keeps_other_drafts_for_the_same_domain(files, client):
+    body = selection(client)
+    assert client.send("POST", SENT, body).status == 200
+    rows = client.get(PATH)["companies"][0]["drafts"]
+    other = next(row for row in rows if row["job_id"] == 1 and row["to"] == "hr@acme.com")
+    assert not other["sent"] and other["others"] == ["jobs@acme.com"]
+    assert client.send("POST", SENT, {**body, "id": other["id"]}).status == 200
+    assert client.get(PATH)["count"] == "1 to review"
+
+
 @pytest.mark.parametrize("missing", [True, False])
 def test_damaged_emails_are_hidden_before_review_and_blocked_at_confirmation(files, client, missing):
     body = selection(client)
@@ -127,6 +137,44 @@ def test_damaged_emails_are_hidden_before_review_and_blocked_at_confirmation(fil
     assert "email files" in report["problem"] and report["count"] == "2 to review"
     assert [row for row in drafts if row != selected] == report["companies"][0]["drafts"]
     assert client.send("POST", SENT, body).status == 400
+
+
+@pytest.mark.parametrize("change", ["description", "location", "skipped", "applied", "alias"])
+def test_old_drafts_cannot_be_used_after_a_job_changes(files, client, tmp_path, change):
+    body = selection(client)
+    with Store(tmp_path / "hirejutsu.db") as store:
+        job = store.get_job(1)
+        if change in ("description", "location"):
+            setattr(job, change, "Updated posting")
+            store.upsert_jobs([job], NOW)
+        elif change == "alias":
+            alias = Job("manual", "shared", "Engineer", "Acme", "https://in.linkedin.com/jobs/view/engineer-44")
+            store.upsert_jobs([alias], NOW)
+            store.set_status(3, "applied")
+            store.set_status(3, "saved")
+        else:
+            store.set_status(1, change)
+    report = client.get(PATH)
+    assert report["problem"] and report["count"] == "1 to review"
+    assert all(item["job_id"] != 1 for item in report["companies"][0]["drafts"])
+    assert client.send("POST", SENT, body).status == 400
+
+
+def test_existing_sends_survive_a_changed_posting_and_removed_message(files, client, tmp_path):
+    body = selection(client)
+    assert client.send("POST", SENT, body).status == 200
+    with Store(tmp_path / "hirejutsu.db") as store:
+        job = store.get_job(1)
+        job.company = "New company"
+        store.upsert_jobs([job], NOW)
+        store.set_status(1, "skipped")
+    for path in files[4:]:
+        path.unlink()
+    report = client.get(PATH)
+    assert report["count"] == "0 to review"
+    [original] = report["companies"]
+    assert original["company"] == "Acme"
+    assert {item["job_id"] for item in original["drafts"] if item["sent"]} == {1, 2}
 
 
 @pytest.mark.parametrize("change", ["job", "manifest", "email"])
