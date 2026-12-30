@@ -65,6 +65,18 @@ def test_a_job_link_on_the_company_site_gives_its_domain():
 
 
 @pytest.mark.parametrize("url", [
+    "https://metallurgy.example/jobs", "https://thisismeta.example", "https://me-ta-jobs.example",
+    "https://notmeta.example@meta.example", "https://[bad",
+])
+def test_similar_or_malformed_hosts_do_not_establish_company_identity(url):
+    assert company_domain(job(company="Meta", url=url)) == ""
+
+
+def test_company_name_must_match_in_full():
+    assert company_domain(job(company="Acme Robotics", url="https://acme.example/")) == ""
+
+
+@pytest.mark.parametrize("url", [
     "https://jobs.lever.co/acme/1",
     "https://job-boards.greenhouse.io/acme/jobs/1",
     "https://acme.wd5.myworkdayjobs.com/External/job/1",

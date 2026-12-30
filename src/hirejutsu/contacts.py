@@ -111,16 +111,21 @@ def company_domain(job: Job) -> str:
 
 def site_domain(url: str, company: str) -> str:
     """The domain of url when it is named like the company and is not an ATS or job board."""
-    domain = registered_domain(urlparse(url).hostname or "")
+    try:
+        parsed = urlparse(url)
+        if parsed.scheme not in ("http", "https") or parsed.username is not None or "\\" in parsed.netloc:
+            return ""
+        domain = registered_domain(parsed.hostname or "")
+    except ValueError:
+        return ""
     return domain if domain not in SHARED_SITES and named_like(domain, company) else ""
 
 
 def named_like(domain: str, company: str) -> bool:
-    """True when one name holds the other, as acme.com does for Acme Inc and acmehq.com for Acme."""
-    label = domain.split(".")[0].replace("-", "")
+    """Match the full company name, allowing Acme HQ and legal suffixes."""
+    label = domain.split(".")[0].lower().replace("-", "")
     name = company_words(company).replace(" ", "")
-    # A name of one or two letters would match far too many sites.
-    return len(min(label, name, key=len)) >= 3 and (label in name or name in label)
+    return len(name) >= 3 and label in (name, name + "hq")
 
 
 def company_words(company: str) -> str:
