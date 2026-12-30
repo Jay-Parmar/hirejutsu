@@ -184,6 +184,7 @@ function application(screen, item) {
   const facts = [item.company, item.location, PORTALS[item.portal], item.filled > 0 && filled, `#${item.id}`]
     .filter(Boolean);
   const ready = item.status === "ready_for_review";
+  const writing = item.status === "needs_input" && !item.changed.length && item.question_types?.includes("writing");
   const actions = controls(screen, item);
   const note = ready ? (item.running ? "Check the form in the browser and close it when done."
     : "Mark applied only if you submitted the form.") : item.reason;
@@ -205,7 +206,7 @@ function application(screen, item) {
       questions.length > 0 && h("div", { class: "questions" },
         h("div", {}, h("h3", {}, "Questions for you"),
           h("div", { class: "question-tools" },
-            button("Review answers", () => reviewAnswers(item), { icon: "tailor" }),
+            writing && button("Review answers", () => reviewAnswers(item), { icon: "tailor" }),
             button("Copy questions", brief))),
         h("ul", {}, questions)),
     ),

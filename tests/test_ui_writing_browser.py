@@ -16,6 +16,7 @@ def writing(page):
     }
     item = {
         "id": 1, "company": "Acme", "title": "Backend Engineer", "status": "needs_input", "running": True,
+        "question_types": ["writing"],
         "portal": "lever", "changed": [], "questions": [{"id": "work", "label": "Describe your work"}],
     }
     sent = []
@@ -39,6 +40,21 @@ def writing(page):
     page.get_by_role("link", name="Applications", exact=True).click()
     expect(page.locator(".task.running")).to_be_visible()
     return payload, sent
+
+
+def test_manual_questions_only_offer_copy(page):
+    item = {
+        "id": 1, "company": "Acme", "title": "Backend Engineer", "status": "needs_input", "running": False,
+        "portal": "lever", "changed": [], "questions": [{"id": "terms", "label": "Accept the terms"}],
+        "question_types": ["consent"],
+    }
+    page.route("**/api/applications", lambda route: route.fulfill(json={
+        "items": [item], "counts": {"all": 1, "attention": 1}, "page": 1, "pages": 1, "page_size": 20,
+    }))
+    page.get_by_role("link", name="Applications", exact=True).click()
+    expect(page.get_by_role("listitem")).to_have_text("Consent · Accept the terms")
+    expect(page.get_by_role("button", name="Copy questions")).to_be_enabled()
+    expect(page.get_by_role("button", name="Review answers")).to_have_count(0)
 
 
 def test_review_edits_and_approves_a_single_answer_during_fill(page, writing):
