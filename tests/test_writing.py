@@ -53,6 +53,12 @@ def test_personal_decisions_stay_manual(label):
     "Do you have technical experience?",
     "Are you interested in this position?",
     "Relevant experience (yes or no)",
+    "Describe your relevant experience in years",
+    "What experience do you have (months)?",
+    "Tell us about a project from last year. Include start and end dates.",
+    "What experience do you have? Rate your skills from 1 to 10.",
+    "Do you have relevant experience from the last two years?",
+    "Why this role? Include your daily rate.",
 ])
 def test_factual_fields_are_never_sent_for_writing(label):
     assert writing.category({"label": label, "kind": "text", "id": "q"}) == "decision"
@@ -65,6 +71,12 @@ def test_factual_fields_are_never_sent_for_writing(label):
     "Why are you applying to Acme?",
     "Why do you want to join Acme?",
     "Tell us about a project you worked on.",
+    "Describe a project you worked on last year.",
+    "Why do you want to join our team in the next 30 days?",
+    "Please describe a project where you improved conversion rate.",
+    "Tell us about a challenge in the past two months.",
+    "What technical experience do you have with Django?",
+    "What experience do you have building Python services?",
 ])
 def test_narrative_prompts_require_an_open_text_control(label):
     item = {"label": label, "kind": "text", "id": "q"}

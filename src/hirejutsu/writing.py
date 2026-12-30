@@ -18,9 +18,18 @@ WRITING = re.compile(
     r"\b(why (?:us|this|our)|motivations?|project|accomplishment|achievement|cover letter|"
     r"(?:work|relevant|previous|professional|technical) experience|interest\w* in|good fit|great fit|"
     r"worked on|proud of|excites you|your work|your skills|your experience|"
+    r"what experience do you have|"
     r"why (?:are you applying|did you apply|do you want to (?:join|work))|"
     r"(?:describe|tell us about|share) (?:a|an|one) (?:time|example|situation|challenge)|"
     r"(?:why|describe|tell us)\b.{0,70}\b(?:job|team|role|position|company|challenge|contribution))\b", re.I
+)
+# In a story prompt, "last year" can describe when a project happened.
+NARRATIVE = re.compile(r"^\s*(?:(?:please|briefly)\s+)*(?:describe|tell us about|share|why|what)\b", re.I)
+STORY_CONTEXT = re.compile(
+    r"\b(?:last|past|next|previous|first|this)\s+(?:(?:\d+|few|several|two|three)\s+)?"
+    r"(?:years?|months?|weeks?|days?)\b|"
+    r"\b(?:conversion|error|failure|retention|success) rate\b|"
+    r"\bwhat (?:relevant |technical |professional )?experience do you have\b", re.I
 )
 FACTUAL = re.compile(
     r"\b(how (?:many|much|long)|number of|years?|yrs?|months?|weeks?|days?|dates?|"
@@ -49,7 +58,8 @@ def writing_field(item: dict) -> bool:
         return False
     if item.get("options") or item.get("max_length") == 0 or not WRITING.search(label):
         return False
-    if FACTUAL.search(label) or MANUAL.search(label) or re.search(CONSENT, label, re.I):
+    request = STORY_CONTEXT.sub(" ", label) if NARRATIVE.search(label) else label
+    if FACTUAL.search(request) or MANUAL.search(label) or re.search(CONSENT, label, re.I):
         return False
     return not any(re.search(pattern, label, re.I) for pattern in QUESTIONS.values())
 
