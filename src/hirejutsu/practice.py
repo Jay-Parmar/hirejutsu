@@ -48,15 +48,16 @@ class Practice:
 
 def prepare(job: Job, rounds: list[dict], fit: Fit | None, basis: str) -> Practice:
     """Prioritize skills the post requires. Keep the interviewer's notes private."""
-    examples = []
-    seen = set()
-    for skill, line in fit.shown if fit else []:
-        if line not in seen:
-            examples.append((skill, line))
-            seen.add(line)
-        if len(examples) == 3:
-            break
-    missing = [skill for skill, part in fit.missing if part != OPTIONAL][:3] if fit else []
+    examples, missing = [], []
+    if fit:
+        seen = set()
+        for skill, line in fit.shown:
+            if line not in seen:
+                examples.append((skill, line))
+                seen.add(line)
+            if len(examples) == 3:
+                break
+        missing = [skill for skill, part in fit.missing if part != OPTIONAL][:3]
     if examples:
         topic = examples[0][0]
     else:
@@ -74,7 +75,7 @@ def scenario(job: Job) -> str:
     text = f"{job.title} {job.description}".casefold()
     if re.search(r"\b(payment|payments|checkout|billing|fintech)\b", text):
         return "A payment request times out. How would you let the caller retry without charging twice?"
-    if re.search(r"\b(frontend|front.end|react|accessibility)\b", text):
+    if re.search(r"\b(front[- ]?end|react|accessibility)\b", text):
         return "Search results arrive out of order. How would you keep the page accurate and keyboard accessible?"
     if re.search(r"\b(data engineer|analytics|etl|streaming)\b", text):
         return "An event arrives twice, a day late. How would you preserve accurate daily totals?"

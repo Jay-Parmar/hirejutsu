@@ -4,19 +4,21 @@ import { enso } from "../icons.js";
 import { setStatus } from "../mark.js";
 import { ask, badge, button, card, fill, h, head, linkify, table, toast } from "../parts.js";
 import { follow, running, start } from "../tasks.js";
+import { practice } from "./practice.js";
 import { receipts } from "./receipts.js";
 import { recordButton } from "./record.js";
 import { progress } from "./run.js";
 import { fillWorkday, guidance } from "./workday.js";
 
-export async function show(root, { params }) {
+export async function show(root, { params, query }) {
   const score = card("Score", note("Scoring the job..."));
   const fit = card("Fit", note("Reading your resume..."));
   // What the buttons that write files and fill the form for the job made.
   const made = results();
+  const rehearse = query.get("prep") === "1";
+  let practiceStatus = null;
   let tools = null;
-  // Shows the job, at first and again after each change to it. The score, fit and what the buttons made stay as
-  // they are, as a status or a note changes none of them.
+  // Keep the score, fit and files in place after a change. New attempts can have different interview rounds.
   const load = async () => {
     const job = await get(`/api/jobs/${params.id}`);
     if (!tools || tools.revision !== job.workday_revision) tools = makers(job, made, load);
@@ -24,12 +26,16 @@ export async function show(root, { params }) {
       root,
       h("p", { class: "back" }, h("a", { href: "#/today", onClick: goBack }, "Back")),
       head(job.title, job.company, job.closed && badge("Closed"), badge(job.status)),
-      actions(job, load, tools, root),
+      actions(job, load, tools, root, rehearse),
       job.manual_portal && manualGuidance(job),
       job.workday_revision && h("p", { class: "more" }, guidance),
       h("div", { class: "columns" },
         made.element, details(job), timeline(job, load), receipts(job.receipts), score, fit, description(job)),
     );
+    if (rehearse && practiceStatus !== job.status) {
+      practiceStatus = job.status;
+      practice(params.id, made);
+    }
   };
   await load();
   showMatch(params.id, score, fit);
@@ -55,7 +61,7 @@ function manualGuidance(job) {
 }
 
 // Open the job on its site, write files for it, fill its form, and give it any status.
-function actions(job, load, tools, root) {
+function actions(job, load, tools, root, rehearse) {
   const options = job.statuses.map((status) => h("option", { selected: status === job.status }, status));
   const choice = h("select", {}, options);
   const set = async () => {
@@ -80,6 +86,7 @@ function actions(job, load, tools, root) {
     tools.tailor,
     job.manual_portal && !job.prior_application && recordButton(root, job, load),
     job.can_assist && !job.workday_revision && tools.form,
+    !rehearse && h("a", { href: `#/jobs/${job.id}?prep=1` }, "Interview practice"),
     tools.prep,
     h("div", { class: "job-mark" }, h("label", {}, "Status", choice), button("Set status", set)),
   );
@@ -117,7 +124,7 @@ function results() {
   const cards = {};
   const put = (name, part) => {
     cards[name] = part;
-    fill(element, cards.tailor, cards.fill, cards.prep);
+    fill(element, cards.tailor, cards.fill, cards.prep, cards.practice);
   };
   return { element, put };
 }
