@@ -185,12 +185,19 @@ def test_rewrite_preserves_the_job_link_and_direct_referral(home, finder, monkey
     with Store(home / "hirejutsu.db") as store:
         store.upsert_jobs([job()], datetime.now(timezone.utc))
 
-    def rewrite(app, drafts, profile):
-        assert "Please refer me" not in drafts[0].body
-        drafts[0].body = rewrite_body
+    requests = []
 
-    monkeypatch.setattr("hirejutsu.commands.linkedin.rewrite_with_ai", rewrite)
+    def provider(system, prompt, settings, client, *, store, task):
+        requests.append((task, prompt))
+        return rewrite_body
+
+    monkeypatch.setattr("hirejutsu.ai.ask", provider)
     assert run(home, "--no-fetch") == 0
+    assert run(home, "--no-fetch") == 0
+    assert len(requests) == 1 and requests[0][0] == "email"
+    assert "Please refer me" not in requests[0][1]
+    assert run(home, "--no-fetch", "--refresh") == 0
+    assert len(requests) == 2
     body = manifest(home)["drafts"][0]["body"]
     assert job().url in body and body.count("Please refer me") == 1
     assert (rewrite_body in body) is keep

@@ -54,6 +54,7 @@ def register(sub) -> None:
     cached.add_argument("--no-fetch", action="store_true", help="reuse LinkedIn window results fetched within the last hour")
     cached.add_argument("--saved-today", action="store_true", help="use already-saved LinkedIn listings dated today, without another LinkedIn request")
     parser.add_argument("--open", action="store_true", help="open the draft report")
+    parser.add_argument("--refresh", action="store_true", help="rewrite emails even when a recent reply is cached")
     parser.set_defaults(func=linkedin_outreach)
 
 
@@ -227,13 +228,13 @@ def linkedin_outreach(app, args) -> int:
                     page, site, match.job.company, site_domain(site, match.job.company), people)])
             drafts.append(outreach.draft(match, contacts, people, profile, applicant, outreach_settings))
     warnings.extend(finder.warnings)
-    if outreach_settings["ai"]:
+    if drafts and outreach_settings["ai"]:
         originals = [draft.body for draft in drafts]
         # Let the model personalize the introduction only. Keep the referral request
         # outside the rewrite and add it back verbatim after checking the result.
         for item in drafts:
             item.body = item.body.removesuffix(outreach.REFERRAL).rstrip()
-        rewrite_with_ai(app, drafts, profile)
+        rewrite_with_ai(app, drafts, profile, refresh=args.refresh)
         for item, original in zip(drafts, originals):
             body = item.body.strip()
             if (item.match.job.url not in body
