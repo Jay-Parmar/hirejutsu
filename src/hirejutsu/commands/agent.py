@@ -161,6 +161,7 @@ def questions(app, args) -> dict:
     start = (args.page - 1) * PREVIEW
     if args.id and args.after and args.after[0] not in (0, args.id):
         raise AgentError("cursor_job_mismatch")
+    context_job = None
     if args.id:
         form = app.store.open_form(args.id)
         if not form:
@@ -168,7 +169,14 @@ def questions(app, args) -> dict:
         job, record = form
         if agent_state.PlanCheck(app).changes(job, record["plan"]):
             return {"questions": []}
-        forms = [{"job_id": args.id, "questions": record["result"].get("questions", [])}]
+        fields = record["result"].get("questions", [])
+        if args.context:
+            # IDs can repeat beyond the visible page.
+            kinds = writing.question_types(record["result"])
+            fields = [{**field, "category": kind} for field, kind in zip(fields, kinds)]
+            if any(kind != "browser" for kind in kinds):
+                context_job = job
+        forms = [{"job_id": args.id, "questions": fields}]
     else:
         after = max(0, args.after[0] - 1) if args.after else 0
         forms = agent_state.questions(app, after)
@@ -176,10 +184,10 @@ def questions(app, args) -> dict:
     grouped = {}
     for (number, _, _), field in entries[:PREVIEW]:
         key = (field["label"], field["kind"], tuple(field.get("options", ())),
-               field.get("max_length"), field.get("truncated", False))
+               field.get("max_length"), field.get("truncated", False), field.get("category") if args.context else None)
         group = grouped.setdefault(key, {"label": key[0], "kind": key[1], "fields": []})
         if args.context:
-            group["category"] = writing.category(field)
+            group["category"] = field["category"]
             for name in ("options", "max_length", "truncated"):
                 if name in field:
                     group[name] = field[name]
@@ -191,8 +199,8 @@ def questions(app, args) -> dict:
             result["next_after"] = f"{number}.{repeat}.{field_id.encode().hex()}"
         else:
             result["next"] = args.page + 1
-    if args.context and entries and args.page == 1 and (not args.after or not args.after[0]):
-        result["context"] = agent_jobs.examples_for(job, agent_jobs.answer_bank(app))
+    if context_job and args.page == 1 and (not args.after or not args.after[0]):
+        result["context"] = agent_jobs.examples_for(context_job, agent_jobs.answer_bank(app))
     return result
 
 

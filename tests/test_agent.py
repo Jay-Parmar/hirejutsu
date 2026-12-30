@@ -24,11 +24,11 @@ def run(home, capsys, *args, code=0):
     return json.loads(output.out)
 
 
-def record(store, number, questions):
+def record(store, number, questions, reason="required_fields"):
     plan = {"doc": "private"}
     store.prepare_application(number, plan)
     assert store.claim_application(number, plan)
-    store.finish_application(number, {"status": "needs_input", "reason": "required_fields", "questions": questions})
+    store.finish_application(number, {"status": "needs_input", "reason": reason, "questions": questions})
     store.release_application(number)
 
 
@@ -55,6 +55,22 @@ def test_single_job_questions_skip_unrelated_plans(home, capsys, monkeypatch):
     row, = run(home, capsys, "questions", "1", "--context")["questions"]
     assert row == {"label": "Why this role?", "kind": "text", "category": "writing", "fields": [[1, "q"]]}
     assert run(home, capsys, "questions", "3") == {"questions": []}
+
+
+def test_question_categories_use_the_whole_form_before_grouping_or_paging(home, capsys):
+    fields = [{"id": name, "kind": "text", "label": "Why this role?"} for name in ("a", "b", "c", "d", "e", "a")]
+    with Store(home / "hirejutsu.db") as store:
+        record(store, 1, fields)
+        record(store, 2, fields[:1], reason="invalid_fields")
+    plain = run(home, capsys, "questions", "1")
+    assert len(plain["questions"]) == 1 and "category" not in plain["questions"][0]
+    page = run(home, capsys, "questions", "1", "--context")
+    duplicate, unique = page["questions"]
+    assert duplicate["category"] == "browser" and duplicate["fields"] == [[1, "a"]]
+    assert unique["category"] == "writing" and len(unique["fields"]) == 4
+    assert run(home, capsys, "questions", "1", "--context", "--page", "2") == {"questions": [duplicate]}
+    invalid = run(home, capsys, "questions", "2", "--context")
+    assert invalid == {"questions": [{**duplicate, "fields": [[2, "a"]]}]}
 
 
 def test_inbox_only_returns_actionable_ids_and_tracks_browser_ownership(home, capsys):
