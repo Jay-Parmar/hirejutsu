@@ -354,9 +354,10 @@ def markdown(todo: Todo, day: date) -> str:
         for due in todo.due:
             job = due.job
             lines += [f"### {job.title} at {job.company}", f"{job.url} | id {job.id}", ""]
-            for item in due.steps:
-                lines += step_lines(item)
-            lines += [f"After following up: `hirejutsu followups done {job.id}`", ""]
+            for item, step in zip(due.followups, due.steps):
+                lines += step_lines(step)
+                if item.key:
+                    lines += [f"After following up: `{done_command(job, item)}`", ""]
     if todo.quiet:
         lines += ["## No reply", ""]
         lines += [f"- {job_line(job)}" for job in todo.quiet]
@@ -449,12 +450,20 @@ def _ask_html(match: Match, person: Referrer) -> str:
     return f"<li>{name} for {_job_html(match.job)}</li>"
 
 
+def done_command(job: Job, item: Followup) -> str:
+    return f"hirejutsu followups done {job.id} --step {item.key}"
+
+
 def _due_html(due: Due) -> str:
-    steps = "\n".join(_step_html(item) for item in due.steps)
+    parts = []
+    for item, step in zip(due.followups, due.steps):
+        parts.append(_step_html(step))
+        if item.key:
+            parts.append(f'<p class="actions">{_command_html(done_command(due.job, item))}</p>')
+    steps = "\n".join(parts)
     return f"""<li>
 <h3>{_job_html(due.job)}</h3>
 {steps}
-<p class="actions">{_command_html(f"hirejutsu followups done {due.job.id}")}</p>
 </li>"""
 
 
