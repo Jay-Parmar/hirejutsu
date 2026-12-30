@@ -62,6 +62,41 @@ def test_confirmation_captures_the_reviewed_plan_once(store, status):
     assert second["attachments"] == {"resume": {"name": "two.pdf", "sha256": "c" * 64}}
 
 
+@pytest.mark.parametrize("reset", ["new", "saved"])
+@pytest.mark.parametrize("reviewed", ["ready_for_review", "needs_input"])
+def test_one_review_can_only_confirm_one_attempt(store, reset, reviewed):
+    review(store, status=reviewed)
+    store.set_status(1, "applied", confirm_plan=PLAN)
+    first = store.receipts(1)
+    store.set_status(1, reset)
+    assert store.prepare_application(1, PLAN)["result"] == {"status": "prepared"}
+    with pytest.raises(HirejutsuError, match="reviewing"):
+        store.set_status(1, "applied", confirm_plan=PLAN)
+    assert store.receipts(1) == first
+    assert store.get_job(1).status == reset
+    review(store, status=reviewed)
+    store.set_status(1, "applied", confirm_plan=PLAN)
+    assert store.receipts(1)[:1] == first
+    assert [row["attempt"] for row in store.receipts(1)] == [1, 2]
+
+
+def test_saving_an_open_job_keeps_the_review(store):
+    review(store)
+    store.set_status(1, "saved")
+    store.set_status(1, "applied", confirm_plan=PLAN)
+    assert store.receipts(1)[0]["confirmed"]
+
+
+def test_reset_waits_for_the_form_to_close(store):
+    store.prepare_application(1, PLAN)
+    assert store.claim_application(1, PLAN)
+    store.set_status(1, "applied")
+    with pytest.raises(HirejutsuError, match="running"):
+        store.set_status(1, "saved")
+    assert store.get_job(1).status == "applied"
+    assert store.application(1)["running"]
+
+
 def test_status_by_itself_never_claims_the_planned_documents_were_sent(store):
     review(store)
     store.set_status(1, "applied", at=NOW)

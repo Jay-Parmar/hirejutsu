@@ -653,6 +653,8 @@ class Store:
             # A dated entry can describe a later attempt. An immediate repeat is usually a second click.
             if prior and status == prior["status"] == "applied" and confirm_plan is None and at is None:
                 raise DuplicateApplication(f"Job {job_id} is already applied. Reset it before recording a new attempt.")
+            if prior and prior["status"] not in ("new", "saved") and status in ("new", "saved"):
+                self._reset_review(job_id)
             at = _to_text(at or datetime.now(timezone.utc))
             cursor = self.conn.execute(
                 "UPDATE jobs SET status = ?, status_at = ?, note = COALESCE(?, note) WHERE id = ?" + condition,
@@ -674,6 +676,17 @@ class Store:
                     (job_id, event.lastrowid, *prior),
                 )
             return event.lastrowid
+
+    def _reset_review(self, job_id: int) -> None:
+        """Keep the plan and past receipts but require a fresh review for another attempt."""
+        record = self.application(job_id)
+        if record and record["running"]:
+            raise HirejutsuError(f"Application {job_id} is still running.")
+        if record and record["result"]["status"] in ("ready_for_review", "needs_input"):
+            self.conn.execute(
+                "UPDATE application_plans SET result = ? WHERE job_id = ?",
+                (json.dumps({"status": "prepared"}), job_id),
+            )
 
     def undo_status(self, job_id: int, event_id: int) -> str | None:
         """Undo the latest Today action and its receipt, if no newer event replaced it."""
