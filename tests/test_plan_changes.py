@@ -1,13 +1,29 @@
 """A changed plan needs fresh preparation wherever it appears."""
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 from hirejutsu import applications
 from hirejutsu.app import App
+from hirejutsu.models import Job, Match
 from hirejutsu.ui.api.applications import inbox
 from hirejutsu.ui.routes import Request
 from test_agent_worker import run as agent
 from test_applications_command import home, run
+
+
+def test_workday_assistance_has_the_same_queue_in_the_agent_and_desktop(home, capsys):
+    app = App(home)
+    with app.store as db:
+        url = "https://acme.wd5.myworkdayjobs.com/External/job/Pune/Engineer_R1?token=private"
+        db.upsert_jobs([Job("workday", "acme:R1", "Engineer", "Acme", url)], datetime.now(timezone.utc))
+        db.record_picks(date.today(), [Match(db.get_job(4), 0.8)])
+        assert agent(home, capsys, "queue", "assisted") == {"ids": [4]}
+        assert agent(home, capsys, "queue", "manual") == {"ids": []}
+        assert agent(home, capsys, "worker") == {"id": 1, "assisted": [4]}
+        assert agent(home, capsys, "worker") is None
+        [card] = inbox(Request(app, {}, {"stage": "fill"}, {}))["items"]
+        assert card["status"] == "assisted" and card["id"] == 4
+        assert db.application(4) is None
 
 
 def test_changed_posting_stops_writing_and_emits_one_event_per_edit(home, capsys):
