@@ -30,6 +30,26 @@ def test_draft_is_reported_once_and_invalidated_by_a_profile_change(app, capsys)
     assert b"private" not in (home / agent_worker.LOG).read_bytes()
 
 
+def test_unreadable_resume_bank_does_not_hide_matches_or_repeat_draft_alerts(app, capsys):
+    field = open_form(app, 1)
+    app.store.release_application(1)
+    writing.save(app, [{"job": 1, "rev": field["rev"], "text": "A private suggestion."}])
+    assert run(app.home, capsys, "worker")["drafts_ready"] == [1]
+    saved_searches.create(app.store, "private", query="Lab", status="", age="", remote_only=False, open_only=True)
+    app.store.upsert_jobs([Job("demo", "test", "Engineer", "Lab", "https://example.org/new")],
+                          datetime.now(timezone.utc))
+    bank = app.home / "resume.yaml"
+    bank.write_text("private: [invalid", encoding="utf8")
+    inbox = run(app.home, capsys)
+    assert inbox["search_alerts"] == 1 and inbox["writing_unavailable"]
+    event = run(app.home, capsys, "worker")
+    assert event["search_alerts"] == [1] and event["writing_unavailable"]
+    assert run(app.home, capsys, "worker") is None
+    bank.unlink()
+    recovered = run(app.home, capsys, "worker")
+    assert not recovered["writing_unavailable"] and "drafts_ready" not in recovered
+
+
 def test_remembered_suggestion_needs_review_without_an_extra_writer(app, capsys):
     remember(app)
     # Closing the first window invalidates its one-time approval.

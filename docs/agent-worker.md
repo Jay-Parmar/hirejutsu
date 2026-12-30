@@ -37,6 +37,7 @@ rebuild from `hj agent` and resume from the returned `next_after`.
 | `applied`, `skipped`, `closed`, `removed` | Stop working on those IDs. |
 | `due`, `ask`, `quiet` | New task IDs. A `clear_` prefix means they left that group. |
 | `drafts_ready` | Job IDs with new suggestions. Leave approval to the applicant in Applications. |
+| `writing_unavailable` | If true, check the local resume bank. Search and reminder alerts keep working. False means draft checks resumed. |
 | `search_alerts` | Saved search IDs with new matches. Use `hj agent searches ID --after 0` for job IDs. |
 | `day` | The local calendar day changed. |
 | `profile_changed` | Check the saved profile and documents. Use `hj agent prepare ID` to rebuild a changed plan deliberately. |

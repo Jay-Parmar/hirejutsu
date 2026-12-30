@@ -123,7 +123,9 @@ def inbox(app, args) -> dict:
             data["interrupted"] = row["job_id"]
     if state.pending:
         data["questions"] = sum(map(len, state.pending.values()))
-    if state.drafts:
+    if state.drafts is None:
+        data["writing_unavailable"] = True
+    elif state.drafts:
         data["drafts_ready"] = sum(map(len, state.drafts.values()))
     if state.searches:
         data["search_alerts"] = len(state.searches)

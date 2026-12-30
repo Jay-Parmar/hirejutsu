@@ -217,7 +217,7 @@ class Snapshot:
     tasks: dict
     pending: dict
     due_steps: dict
-    drafts: dict
+    drafts: dict | None
     searches: dict
 
 
@@ -228,7 +228,11 @@ def snapshot(app: App, now: datetime) -> Snapshot:
     groups, rows = stages(app, now.date(), check=check)
     tasks, due_steps = agent_tasks.task_groups(app, now)
     pending = {item["job_id"]: item["questions"] for item in questions(app, 0, rows)}
-    drafts = writing.ready_for_review(app) if pending else {}
+    try:
+        drafts = writing.ready_for_review(app) if pending else {}
+    except (HirejutsuError, OSError):
+        # A broken example bank should not hide unrelated jobs and reminders.
+        drafts = None
     searches = {}
     for search in saved_searches.saved(app.store):
         matches = app.store.matching_ids(**search.filters(), now=now)

@@ -108,6 +108,12 @@ def changes(app: App, args, before: dict) -> tuple[dict, list[dict]]:
         event["profile_changed"] = True
     if outcome.get("interrupted"):
         event["interrupted"] = outcome["interrupted"]
+    if "drafts" in state:
+        if state["drafts"] is None:
+            state["drafts"] = before.get("drafts", {})
+            state["writing_unavailable"] = True
+        if bool(state.get("writing_unavailable")) != bool(before.get("writing_unavailable")):
+            event["writing_unavailable"] = bool(state.get("writing_unavailable"))
 
     problems = {key: outcome[key] for key in ("error", "issues", "issue_ids") if key in outcome}
     fetched = outcome.get("fetch", {})
