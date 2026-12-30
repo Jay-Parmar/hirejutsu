@@ -191,7 +191,7 @@ def test_previously_applied_role_stays_excluded_after_a_status_reset(home, finde
     assert manifest(home)["counts"]["jobs"] == 0
 
 
-@pytest.mark.parametrize("action", ["applied", "emailed"])
+@pytest.mark.parametrize("action", ["applied", "emailed", "skipped"])
 def test_alias_of_manually_tracked_linkedin_job_is_not_researched(home, finder, action):
     alias = Job("manual", "pasted", "Backend Engineer", "Acme",
                 "https://in.linkedin.com/jobs/view/backend-engineer-acme-123/?trk=jobs")
@@ -200,6 +200,8 @@ def test_alias_of_manually_tracked_linkedin_job_is_not_researched(home, finder, 
         if action == "applied":
             store.set_status(1, "applied")
             store.set_status(1, "saved")
+        elif action == "skipped":
+            store.set_status(1, "skipped")
         else:
             store.add_note(1, "Emailed jobs@acme.com")
     assert run(home, "--no-fetch") == 0

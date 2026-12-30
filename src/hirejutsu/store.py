@@ -999,11 +999,11 @@ class Store:
         )
         return self._posting_keys(rows)
 
-    def outreach_exclusions(self, emailed_prefix: str) -> set[str]:
-        """Exclude prior applications and contacts across sources, even after a reset."""
+    def outreach_exclusions(self, emailed_prefix: str | None = None) -> set[str]:
+        """Exclude skipped jobs and past applications. Include contacts when preparing fresh drafts."""
         rows = self.conn.execute(
             """
-            SELECT key, url FROM jobs WHERE id IN (
+            SELECT key, url FROM jobs WHERE status = 'skipped' OR id IN (
                 SELECT job_id FROM events WHERE status IN (?, ?, ?, ?) OR instr(note, ?) = 1
             )
             UNION ALL SELECT job_key, url FROM application_receipts
