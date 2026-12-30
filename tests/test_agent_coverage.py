@@ -87,7 +87,7 @@ def test_recent_picks_use_the_destination_even_when_the_source_differs(tmp_path,
 
 def test_backlog_is_bounded_and_unsafe_values_stay_out(tmp_path, capsys):
     links = [("private", f"https://h{i}.example.org/private") for i in range(10)]
-    links.extend([("private", "https://h9.example.org/private"), ("private", "https://private@user.example.org")])
+    links.extend([("private", "https://h9.example.org/private/2"), ("private", "https://private@user.example.org")])
     with Store(tmp_path / "hirejutsu.db") as store:
         store.record_picks(date.today(), seed(store, links))
     data = coverage(tmp_path, capsys)
