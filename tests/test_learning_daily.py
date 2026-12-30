@@ -5,6 +5,8 @@ import pytest
 from hirejutsu.alerts import pick_alerts
 from hirejutsu.config import Config
 from hirejutsu.daily import candidates, pick_today, ranking_settings
+from hirejutsu.followups import FOLLOWUPS_DEFAULTS, for_job, record_action
+from hirejutsu.learning import LEARNING_DEFAULTS, Outcomes, ignored_companies, load_applications, outcomes
 from hirejutsu.models import Job, Profile
 from hirejutsu.ranking import rank
 from hirejutsu.store import Store
@@ -44,6 +46,31 @@ def test_jobs_at_a_company_that_never_answers_move_down(store, tmp_path):
     assert picked(matches) == ["b", "a"]
     assert matches[1].reasons[0] == "No answer to 3 applications here"
     assert store.picks(NOW.date())[1].reasons[0] == "No answer to 3 applications here"
+
+
+def test_hiring_team_reply_lifts_the_penalty_only_for_the_current_attempt(store):
+    apply(store, "Globex", 3, days=60)
+    [step] = for_job(store, 1, FOLLOWUPS_DEFAULTS)
+    record_action(store, 1, FOLLOWUPS_DEFAULTS, "reply", step.key, NOW - timedelta(days=50))
+    applications = load_applications(store)
+    assert ignored_companies(applications, LEARNING_DEFAULTS, NOW) == {}
+    assert outcomes(applications, NOW, 30) == Outcomes(mature=3)
+    assert all(item.answered is None for item in applications)
+
+    store.set_status(1, "saved", at=NOW - timedelta(days=45))
+    store.set_status(1, "applied", at=NOW - timedelta(days=40))
+    assert ignored_companies(load_applications(store), LEARNING_DEFAULTS, NOW) == {"globex": 3}
+
+
+@pytest.mark.parametrize("note", ["Asked Ravi for a referral", "Emailed one@example.org"])
+def test_contact_replies_and_plain_notes_do_not_lift_the_company_penalty(store, note):
+    apply(store, "Globex", 3)
+    store.add_note(1, note, at=NOW - timedelta(days=39))
+    applied, contact = for_job(store, 1, FOLLOWUPS_DEFAULTS)
+    record_action(store, 1, FOLLOWUPS_DEFAULTS, "done", applied.key, NOW)
+    record_action(store, 1, FOLLOWUPS_DEFAULTS, "reply", contact.key, NOW)
+    store.add_note(1, "Reply from the hiring team", at=NOW)
+    assert ignored_companies(load_applications(store), LEARNING_DEFAULTS, NOW) == {"globex": 3}
 
 
 def test_interviews_and_offers_move_jobs_up_even_if_another_channel_rejects_more(store, tmp_path):

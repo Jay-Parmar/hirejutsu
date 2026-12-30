@@ -17,7 +17,7 @@ LEARNING_DEFAULTS = {
     "penalty": 0.1,
     "boost": 0.05,
 }
-# Any response from the company, including a rejection.
+# Outcomes counted in answer rates and response times.
 ANSWERS = ("interview", "offer", "rejected")
 # A referral ask or a recruiter email counts for an application when it came before it or at most
 # this many days after.
@@ -71,6 +71,8 @@ class Application:
     submission_known: bool = True
     # First recorded time for each outcome on this attempt.
     milestones: dict[str, datetime] = field(default_factory=dict)
+    # A reply rules out silence even when the outcome is still unknown.
+    hiring_team_replied: bool = False
 
     @property
     def days_after_posting(self) -> int | None:
@@ -96,25 +98,29 @@ def days_between(start: datetime, end: datetime) -> int:
 def load_applications(store: Store) -> list[Application]:
     """Every job you applied to or got further with."""
     sources = store.application_sources()
-    histories = store.histories()
+    histories = store.followup_events()
     applications = []
     for job in store.find_jobs(statuses=APPLIED):
         history = histories.get(job.id, [])
         attempt = current_attempt(history)
-        if not any(status in APPLIED for status, _, _ in attempt):
+        if not any(event.status in APPLIED for event in attempt):
             continue
         alert, picked, score, via, resume = sources[job.id]
         if len(attempt) < len(history):
-            reset = attempt[0][1]
+            reset = attempt[0].at
             if alert and alert <= reset:
                 alert = None
             # A pick has no time of day, so a same-day reset makes its attribution uncertain.
             if picked and picked <= reset.astimezone().date().isoformat():
                 score = None
-        current = application(job, attempt, alert is not None, score)
+        current = application(job, [event[:3] for event in attempt], alert is not None, score)
         if current.submission_known:
             current.submitted_via = via
             current.resume = resume
+            applied = next(event for event in attempt if event.status == "applied")
+            current.hiring_team_replied = any(
+                event.action == "reply" and event.origin_id == applied.id for event in attempt
+            )
         if alert and alert > current.applied:
             current.alerted = False
         if picked and picked > current.applied.astimezone().date().isoformat():
@@ -331,7 +337,8 @@ def ignored_companies(applications: list[Application], settings: dict, now: date
     ignored = {}
     for key, found in companies.items():
         waited = [item for item in found if item.submission_known and item.applied <= cutoff]
-        if len(waited) >= settings["min_ignored"] and not any(application.answered for application in found):
+        heard_back = any(item.answered or item.hiring_team_replied for item in found)
+        if len(waited) >= settings["min_ignored"] and not heard_back:
             ignored[key] = len(waited)
     return ignored
 
