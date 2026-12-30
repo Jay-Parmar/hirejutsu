@@ -202,6 +202,35 @@ def test_undo_applied_removes_only_the_accidental_receipt(home, client):
     assert client.send("POST", "/api/jobs/2/undo", event).status == 409
 
 
+@pytest.mark.parametrize(("portal", "url", "alias"), [
+    ("Workable", "https://apply.workable.com/acme/j/ABC123/", "apply"),
+    ("SmartRecruiters", "https://jobs.smartrecruiters.com/Acme/123", "-engineer"),
+    ("Recruitee", "https://acme.recruitee.com/o/engineer", "/c/new"),
+])
+def test_manual_posting_links_to_the_original_attempt_after_a_reset(home, client, portal, url, alias):
+    with Store(home / "hirejutsu.db") as store:
+        store.upsert_jobs([Job("board", "a", "Engineer", "Acme", url),
+                           Job("board", "b", "Engineer", "Acme", url + alias)], NOW)
+    first = client.get("/api/jobs/3")
+    assert first["manual_portal"] == portal and first["prior_application"] is None
+    client.post("/api/jobs/3/status", {"status": "applied"})
+    assert client.get("/api/jobs/4")["prior_application"] == 3
+    client.post("/api/jobs/3/status", {"status": "saved"})
+    reset = client.get("/api/jobs/3")
+    assert reset["manual_portal"] == portal and reset["prior_application"] == 3
+    client.post("/api/jobs/3/status", {"status": "applied"})
+    assert len(client.get("/api/jobs/3")["receipts"]) == 2
+
+
+def test_undone_submission_does_not_block_first_entry(home, client):
+    url = "https://apply.workable.com/acme/j/ABC123/"
+    with Store(home / "hirejutsu.db") as store:
+        store.upsert_jobs([Job("board", "a", "Engineer", "Acme", url)], NOW)
+    action = client.post("/api/jobs/3/status", {"status": "applied", "undoable": True})
+    client.post("/api/jobs/3/undo", {"event_id": action["event_id"]})
+    assert client.get("/api/jobs/3")["prior_application"] is None
+
+
 def test_undo_first_application_restores_manual_logging(home, client):
     body = {"title": "Engineer", "company": "Acme", "url": "https://jobs.lever.co/acme/45"}
     with Store(home / "hirejutsu.db") as store:

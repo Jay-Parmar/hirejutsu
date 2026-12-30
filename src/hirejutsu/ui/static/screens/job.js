@@ -25,8 +25,7 @@ export async function show(root, { params }) {
       h("p", { class: "back" }, h("a", { href: "#/today", onClick: goBack }, "Back")),
       head(job.title, job.company, job.closed && badge("Closed"), badge(job.status)),
       actions(job, load, tools, root),
-      job.manual_portal && h("p", { class: "more" },
-        `Complete the form on ${job.manual_portal}. After you submit, log the date here for follow-ups.`),
+      job.manual_portal && manualGuidance(job),
       job.workday_revision && h("p", { class: "more" }, guidance),
       h("div", { class: "columns" },
         made.element, details(job), timeline(job, load), receipts(job.receipts), score, fit, description(job)),
@@ -40,6 +39,19 @@ export async function show(root, { params }) {
     if (tools.form) tools.form.disabled = Boolean(task && task.running);
     if (task && task.job === Number(params.id)) made.put("fill", progress(task));
   });
+}
+
+function manualGuidance(job) {
+  if (!job.prior_application) {
+    return h("p", { class: "more" },
+      `Complete the form on ${job.manual_portal}. After you submit, log the date here for follow-ups.`);
+  }
+  if (job.prior_application === job.id) {
+    return h("p", { class: "more" },
+      "An earlier application is on file. If you submitted again, choose applied and click Set status.");
+  }
+  return h("p", { class: "more" }, "See the earlier application on ",
+    h("a", { href: `#/jobs/${job.prior_application}` }, `job #${job.prior_application}`), ".");
 }
 
 // Open the job on its site, write files for it, fill its form, and give it any status.
@@ -66,7 +78,7 @@ function actions(job, load, tools, root) {
       kind: job.can_prepare || job.workday_revision ? null : "primary",
       disabled: job.url === "#", icon: "open" }),
     tools.tailor,
-    job.manual_portal && recordButton(root, job, load),
+    job.manual_portal && !job.prior_application && recordButton(root, job, load),
     job.can_assist && !job.workday_revision && tools.form,
     tools.prep,
     h("div", { class: "job-mark" }, h("label", {}, "Status", choice), button("Set status", set)),

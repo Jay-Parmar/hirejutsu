@@ -121,6 +121,7 @@ def details(request: Request) -> dict:
         "can_prepare": active and applications.target_for(link) is not None,
         "can_assist": can_assist,
         "manual_portal": MANUAL_PORTALS[manual[0]] if manual else "",
+        "prior_application": request.app.store.prior_application(job.url) if manual else None,
         "workday_revision": workday_revision(job) if can_assist and found[0] == "workday" else None,
         "since": local(job.status_at),
         "facts": facts(job),

@@ -602,6 +602,10 @@ class Store:
             ids = {job_id for job_id, _ in rows}
         return [self.get_job(job_id) for job_id in sorted(ids)]
 
+    def prior_application(self, url: str) -> int | None:
+        """Find the saved job with application history for this posting."""
+        return next((job.id for job in self.application_matches(url) if self._has_application(job)), None)
+
     def _has_application(self, job: Job) -> bool:
         return job.status in APPLIED or any(status in APPLIED for status, _, _ in self.history(job.id))
 
