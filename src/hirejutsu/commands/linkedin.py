@@ -17,7 +17,6 @@ from ..ranking import rank
 from ..daily import ranking_settings
 from ..resume import load_profile, resume_path
 from ..sources.boards import LinkedIn
-from ..store import APPLIED
 from .fetch import print_results
 from .outreach import print_drafts, rewrite_with_ai
 from .report import show_saved
@@ -147,11 +146,10 @@ def saved_today_jobs(jobs: list, hours: int, now: datetime) -> list:
     return kept
 
 
-def _eligible(store, job) -> bool:
-    # A previous application can still have a receipt after the user resets its status.
-    return job.closed_at is None and not any(
-        status in APPLIED or note.startswith(outreach.EMAILED) for status, _, note in store.history(job.id)
-    )
+def _eligible(store, job, exclusions: set[str] | None = None) -> bool:
+    if exclusions is None:
+        exclusions = store.outreach_exclusions(outreach.EMAILED)
+    return job.closed_at is None and job.key not in exclusions and job.posting_key not in exclusions
 
 
 def linkedin_outreach(app, args) -> int:
@@ -202,7 +200,8 @@ def linkedin_outreach(app, args) -> int:
         if missing:
             warnings.append(f"Skipped {missing} LinkedIn listings without descriptions.")
             jobs = [job for job in jobs if job.description.strip()]
-    jobs = [job for job in jobs if _eligible(app.store, job)]
+    exclusions = app.store.outreach_exclusions(outreach.EMAILED)
+    jobs = [job for job in jobs if _eligible(app.store, job, exclusions)]
     metadata["result_window_fetch_times"] = sorted({tag_value(job, "linkedin-fetched-at:") for job in jobs
                                                   if tag_value(job, "linkedin-fetched-at:")})
     # The server already applied the hour window. Midnight-normalized day-only dates must

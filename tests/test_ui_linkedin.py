@@ -98,6 +98,16 @@ def test_only_confirmed_original_recipients_can_be_recorded_once(files, client, 
     assert client.get(PATH)["count"] == "2 to review"
 
 
+def test_send_on_an_alias_also_blocks_an_old_export(files, client, tmp_path):
+    body = selection(client)
+    alias = Job("manual", "pasted", "Engineer", "Acme", "https://in.linkedin.com/jobs/view/engineer-44?trk=feed")
+    with Store(tmp_path / "hirejutsu.db") as store:
+        store.upsert_jobs([alias], NOW)
+        store.add_note(3, "Emailed JOBS@ACME.COM")
+    assert client.get(PATH)["count"] == "2 to review"
+    assert client.send("POST", SENT, body).status == 400
+
+
 @pytest.mark.parametrize("change", ["job", "manifest", "email"])
 def test_confirmation_rechecks_the_export_and_live_job(files, client, tmp_path, change):
     body = selection(client)

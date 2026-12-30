@@ -191,6 +191,23 @@ def test_previously_applied_role_stays_excluded_after_a_status_reset(home, finde
     assert manifest(home)["counts"]["jobs"] == 0
 
 
+@pytest.mark.parametrize("action", ["applied", "emailed"])
+def test_alias_of_manually_tracked_linkedin_job_is_not_researched(home, finder, action):
+    alias = Job("manual", "pasted", "Backend Engineer", "Acme",
+                "https://in.linkedin.com/jobs/view/backend-engineer-acme-123/?trk=jobs")
+    with Store(home / "hirejutsu.db") as store:
+        store.upsert_jobs([alias, job("123"), job("1234")], datetime.now(timezone.utc))
+        if action == "applied":
+            store.set_status(1, "applied")
+            store.set_status(1, "saved")
+        else:
+            store.add_note(1, "Emailed jobs@acme.com")
+    assert run(home, "--no-fetch") == 0
+    report = manifest(home)
+    assert report["metadata"]["candidate_jobs"] == 1
+    assert [row["job_key"] for row in report["jobs"]] == ["linkedin:1234"]
+
+
 @pytest.mark.parametrize("rewrite_body, keep", [
     ("Can we have a short call?", False),
     ("Let's set up a call. " + job().url, False),
