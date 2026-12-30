@@ -10,7 +10,7 @@ from pathlib import Path, PureWindowsPath
 from typing import Iterable
 from urllib.parse import urlsplit
 
-from .destinations import posting_for, source_posting, target_for
+from .destinations import posting_for, source_posting, target_for, target_url
 from .errors import HirejutsuError
 from .linkedin_details import with_details
 from .models import Job, Match
@@ -347,11 +347,12 @@ class Store:
             ).fetchone()
             yield newer is None
 
-    def _posting_conflicts(self, jobs: list[Job]) -> set[str]:
-        """Find conflicting posting IDs within this batch and across earlier imports."""
+    def _posting_conflicts(self, jobs: list[Job], *, fetched: bool = False) -> set[str]:
+        """Check fill targets on import and all provider IDs on automatic refresh."""
+        identity = source_posting if fetched else target_url
         targets, conflicts = {}, set()
         for job in jobs:
-            url = source_posting(job.url, job.source)
+            url = identity(job.url, job.source)
             if url and targets.setdefault(job.key, url) != url:
                 conflicts.add(job.key)
         keys = list(targets)
@@ -359,7 +360,7 @@ class Store:
             batch = keys[start:start + 500]
             slots = ", ".join("?" for _ in batch)
             for row in self.conn.execute(f"SELECT key, source, url FROM jobs WHERE key IN ({slots})", batch):
-                saved = source_posting(row["url"], row["source"])
+                saved = identity(row["url"], row["source"])
                 if saved and targets[row["key"]] != saved:
                     conflicts.add(row["key"])
         return conflicts
@@ -375,7 +376,7 @@ class Store:
     def save_fetched(self, jobs: list[Job], seen_at: datetime) -> tuple[list[Job], int, set[str]]:
         """Keep the last copy of each job unless its ID points to two different postings."""
         with self._write():
-            skipped = self._posting_conflicts(jobs)
+            skipped = self._posting_conflicts(jobs, fetched=True)
             unique = {job.key: job for job in self._refresh_summaries(jobs, seen_at) if job.key not in skipped}
             return list(unique.values()), self._save_jobs(unique.values(), seen_at), skipped
 
